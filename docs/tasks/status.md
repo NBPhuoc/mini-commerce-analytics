@@ -43,14 +43,14 @@ and [M0 approval](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11)
 supersede historical status wording in the hashed baseline exports. The exports
 remain the pinned requirements and architecture input.
 
-| Milestone   | Entry and acceptance                                                                                                                               | Delivery                                                               |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [M1](m1.md) | M0 approved. Identity, scoped roles, audit and customer access verified through API and the browser.                                               | Integrated and locally verified. See [M1 evidence](../evidence/m1.md). |
-| [M2](m2.md) | M1 accepted. Publish and discover a product, manage stock with audited adjustments. FR-03/04/07 and catalog/inventory portions of FR-11.           | Schema, contracts and private media worktrees active from b0483ed.     |
-| [M3](m3.md) | M2 accepted. Merge cart, calculate checkout, create a replayable order and hold stock under contention. FR-05/06/08, integrated FR-07/11/12.       | Pending M2.                                                            |
-| [M4](m4.md) | M3 accepted. Full ONLINE_MOCK prepayment before fulfillment, fulfillment exceptions, ledger, audit, notifications and refund/reconciliation.       | Pending M3.                                                            |
-| [M5](m5.md) | Stable M2–M4 source contracts. ELT, cutoff, replay/backfill, freshness and exact BI reconciliation from operational data.                          | Pending source contracts.                                              |
-| [M6](m6.md) | M1–M5 accepted. Run the full demo from a clean checkout, S06/S12 acceptance, load and timed recovery/rollback. Submit evidence for owner sign-off. | Pending M1–M5.                                                         |
+| Milestone   | Entry and acceptance                                                                                                                               | Delivery                                                                            |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [M1](m1.md) | M0 approved. Identity, scoped roles, audit and customer access verified through API and the browser.                                               | Integrated and locally verified. See [M1 evidence](../evidence/m1.md).              |
+| [M2](m2.md) | M1 accepted. Publish and discover a product, manage stock with audited adjustments. FR-03/04/07 and catalog/inventory portions of FR-11.           | Schema, contracts, media and policies integrated. API and browser worktrees active. |
+| [M3](m3.md) | M2 accepted. Merge cart, calculate checkout, create a replayable order and hold stock under contention. FR-05/06/08, integrated FR-07/11/12.       | Pending M2.                                                                         |
+| [M4](m4.md) | M3 accepted. Full ONLINE_MOCK prepayment before fulfillment, fulfillment exceptions, ledger, audit, notifications and refund/reconciliation.       | Pending M3.                                                                         |
+| [M5](m5.md) | Stable M2–M4 source contracts. ELT, cutoff, replay/backfill, freshness and exact BI reconciliation from operational data.                          | Pending source contracts.                                                           |
+| [M6](m6.md) | M1–M5 accepted. Run the full demo from a clean checkout, S06/S12 acceptance, load and timed recovery/rollback. Submit evidence for owner sign-off. | Pending M1–M5.                                                                      |
 
 | M1 issue                                                            | OMP model and effort                             | Branch                                          | Status                                                                                                          |
 | ------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -75,10 +75,12 @@ recovery drill in #27. Release requires project owner sign-off.
 
 ## M2 OMP wave
 
-| Scope                                           | OMP model and effort | Branch               | State                      |
-| ----------------------------------------------- | -------------------- | -------------------- | -------------------------- |
-| Merchant schema, stock ledger and batch journal | GPT-6.1 Terra, high  | feat/m2-13-schema    | Implementing from b0483ed. |
-| Catalog, media and inventory API contracts      | GPT-6 Luna, medium   | feat/m2-13-contracts | Implementing from b0483ed. |
-| Private RustFS media adapter                    | GPT-6 Luna, medium   | feat/m2-13-media     | Implementing from b0483ed. |
+| Scope                                           | OMP model and effort | Branch               | State                                                                                                            |
+| ----------------------------------------------- | -------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Merchant schema, stock ledger and batch journal | GPT-6.1 Terra, high  | feat/m2-13-schema    | OMP 089d90d integrated with reviewed Drizzle metadata in 6138876. Fresh and M1-upgrade PostgreSQL checks passed. |
+| Catalog, media and inventory API contracts      | GPT-6 Luna, medium   | feat/m2-13-contracts | OMP 8ee2dea content integrated in 6138876, then aligned with bab7f7f. OpenAPI lint and generation passed.        |
+| Private RustFS media adapter                    | GPT-6 Luna, medium   | feat/m2-13-media     | OMP 772bd4e integrated as fd38501. Five scoped checks passed, including a live RustFS round trip.                |
+
+The application wave starts at bab7f7f. Terra high owns catalog administration and inventory. Luna medium owns public discovery and the browser journeys. Worktrees are feat/m2-13-catalog-admin, feat/m2-13-inventory, feat/m2-13-discovery and feat/m2-13-browser. The lead-owned pnpm test:m2:demo exercises the integrated routes on Aspire Core once composition is available.
 
 The integration branch supplies tested pure policies in @mec/domain for SKU code and attributes, decimal VND and physical/reserved inventory adjustments. Runtime writers will start from the integrated M2 schema and contract. Record their exact interfaces in the task brief before starting dependent work.
