@@ -148,6 +148,7 @@ export async function verifyAmbiguousNotification(
     await queueEvents.waitUntilReady();
     await worker.businessQueue.waitUntilReady();
     await worker.businessWorker.waitUntilReady();
+    await delay(6500); // Exercise a complete idle blocking-read interval before the job arrives.
     await admin.query(
       "UPDATE merchant.business_event_deliveries SET status='PENDING',available_at=clock_timestamp() WHERE event_id=$1",
       [eventId],

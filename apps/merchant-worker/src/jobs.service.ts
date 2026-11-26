@@ -14,7 +14,6 @@ const redisCommandTimeoutMs = 2500;
 const redisOptions = {
   maxRetriesPerRequest: null,
   connectTimeout: 2000,
-  commandTimeout: 2000,
 };
 
 type NotificationJob = { eventId: string };
@@ -101,6 +100,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     if (redisUrl) {
       this.redis = new Redis(redisUrl, {
         ...redisOptions,
+        commandTimeout: 2000,
         enableOfflineQueue: false,
       });
       this.redis.on('error', () => {});
@@ -108,6 +108,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
         connection: this.redis,
       });
       this.businessQueue.on('error', () => {});
+      // BullMQ's blocking consumer waits longer than the producer command budget.
       this.queueConsumerRedis = new Redis(redisUrl, redisOptions);
       this.queueConsumerRedis.on('error', () => {});
       this.businessWorker = new Worker<NotificationJob>(
