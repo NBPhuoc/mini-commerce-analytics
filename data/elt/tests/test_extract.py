@@ -42,6 +42,9 @@ class FixtureCursor:
         self.statements.append((sql, params))
         if sql.startswith("SET "):
             return
+        if "AT TIME ZONE 'Asia/Ho_Chi_Minh'" in sql:
+            self.rows = []
+            return
         if "coalesce(max(revision)" in sql:
             self.description = [("max",), ("transaction_timestamp",)]
             self.rows = [(3, datetime(2026, 1, 2, tzinfo=timezone.utc))]

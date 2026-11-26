@@ -24,8 +24,8 @@ def dbt(*args, success=True):
 
 
 def insert_order(cur, order):
-    cur.execute('insert into analytics_candidate_raw.orders values (%s,%s,%s,%s,%s,%s,%s)',
-                ('fixture', order['id'], order.get('placedAt', '2026-11-26T08:00:00Z'),
+    cur.execute('insert into analytics_candidate_raw.orders values (%s,%s,%s,%s,%s,%s,%s,%s)',
+                ('fixture', order['id'], order.get('customerId'), order.get('placedAt', '2026-11-26T08:00:00Z'),
                  order.get('deliveredAt'), order['state'], 'ONLINE_MOCK', order['totalVnd']))
     for index, line in enumerate(order.get('lines', [])):
         cur.execute('insert into analytics_candidate_raw.order_lines values (%s,%s,%s,%s,%s,%s,%s,%s,%s)',
@@ -57,10 +57,21 @@ def daily(cur, day):
 def main():
     with psycopg.connect(**CONN, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute('create schema analytics_candidate_raw')
-        cur.execute('create table analytics_candidate_raw.orders (run_id text, order_id text, placed_at timestamptz, delivered_at timestamptz, state text, payment_method text, total_vnd bigint)')
+        cur.execute('create table analytics_candidate_raw.orders (run_id text, order_id text, customer_id text, placed_at timestamptz, delivered_at timestamptz, state text, payment_method text, total_vnd bigint)')
         cur.execute('create table analytics_candidate_raw.order_lines (run_id text, line_id text, order_id text, sku_id text, sku_name text, category_id text, category_name text, quantity bigint, line_subtotal_vnd bigint)')
         cur.execute('create table analytics_candidate_raw.receipts (run_id text, receipt_id text, order_id text, confirmed_at timestamptz, amount_vnd bigint, disposition text)')
         cur.execute('create table analytics_candidate_raw.refunds (run_id text, refund_id text, receipt_id text, confirmed_at timestamptz, amount_vnd bigint)')
+        cur.execute('create table analytics_candidate_raw.customers (run_id text, customer_id text, registered_at timestamptz, status text)')
+        cur.execute('create table analytics_candidate_raw.shipments (run_id text, shipment_id text, order_id text, state text, created_at timestamptz, delivered_at timestamptz)')
+        cur.execute('create table analytics_candidate_raw.inventory_cutoffs (run_id text, cutoff_revision bigint, cutoff_at timestamptz)')
+        cur.execute('create table analytics_candidate_raw.inventory_snapshots (run_id text, cutoff_revision bigint, cutoff_at timestamptz, sku_id text, physical bigint, reserved bigint, available bigint, low_stock_threshold bigint)')
+        cur.execute("""insert into analytics_candidate_raw.inventory_cutoffs values
+            ('fixture', 5, '2026-11-26T00:00:00Z'),
+            ('fixture', 5, '2026-11-26T00:15:00Z'),
+            ('fixture', 6, '2026-11-26T00:30:00Z')""")
+        cur.execute("""insert into analytics_candidate_raw.inventory_snapshots values
+            ('fixture', 5, '2026-11-26T00:00:00Z', 'sku', 10, 4, 6, 6),
+            ('fixture', 5, '2026-11-26T00:15:00Z', 'sku', 10, 4, 6, 6)""")
         for order in DATA['baselineOrders']:
             insert_order(cur, order)
         for receipt in DATA['baselineReceipts']:
@@ -70,6 +81,28 @@ def main():
         # Same identity in another run must not enter the selected candidate.
         cur.execute("insert into analytics_candidate_raw.receipts select 'other', receipt_id, order_id, confirmed_at, amount_vnd, disposition from analytics_candidate_raw.receipts where receipt_id = 'capture-B'")
         dbt('build')
+        cur.execute("""select cutoff_revision, valid_until, is_low_stock, age_seconds_at_publication
+            from fixture_candidate.mart_inventory order by cutoff_at""")
+        inventory = cur.fetchall()
+        assert len(inventory) == 2
+        assert inventory[0][0] == inventory[1][0] == 5
+        assert inventory[0][1].isoformat() == '2026-11-26T00:15:00+00:00'
+        assert inventory[1][1].isoformat() == '2026-11-26T00:30:00+00:00'
+        assert [r[2:] for r in inventory] == [(True, 1800), (True, 900)]
+        # Equal first-delivery timestamps are not prior to each other.
+        cur.execute("""insert into analytics_candidate_raw.customers values
+            ('fixture', 'c', '2026-11-25T18:00:00Z', 'ACTIVE')""")
+        cur.execute("""insert into analytics_candidate_raw.orders values
+            ('fixture', 'tie1', 'c', '2026-11-26T00:00:00Z', '2026-11-26T01:00:00Z', 'COMPLETED', 'ONLINE_MOCK', 1),
+            ('fixture', 'tie2', 'c', '2026-11-26T00:00:00Z', '2026-11-26T01:00:00Z', 'COMPLETED', 'ONLINE_MOCK', 1)""")
+        cur.execute("select new_customers, repeat_customers from fixture_candidate.mart_customers_daily where business_date = '2026-11-26'")
+        assert cur.fetchone() == (1, 0)
+        cur.execute("""insert into analytics_candidate_raw.orders values
+            ('fixture', 'later', 'c', '2026-11-26T00:00:00Z', '2026-11-26T02:00:00Z', 'COMPLETED', 'ONLINE_MOCK', 1)""")
+        cur.execute("select repeat_customers from fixture_candidate.mart_customers_daily where business_date = '2026-11-26'")
+        assert cur.fetchone() == (1,)
+        cur.execute("delete from analytics_candidate_raw.orders where order_id in ('tie1', 'tie2', 'later')")
+        cur.execute("delete from analytics_candidate_raw.customers where customer_id = 'c'")
         for day, expected in DATA['expected'].items():
             actual = daily(cur, day)
             for key, value in expected.items():

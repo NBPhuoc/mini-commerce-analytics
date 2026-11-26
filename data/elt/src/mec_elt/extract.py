@@ -72,6 +72,53 @@ PROJECTIONS = {
     ),
 }
 
+# Independent source aggregates, each at its own Vietnam business-day grain.
+# The matching candidate queries are deliberately defined separately in pipeline.py.
+DAILY_CONTROLS = {
+    "placed": """SELECT (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+        count(*), coalesce(sum(total_vnd), 0)
+        FROM merchant.order_projection GROUP BY 1""",
+    "delivered": """SELECT (completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+        count(*), coalesce(sum(total_vnd), 0)
+        FROM merchant.order_projection WHERE completed_at IS NOT NULL GROUP BY 1""",
+    "placed_lines": """SELECT (o.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+        count(*), coalesce(sum(l.quantity), 0), coalesce(sum(l.line_total_vnd), 0)
+        FROM merchant.order_line_projection l JOIN merchant.order_projection o ON o.id = l.order_id GROUP BY 1""",
+    "delivered_lines": """SELECT (o.completed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+        count(*), coalesce(sum(l.quantity), 0), coalesce(sum(l.line_total_vnd), 0)
+        FROM merchant.order_line_projection l JOIN merchant.order_projection o ON o.id = l.order_id
+        WHERE o.completed_at IS NOT NULL GROUP BY 1""",
+    "receipts": """SELECT (confirmed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+        count(*), coalesce(sum(amount_vnd), 0) FROM merchant.receipt_projection GROUP BY 1""",
+    "refunds": """SELECT (confirmed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+        count(*), coalesce(sum(amount_vnd), 0) FROM merchant.refund_projection GROUP BY 1""",
+    "shipments": """SELECT (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+        count(*) FROM merchant.shipment_projection GROUP BY 1""",
+    "delivered_shipments": """SELECT (delivered_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+        count(*) FROM merchant.shipment_projection WHERE delivered_at IS NOT NULL GROUP BY 1""",
+}
+DAILY_METRICS = {
+    "placed": ("count", "total_vnd"), "delivered": ("count", "total_vnd"),
+    "placed_lines": ("count", "quantity", "merchandise_vnd"),
+    "delivered_lines": ("count", "quantity", "merchandise_vnd"),
+    "receipts": ("count", "amount_vnd"), "refunds": ("count", "amount_vnd"),
+    "shipments": ("count",), "delivered_shipments": ("count",),
+}
+
+
+def _daily_controls(cursor: Any, batch_size: int) -> dict[str, dict[str, dict[str, int]]]:
+    controls = {}
+    for name, query in DAILY_CONTROLS.items():
+        cursor.execute(query)
+        rows = []
+        while batch := cursor.fetchmany(batch_size):
+            rows.extend(batch)
+        controls[name] = {
+            str(day): dict(zip(DAILY_METRICS[name], map(int, values), strict=True))
+            for day, *values in rows
+        }
+    return controls
+
 
 @dataclass(frozen=True)
 class ExtractedSnapshot:
@@ -80,6 +127,7 @@ class ExtractedSnapshot:
     since_revision: int | None
     tables: dict[str, pl.DataFrame]
     controls: dict[str, dict[str, int]]
+    daily_controls: dict[str, dict[str, dict[str, int]]]
 
 
 def _description_names(cursor: Any) -> list[str]:
@@ -95,6 +143,8 @@ def _rows(cursor: Any, batch_size: int) -> list[dict[str, Any]]:
 
 
 def _version(projection: Projection, row: dict[str, Any]) -> int:
+    if row.get("is_deleted"):
+        return int(row["journal_version"])
     return int(row[projection.version]) if projection.version else 1
 
 
@@ -246,8 +296,9 @@ def extract_snapshot(
                 )
                 for row in records:
                     row.setdefault("source_revision", cutoff_revision)
-                    if "journal_version" in row:
-                        row[projection.version or ""] = row["journal_version"] if projection.version else None
+                    if row.get("is_deleted") and projection.version:
+                        row[projection.version] = row["journal_version"]
                 tables[entity] = _frame(projection, records, customer_hmac_key)
             controls = _controls(cursor, batch_size)
-    return ExtractedSnapshot(cutoff_revision, snapshot_at, since_revision, tables, controls)
+            daily_controls = _daily_controls(cursor, batch_size)
+    return ExtractedSnapshot(cutoff_revision, snapshot_at, since_revision, tables, controls, daily_controls)

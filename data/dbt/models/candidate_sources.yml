@@ -7,6 +7,10 @@ sources:
       - name: order_lines
       - name: receipts
       - name: refunds
+      - name: customers
+      - name: shipments
+      - name: inventory_cutoffs
+      - name: inventory_snapshots
 models:
   - name: candidate_orders
     columns:
@@ -45,3 +49,18 @@ models:
               arguments:
                 to: ref('candidate_receipts')
                 field: receipt_id
+  - name: candidate_customers
+    columns:
+      - name: customer_id
+        tests: [not_null, unique]
+  - name: candidate_shipments
+    columns:
+      - name: shipment_id
+        tests: [not_null, unique]
+      - name: order_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('candidate_orders')
+                field: order_id
