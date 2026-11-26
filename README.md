@@ -25,6 +25,8 @@ pnpm build
 pnpm dev --isolated
 ```
 
-The core profile starts the four app shells, PostgreSQL, Redis, Mailpit and RustFS. Use the authenticated loopback dashboard for health and local endpoints. Stop with Ctrl+C or `pnpm dev:stop` from the same checkout. The RustFS volume is scoped to this checkout and is reused across restarts. The SQL databases are fresh development clusters. Use `MEC_S3_VOLUME=mec-rustfs-<fixture-name>` to select a distinct RustFS volume for a disposable run.
+The core profile starts the storefront, admin, merchant API and worker with PostgreSQL, Redis, Mailpit and RustFS. Use the authenticated loopback dashboard for health and local endpoints. The development graph provisions the synthetic `admin@example.test` with the local `demo-admin-password` secret parameter. For isolated automated checks, inject a generated 32-byte hexadecimal `MEC_DEMO_ADMIN_PASSWORD` into the Aspire process. Keep the password in the local environment and use the frontend endpoints shown in Aspire so their browser origins match.
+
+Stop with Ctrl+C or `pnpm dev:stop` from the same checkout. The RustFS volume is scoped to this checkout and is reused across restarts. The SQL databases are fresh development clusters. Use `MEC_S3_VOLUME=mec-rustfs-<fixture-name>` to select a distinct RustFS volume for a disposable run.
 
 Run `pnpm dev:full --isolated` for core plus a separate analytics PostgreSQL, Dagster and Metabase. Use `pnpm smoke` and `pnpm smoke:full` for disposable profile validation with restart. See the [analytics graph](infra/full/README.md) for first-time BI setup and the [SP-06 evidence](docs/evidence/sp06.md) for run commands and acceptance gates.

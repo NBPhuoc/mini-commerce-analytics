@@ -185,6 +185,20 @@ const jwtSecret = await builder.addParameter('merchant-jwt-secret', {
   value: randomBytes(32).toString('hex'),
   secret: true,
 });
+const demoAdminPassword = await builder.addParameter('demo-admin-password', {
+  value: process.env.MEC_DEMO_ADMIN_PASSWORD ?? randomBytes(32).toString('hex'),
+  secret: true,
+});
+const demoAdminInit = await builder
+  .addExecutable('demo-admin-init', 'node', root, ['scripts/seed-admin.mjs'])
+  .withEnvironment('APP_ENV', 'development')
+  .withEnvironment(
+    'MERCHANT_DATABASE_URL',
+    dbUrl('merchant_runtime', merchantRuntime),
+  )
+  .withEnvironment('MEC_DEMO_ADMIN_EMAIL', 'admin@example.test')
+  .withEnvironment('MEC_DEMO_ADMIN_PASSWORD', demoAdminPassword)
+  .waitForCompletion(migrate);
 
 await merchantApi
   .withEnvironment('APP_ENV', 'development')
@@ -200,7 +214,8 @@ await merchantApi
     mailpit.getEndpoint('smtp').property(EndpointProperty.Port),
   )
   .withEnvironment('SMTP_FROM', 'demo@example.test')
-  .waitFor(redis);
+  .waitFor(redis)
+  .waitForCompletion(demoAdminInit);
 
 await storefront
   .withEnvironment('API_INTERNAL_BASE_URL', apiEndpoint)

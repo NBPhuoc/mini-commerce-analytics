@@ -96,6 +96,14 @@ try {
   run('scripts/migrate.mjs', env);
   run('scripts/seed.mjs', env);
   run('scripts/seed.mjs', env);
+  const adminSeed = {
+    ...env,
+    MEC_DEMO_ADMIN_EMAIL: 'admin@example.test',
+    MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
+  };
+  run('scripts/seed-admin.mjs', adminSeed);
+  run('scripts/seed-admin.mjs', adminSeed);
+  run('scripts/seed-admin.mjs', { ...adminSeed, APP_ENV: 'production' }, 1);
   await verifyHealth(CONTRACT_BASE_URL);
   console.log(
     'PASS: live OpenAPI health assertions before and after Drizzle migrations',
@@ -111,6 +119,22 @@ try {
   const mm = await clientFor('merchant_migrator');
   const gm = await clientFor('mock_migrator');
   try {
+    assert.equal(
+      (
+        await merchant.query(
+          "SELECT count(*) FROM merchant.account_roles WHERE role_code = 'ADMIN'",
+        )
+      ).rows[0].count,
+      '1',
+    );
+    assert.equal(
+      (
+        await merchant.query(
+          "SELECT count(*) FROM merchant.audit_events WHERE action = 'AdminBootstrapped'",
+        )
+      ).rows[0].count,
+      '1',
+    );
     // Another migrator cannot pass the shared session lock until it is released.
     await mm.query('SELECT pg_advisory_lock($1, $2)', [3304, 4]);
     const contender = spawn(process.execPath, ['scripts/migrate.mjs'], {
