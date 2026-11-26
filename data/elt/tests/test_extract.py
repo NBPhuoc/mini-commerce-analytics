@@ -53,9 +53,10 @@ class FixtureCursor:
             start = params[0]
             cutoff = params[1] if len(params) == 3 else params[3]
             after = None if len(params) == 3 else tuple(params[:3])
-            entries = [row for row in self.data["change_journal_projection"] if start < row[0] <= cutoff]
-            if after:
-                entries = [row for row in entries if row[:3] > after]
+            entries = [
+                row for row in self.data["change_journal_projection"]
+                if row[0] <= cutoff and (row[:3] > after if after else row[0] > start)
+            ]
             self.description = [(k,) for k in ("revision", "entity", "entity_key", "version", "op")]
             self.rows = entries[:params[-1]]
             return
@@ -134,6 +135,18 @@ def test_incremental_window_emits_absent_customer_as_pseudonymous_tombstone():
     assert customers[0]["source_version"] == 4
     assert customers[0]["source_id"] != "00000000-0000-0000-0000-000000000003"
     assert result.tables["order"].to_dicts()[0]["source_revision"] == 2
+
+
+def test_sku_threshold_change_refreshes_inventory_without_balance_version_change():
+    connection = FixtureConnection()
+    sku = "00000000-0000-0000-0000-000000000004"
+    connection.cursor_instance.data["change_journal_projection"].insert(2, (2, "sku", sku, 8, "upsert"))
+    connection.cursor_instance.data["inventory_balance_projection"] = [
+        (sku, 10, 4, 6, 3, datetime(2026, 1, 1, tzinfo=timezone.utc), 7)
+    ]
+    result = extract_snapshot(connection, customer_hmac_key=b"fixture-key", since_revision=1, batch_size=1)
+    row = result.tables["inventory_balance"].to_dicts()[0]
+    assert (row["source_id"], row["source_version"], row["low_stock_threshold"]) == (sku, 3, 7)
 
 
 def test_rejects_invalid_cutoff_and_batch_size():

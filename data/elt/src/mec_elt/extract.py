@@ -199,6 +199,10 @@ def _snapshot_rows(cursor: Any, projection: Projection, batch_size: int) -> list
 
 def _window_rows(cursor: Any, projection: Projection, start: int, cutoff: int, batch_size: int) -> list[dict[str, Any]]:
     changed: list[dict[str, Any]] = []
+    entity = next(name for name, item in PROJECTIONS.items() if item is projection)
+    # The balance projection joins the SKU's threshold, which can change
+    # without an inventory balance version change.
+    relevant_entities = {entity, "sku"} if entity == "inventory_balance" else {entity}
     journal_cursor: tuple[int, str, str] | None = None
     while True:
         if journal_cursor is None:
@@ -221,9 +225,7 @@ def _window_rows(cursor: Any, projection: Projection, start: int, cutoff: int, b
         if not entries:
             break
         journal_cursor = (entries[-1]["revision"], entries[-1]["entity"], entries[-1]["entity_key"])
-        keys = [entry["entity_key"] for entry in entries if entry["entity"] == next(
-            name for name, item in PROJECTIONS.items() if item is projection
-        )]
+        keys = [entry["entity_key"] for entry in entries if entry["entity"] in relevant_entities]
         if not keys:
             continue
         cursor.execute(
@@ -231,7 +233,7 @@ def _window_rows(cursor: Any, projection: Projection, start: int, cutoff: int, b
         )
         rows = {str(row[projection.key]): row for row in _rows(cursor, batch_size)}
         for entry in entries:
-            if entry["entity"] != next(name for name, item in PROJECTIONS.items() if item is projection):
+            if entry["entity"] not in relevant_entities:
                 continue
             row = rows.get(entry["entity_key"])
             changed.append({

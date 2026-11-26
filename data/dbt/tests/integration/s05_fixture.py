@@ -2,10 +2,15 @@
 import json
 import os
 import subprocess
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
+import polars as pl
 import psycopg
+
+from mec_elt.pipeline import _create_raw
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT.parent / 'elt/tests/fixtures/s05-prepaid.json'
@@ -54,8 +59,35 @@ def daily(cur, day):
                      'deliveredMerchandiseVnd', 'aovVnd', 'collectedVnd', 'refundedVnd', 'netCashVnd'), row)) if row else {}
 
 
+def raw_history_fixture(conn):
+    def frame(rows):
+        return pl.DataFrame(rows, infer_schema_length=None)
+
+    cutoff = datetime(2026, 11, 26, 0, 0, tzinfo=timezone.utc)
+    customer = {"source_id": "pseudonym", "source_version": 1, "source_revision": 1,
+                "is_deleted": False, "registered_at": cutoff, "status": "ACTIVE"}
+    balance = {"source_id": "sku", "source_version": 1, "source_revision": 1,
+               "is_deleted": False, "physical": 10, "reserved": 4, "available": 6,
+               "low_stock_threshold": 6}
+    first = SimpleNamespace(tables={"customer": frame([customer]), "inventory_balance": frame([balance])},
+                            cutoff_revision=1, snapshot_at=cutoff)
+    _create_raw(conn, "history_one", None, first)
+    removed = {**customer, "is_deleted": True, "source_version": 2, "source_revision": 2}
+    second = SimpleNamespace(tables={"customer": frame([removed])}, cutoff_revision=2,
+                             snapshot_at=datetime(2026, 11, 26, 0, 15, tzinfo=timezone.utc))
+    _create_raw(conn, "history_two", "history_one", second, "history_one")
+    third = SimpleNamespace(tables={}, cutoff_revision=2,
+                            snapshot_at=datetime(2026, 11, 26, 0, 30, tzinfo=timezone.utc))
+    _create_raw(conn, "history_three", "history_two", third, "history_two")
+    assert conn.execute("select count(*) from history_three.customers").fetchone() == (0,)
+    assert conn.execute("select count(*) from history_three.inventory_cutoffs").fetchone() == (3,)
+    assert conn.execute("select count(*) from history_three.inventory_snapshots").fetchone() == (3,)
+    assert conn.execute("select count(*) from history_three.inventory_snapshots where run_id = 'history_three'").fetchone() == (3,)
+
+
 def main():
     with psycopg.connect(**CONN, autocommit=True) as conn, conn.cursor() as cur:
+        raw_history_fixture(conn)
         cur.execute('create schema analytics_candidate_raw')
         cur.execute('create table analytics_candidate_raw.orders (run_id text, order_id text, customer_id text, placed_at timestamptz, delivered_at timestamptz, state text, payment_method text, total_vnd bigint)')
         cur.execute('create table analytics_candidate_raw.order_lines (run_id text, line_id text, order_id text, sku_id text, sku_name text, category_id text, category_name text, quantity bigint, line_subtotal_vnd bigint)')
