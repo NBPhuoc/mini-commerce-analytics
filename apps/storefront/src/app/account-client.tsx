@@ -202,8 +202,11 @@ export default function AccountClient() {
   return (
     <main className="account-shell">
       <header>
-        <a href="/">Mini Commerce</a>
-        <span>Cửa hàng trực tuyến</span>
+        <a href="/catalog">Mini Commerce</a>
+        <nav aria-label="Điều hướng chính">
+          <a href="/catalog">Khám phá sản phẩm</a>
+          <a href="/">Tài khoản</a>
+        </nav>
       </header>
       <section>
         <h1>Chào mừng bạn đến với Mini Commerce</h1>

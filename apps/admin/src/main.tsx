@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import type { components } from '@mec/contracts';
 import {
   Button,
@@ -16,19 +17,31 @@ import viVN from 'antd/locale/vi_VN';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 
-type Account = components['schemas']['AdminAccount'];
 type Profile = components['schemas']['Profile'];
+type Account = components['schemas']['AdminAccount'];
+type Category = components['schemas']['Category'];
+type Product = components['schemas']['AdminProduct'];
+type Sku = components['schemas']['Sku'];
+type Balance = components['schemas']['InventoryBalance'];
+type Movement = components['schemas']['StockMovement'];
 type Audit = components['schemas']['AuditEvent'];
 let accessToken: string | undefined;
 let refreshing: Promise<boolean> | undefined;
-const csrf = () =>
-  document.cookie
-    .split('; ')
-    .find((item) => item.startsWith('mec_admin_csrf='))
-    ?.split('=')
-    .slice(1)
-    .join('=') ?? '';
-function refresh() {
+const pendingKeys = new Map<string, string>();
+const fileCommandIds = new WeakMap<File, string>();
+
+function csrf() {
+  return (
+    document.cookie
+      .split('; ')
+      .find((part) => part.startsWith('mec_admin_csrf='))
+      ?.split('=')
+      .slice(1)
+      .join('=') ?? ''
+  );
+}
+
+async function refresh() {
   if (!refreshing) {
     refreshing = fetch('/api/v1/auth/refresh', {
       method: 'POST',
@@ -54,28 +67,44 @@ function refresh() {
   return refreshing;
 }
 
-async function api(path: string, method = 'GET', body?: unknown) {
+async function api(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  identity?: string,
+) {
   if (!accessToken && !(await refresh())) {
     window.dispatchEvent(new Event('mec:admin-session-expired'));
     throw new Error('Phiên đăng nhập hết hạn.');
   }
-  const idempotencyKey =
-    ['POST', 'PUT'].includes(method) && path.startsWith('/admin/')
-      ? crypto.randomUUID()
-      : undefined;
+  const operation =
+    identity ??
+    (path.startsWith('/admin/') &&
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)
+      ? `${method}:${path}:${body instanceof FormData ? 'multipart' : JSON.stringify(body)}`
+      : undefined);
+  let key: string | undefined;
+  if (operation) {
+    key = pendingKeys.get(operation);
+    if (!key) {
+      key = crypto.randomUUID();
+      pendingKeys.set(operation, key);
+    }
+  }
+  const multipart = body instanceof FormData;
   const send = () =>
     fetch(`/api/v1${path}`, {
       method,
       credentials: 'include',
       headers: {
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(body && !multipart ? { 'Content-Type': 'application/json' } : {}),
         ...(['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)
           ? { 'X-CSRF-Token': decodeURIComponent(csrf()) }
           : {}),
-        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+        ...(key ? { 'Idempotency-Key': key } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body ? (multipart ? body : JSON.stringify(body)) : undefined,
     });
   let response = await send();
   if (response.status === 401) {
@@ -89,8 +118,724 @@ async function api(path: string, method = 'GET', body?: unknown) {
     const error = await response.json().catch(() => ({}));
     throw new Error(error.message ?? 'Không thể thực hiện thao tác.');
   }
+  if (operation) pendingKeys.delete(operation);
   return response.status === 204 ? undefined : response.json();
 }
+
+function CatalogInventory() {
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [inventory, setInventory] = useState<Balance[]>([]);
+  const [history, setHistory] = useState<Movement[]>([]);
+  const [product, setProduct] = useState<Product>();
+  const [tab, setTab] = useState<'catalog' | 'inventory'>('catalog');
+  const [error, setError] = useState('');
+  const [inventoryError, setInventoryError] = useState('');
+  const [status, setStatus] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  async function loadCatalog() {
+    setLoading(true);
+    setError('');
+    try {
+      const [categoryPage, productPage] = await Promise.all([
+        api('/admin/categories?page=1&pageSize=100'),
+        api('/admin/products?page=1&pageSize=100'),
+      ]);
+      setCategories(categoryPage.items);
+      setProducts(productPage.items);
+      if (product)
+        setProduct(
+          productPage.items.find((item: Product) => item.id === product.id),
+        );
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Không thể tải danh mục.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function loadInventory() {
+    setInventoryError('');
+    try {
+      const page = await api('/admin/inventory?page=1&pageSize=100');
+      setInventory(page.items);
+    } catch (cause) {
+      setInventoryError(
+        cause instanceof Error ? cause.message : 'Không thể tải tồn kho.',
+      );
+    }
+  }
+
+  useEffect(() => {
+    void loadCatalog();
+    void loadInventory();
+  }, []);
+
+  async function command(action: () => Promise<unknown>, success: string) {
+    setError('');
+    setStatus('');
+    setPending(true);
+    try {
+      await action();
+      setStatus(success);
+      await loadCatalog();
+      return true;
+    } catch (cause) {
+      const message =
+        cause instanceof Error ? cause.message : 'Thao tác thất bại.';
+      setError(
+        cause instanceof TypeError
+          ? `${message} Có thể thử lại cùng thao tác.`
+          : message,
+      );
+      return false;
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function createCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const name = String(new FormData(form).get('name')).trim();
+    if (
+      await command(
+        () => api('/admin/categories', 'POST', { name }),
+        'Đã tạo danh mục.',
+      )
+    )
+      form.reset();
+  }
+
+  async function categoryAction(
+    category: Category,
+    action: 'rename' | 'toggle',
+  ) {
+    if (action === 'rename') {
+      const name = window.prompt('Tên danh mục mới', category.name)?.trim();
+      if (!name || name === category.name) return;
+      await command(
+        () =>
+          api(`/admin/categories/${category.id}`, 'PATCH', {
+            name,
+            expectedVersion: category.version,
+          }),
+        'Đã đổi tên danh mục.',
+      );
+      return;
+    }
+    const next = category.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    if (
+      !window.confirm(
+        `${next === 'ACTIVE' ? 'Kích hoạt' : 'Ngừng hoạt động'} danh mục “${category.name}”?`,
+      )
+    )
+      return;
+    await command(
+      () =>
+        api(`/admin/categories/${category.id}/activation`, 'PUT', {
+          status: next,
+          expectedVersion: category.version,
+        }),
+      'Đã cập nhật danh mục.',
+    );
+  }
+
+  async function saveProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const body = {
+      name: String(data.get('name')).trim(),
+      description: String(data.get('description') ?? ''),
+      categoryId: String(data.get('categoryId')),
+      ...(product ? { expectedVersion: product.version } : {}),
+    };
+    const path = product ? `/admin/products/${product.id}` : '/admin/products';
+    const saved = await command(
+      () => api(path, product ? 'PATCH' : 'POST', body),
+      product ? 'Đã cập nhật sản phẩm.' : 'Đã tạo bản nháp.',
+    );
+    if (saved && !product) form.reset();
+  }
+
+  async function productAction(item: Product, action: 'toggle' | 'archive') {
+    if (action === 'archive') {
+      const reason = window
+        .prompt('Lý do lưu trữ sản phẩm (1–500 ký tự)')
+        ?.trim();
+      if (!reason) return;
+      await command(
+        () =>
+          api(`/admin/products/${item.id}/archive`, 'POST', {
+            expectedVersion: item.version,
+            reason,
+          }),
+        'Đã lưu trữ sản phẩm.',
+      );
+      return;
+    }
+    const next = item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    if (
+      !window.confirm(
+        `${next === 'ACTIVE' ? 'Kích hoạt' : 'Ngừng bán'} sản phẩm “${item.name}”?`,
+      )
+    )
+      return;
+    await command(
+      () =>
+        api(`/admin/products/${item.id}/activation`, 'PUT', {
+          status: next,
+          expectedVersion: item.version,
+        }),
+      'Đã cập nhật trạng thái sản phẩm.',
+    );
+  }
+
+  async function saveSku(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!product) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    let attributes: { name: string; value: string }[];
+    try {
+      attributes = String(data.get('attributes') ?? '')
+        .split(',')
+        .filter(Boolean)
+        .map((entry) => {
+          const [name, ...values] = entry.split('=');
+          if (!name?.trim() || !values.join('=').trim())
+            throw new Error('Nhập thuộc tính theo dạng màu=đen, cỡ=M.');
+          return { name: name.trim(), value: values.join('=').trim() };
+        });
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Thuộc tính không hợp lệ.',
+      );
+      return;
+    }
+    const skuId = String(data.get('skuId') ?? '');
+    const current = product.skus.find((sku) => sku.id === skuId);
+    const body = {
+      code: String(data.get('code')).trim(),
+      attributes,
+      price: String(data.get('price')),
+      status: String(
+        data.get('skuStatus'),
+      ) as components['schemas']['SkuStatus'],
+      ...(current ? { expectedVersion: current.version } : {}),
+    };
+    const path = current
+      ? `/admin/skus/${current.id}`
+      : `/admin/products/${product.id}/skus`;
+    const saved = await command(
+      () => api(path, current ? 'PATCH' : 'POST', body),
+      current ? 'Đã cập nhật SKU.' : 'Đã thêm SKU.',
+    );
+    if (saved) form.reset();
+  }
+
+  async function archiveSku(sku: Sku) {
+    const reason = window.prompt('Lý do lưu trữ SKU (1–500 ký tự)')?.trim();
+    if (!reason) return;
+    await command(
+      () =>
+        api(`/admin/skus/${sku.id}/archive`, 'POST', {
+          expectedVersion: sku.version,
+          reason,
+        }),
+      'Đã lưu trữ SKU.',
+    );
+  }
+
+  async function uploadImage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!product) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const file = fields.get('file');
+    if (!(file instanceof File) || !file.size) {
+      setError('Chọn ảnh JPG, PNG hoặc WebP, tối đa 5 MiB.');
+      return;
+    }
+    const position = String(fields.get('position'));
+    const data = new FormData();
+    data.append('file', file);
+    data.append('position', position);
+    let fileId = fileCommandIds.get(file);
+    if (!fileId) {
+      fileId = crypto.randomUUID();
+      fileCommandIds.set(file, fileId);
+    }
+    const identity = `POST:/admin/products/${product.id}/images:${fileId}:${position}`;
+    const uploaded = await command(
+      () => api(`/admin/products/${product.id}/images`, 'POST', data, identity),
+      'Đã tải ảnh lên.',
+    );
+    if (uploaded) form.reset();
+  }
+
+  async function removeImage(image: Product['images'][number]) {
+    if (!product || !window.confirm(`Gỡ ảnh vị trí ${image.position + 1}?`))
+      return;
+    await command(
+      () =>
+        api(
+          `/admin/products/${product.id}/images/${image.id}`,
+          'DELETE',
+          undefined,
+          `DELETE:/admin/products/${product.id}/images/${image.id}`,
+        ),
+      'Đã gỡ ảnh.',
+    );
+  }
+
+  async function adjust(balance: Balance, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const body = {
+      deltaPhysical: Number(data.get('deltaPhysical')),
+      reason: String(data.get('reason')).trim(),
+      expectedVersion: balance.version,
+    };
+    if (!body.deltaPhysical || !body.reason) {
+      setInventoryError('Nhập số điều chỉnh khác 0 và lý do bắt buộc.');
+      return;
+    }
+    setInventoryError('');
+    setPending(true);
+    try {
+      await api(`/admin/inventory/${balance.skuId}/adjustments`, 'POST', body);
+      setStatus('Đã điều chỉnh tồn và ghi lịch sử.');
+      form.reset();
+      await loadInventory();
+    } catch (cause) {
+      const message =
+        cause instanceof Error ? cause.message : 'Không thể điều chỉnh tồn.';
+      setInventoryError(
+        cause instanceof TypeError
+          ? `${message} Có thể thử lại cùng thao tác.`
+          : message,
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function readHistory(balance: Balance) {
+    setInventoryError('');
+    try {
+      const page = await api(
+        `/admin/inventory/${balance.skuId}/movements?page=1&pageSize=100`,
+      );
+      setHistory(page.items);
+    } catch (cause) {
+      setInventoryError(
+        cause instanceof Error ? cause.message : 'Không thể tải lịch sử tồn.',
+      );
+    }
+  }
+
+  return (
+    <section className="operations-panel" aria-busy={pending}>
+      <Typography.Title level={2}>Danh mục và tồn kho</Typography.Title>
+      <Space wrap>
+        <Button
+          type={tab === 'catalog' ? 'primary' : 'default'}
+          onClick={() => setTab('catalog')}
+        >
+          Danh mục sản phẩm
+        </Button>
+        <Button
+          type={tab === 'inventory' ? 'primary' : 'default'}
+          onClick={() => {
+            setTab('inventory');
+            void loadInventory();
+          }}
+        >
+          Tồn kho
+        </Button>
+        <Button
+          onClick={() => {
+            if (tab === 'catalog') void loadCatalog();
+            else void loadInventory();
+          }}
+        >
+          Tải lại
+        </Button>
+      </Space>
+      {status && (
+        <p role="status" tabIndex={-1}>
+          {status}
+        </p>
+      )}
+      {pending && (
+        <p role="status" aria-live="polite">
+          Đang xử lý thao tác…
+        </p>
+      )}
+      {error && (
+        <p className="operation-error" role="alert">
+          {error}
+        </p>
+      )}
+      {loading && <p role="status">Đang tải dữ liệu…</p>}
+      {tab === 'catalog' ? (
+        <>
+          <Typography.Title level={3}>Danh mục</Typography.Title>
+          <form className="operation-form" onSubmit={createCategory}>
+            <label>
+              Tên danh mục
+              <Input name="name" maxLength={120} required />
+            </label>
+            <Button htmlType="submit" type="primary" loading={pending}>
+              Tạo danh mục
+            </Button>
+          </form>
+          <div className="management-list">
+            {categories.map((category) => (
+              <article key={category.id}>
+                <strong>{category.name}</strong>
+                <span>
+                  {category.status === 'ACTIVE'
+                    ? 'Đang hoạt động'
+                    : 'Ngừng hoạt động'}
+                </span>
+                <Button onClick={() => void categoryAction(category, 'rename')}>
+                  Đổi tên
+                </Button>
+                <Button onClick={() => void categoryAction(category, 'toggle')}>
+                  {category.status === 'ACTIVE'
+                    ? 'Ngừng hoạt động'
+                    : 'Kích hoạt'}
+                </Button>
+              </article>
+            ))}
+          </div>
+          <Typography.Title level={3}>Sản phẩm</Typography.Title>
+          <div className="management-list">
+            {products.map((item) => (
+              <article key={item.id}>
+                <button
+                  className="text-action"
+                  type="button"
+                  onClick={() => {
+                    setProduct(item);
+                    document
+                      .querySelector<HTMLFormElement>('#sku-form')
+                      ?.reset();
+                  }}
+                >
+                  {item.name}
+                </button>
+                <span>{item.status}</span>
+                <Button
+                  disabled={item.status === 'ARCHIVED'}
+                  onClick={() => void productAction(item, 'toggle')}
+                >
+                  {item.status === 'ACTIVE' ? 'Ngừng bán' : 'Kích hoạt'}
+                </Button>
+                <Button
+                  danger
+                  disabled={item.status === 'ARCHIVED'}
+                  onClick={() => void productAction(item, 'archive')}
+                >
+                  Lưu trữ
+                </Button>
+              </article>
+            ))}
+          </div>
+          <form className="operation-form" onSubmit={saveProduct}>
+            <Typography.Title level={4}>
+              {product ? `Sửa sản phẩm: ${product.name}` : 'Tạo sản phẩm nháp'}
+            </Typography.Title>
+            <label>
+              Tên sản phẩm
+              <Input
+                name="name"
+                key={`name-${product?.id ?? 'new'}`}
+                defaultValue={product?.name}
+                maxLength={200}
+                required
+              />
+            </label>
+            <label>
+              Mô tả
+              <Input.TextArea
+                name="description"
+                key={`description-${product?.id ?? 'new'}`}
+                defaultValue={product?.description}
+                maxLength={5000}
+                rows={4}
+              />
+            </label>
+            <label>
+              Danh mục
+              <select
+                name="categoryId"
+                key={`category-${product?.id ?? 'new'}`}
+                defaultValue={product?.categoryId ?? ''}
+                required
+              >
+                <option value="">Chọn danh mục</option>
+                {categories
+                  .filter((category) => category.status === 'ACTIVE')
+                  .map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <Space wrap>
+              <Button type="primary" htmlType="submit" loading={pending}>
+                {product ? 'Lưu sản phẩm' : 'Tạo bản nháp'}
+              </Button>
+              {product && (
+                <Button onClick={() => setProduct(undefined)}>
+                  Tạo sản phẩm mới
+                </Button>
+              )}
+            </Space>
+          </form>
+          {product && (
+            <>
+              <Typography.Title level={4}>Biến thể (SKU)</Typography.Title>
+              <div className="management-list">
+                {product.skus.map((sku) => (
+                  <article key={sku.id}>
+                    <span>
+                      {sku.code} ·{' '}
+                      {sku.attributes
+                        .map(
+                          (attribute) =>
+                            `${attribute.name}: ${attribute.value}`,
+                        )
+                        .join(', ') || 'Không có thuộc tính'}{' '}
+                      · {Number(sku.price).toLocaleString('vi-VN')} ₫ ·{' '}
+                      {sku.status}
+                    </span>
+                    <Button
+                      disabled={sku.status === 'ARCHIVED'}
+                      onClick={() => {
+                        const form =
+                          document.querySelector<HTMLFormElement>('#sku-form');
+                        if (!form) return;
+                        (
+                          form.elements.namedItem('skuId') as HTMLInputElement
+                        ).value = sku.id;
+                        (
+                          form.elements.namedItem('code') as HTMLInputElement
+                        ).value = sku.code;
+                        (
+                          form.elements.namedItem(
+                            'attributes',
+                          ) as HTMLInputElement
+                        ).value = sku.attributes
+                          .map(
+                            (attribute) =>
+                              `${attribute.name}=${attribute.value}`,
+                          )
+                          .join(', ');
+                        (
+                          form.elements.namedItem('price') as HTMLInputElement
+                        ).value = sku.price;
+                        (
+                          form.elements.namedItem(
+                            'skuStatus',
+                          ) as HTMLSelectElement
+                        ).value = sku.status;
+                      }}
+                    >
+                      Sửa SKU
+                    </Button>
+                    <Button
+                      danger
+                      disabled={sku.status === 'ARCHIVED'}
+                      onClick={() => void archiveSku(sku)}
+                    >
+                      Lưu trữ
+                    </Button>
+                  </article>
+                ))}
+              </div>
+              <form id="sku-form" className="operation-form" onSubmit={saveSku}>
+                <input type="hidden" name="skuId" />
+                <Typography.Title level={5}>
+                  Thêm hoặc cập nhật SKU
+                </Typography.Title>
+                <label>
+                  Mã SKU
+                  <Input name="code" maxLength={64} required />
+                </label>
+                <label>
+                  Thuộc tính (ví dụ màu=đen, cỡ=M)
+                  <Input name="attributes" maxLength={700} />
+                </label>
+                <label>
+                  Giá (VND)
+                  <Input
+                    name="price"
+                    type="number"
+                    min={0}
+                    max={1000000000}
+                    required
+                  />
+                </label>
+                <label>
+                  Trạng thái
+                  <select name="skuStatus" defaultValue="ACTIVE">
+                    {['ACTIVE', 'INACTIVE'].map((value) => (
+                      <option key={value}>{value}</option>
+                    ))}
+                  </select>
+                </label>
+                <Button type="primary" htmlType="submit" loading={pending}>
+                  Lưu SKU
+                </Button>
+              </form>
+              <Typography.Title level={4}>Ảnh sản phẩm</Typography.Title>
+              <div className="management-list">
+                {product.images.map((image) => (
+                  <article key={image.id}>
+                    <img
+                      className="admin-image"
+                      src={`/api/v1/catalog/images/${encodeURIComponent(image.id)}`}
+                      alt={`Ảnh vị trí ${image.position + 1}`}
+                    />
+                    <span>
+                      Vị trí {image.position + 1} · {image.mediaType}
+                    </span>
+                    <Button danger onClick={() => void removeImage(image)}>
+                      Gỡ ảnh
+                    </Button>
+                  </article>
+                ))}
+              </div>
+              <form className="operation-form" onSubmit={uploadImage}>
+                <label>
+                  Chọn ảnh
+                  <input
+                    name="file"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    required
+                  />
+                </label>
+                <label>
+                  Vị trí (0–7)
+                  <Input
+                    name="position"
+                    type="number"
+                    min={0}
+                    max={7}
+                    defaultValue={product.images.length}
+                    required
+                  />
+                </label>
+                <Button type="primary" htmlType="submit" loading={pending}>
+                  Tải ảnh lên
+                </Button>
+                <small>
+                  JPG, PNG hoặc WebP; tối đa 5 MiB. Ảnh cũ được giữ nếu tải ảnh
+                  mới thất bại.
+                </small>
+              </form>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <Typography.Title level={3}>Số dư tồn kho</Typography.Title>
+          {inventoryError && (
+            <p role="alert" className="operation-error">
+              {inventoryError}
+            </p>
+          )}
+          <Table
+            rowKey="skuId"
+            dataSource={inventory}
+            pagination={{ pageSize: 8 }}
+            scroll={{ x: 720 }}
+            columns={[
+              { title: 'Mã SKU', dataIndex: 'skuCode' },
+              { title: 'Vật lý', dataIndex: 'physical' },
+              { title: 'Đang giữ', dataIndex: 'reserved' },
+              { title: 'Khả dụng', dataIndex: 'available' },
+              { title: 'Ngưỡng thấp', dataIndex: 'lowStockThreshold' },
+              {
+                title: 'Trạng thái',
+                dataIndex: 'lowStock',
+                render: (low: boolean) => (low ? 'Sắp hết' : 'Đủ hàng'),
+              },
+              {
+                title: 'Thao tác',
+                render: (_, balance: Balance) => (
+                  <Space wrap>
+                    <form
+                      className="adjustment-form"
+                      onSubmit={(event) => void adjust(balance, event)}
+                    >
+                      <Input
+                        aria-label={`Điều chỉnh vật lý ${balance.skuCode}`}
+                        type="number"
+                        min={-2147483647}
+                        max={2147483647}
+                        step={1}
+                        required
+                        name="deltaPhysical"
+                        placeholder="+/- số lượng"
+                      />
+                      <Input
+                        aria-label={`Lý do điều chỉnh ${balance.skuCode}`}
+                        maxLength={500}
+                        required
+                        name="reason"
+                        placeholder="Lý do bắt buộc"
+                      />
+                      <Button htmlType="submit">Điều chỉnh tồn</Button>
+                    </form>
+                    <Button onClick={() => void readHistory(balance)}>
+                      Xem lịch sử
+                    </Button>
+                  </Space>
+                ),
+              },
+            ]}
+          />
+          {history.length > 0 && (
+            <>
+              <Typography.Title level={4}>
+                Lịch sử biến động (chỉ đọc)
+              </Typography.Title>
+              <ul className="audit-list">
+                {history.map((movement) => (
+                  <li key={movement.id}>
+                    Δ vật lý {movement.deltaPhysical} · Δ đang giữ{' '}
+                    {movement.deltaReserved} · {movement.effectType} ·{' '}
+                    {movement.reason} ·{' '}
+                    {new Date(movement.occurredAt).toLocaleString('vi-VN')}
+                    <div>
+                      Sau điều chỉnh: {movement.balanceAfter.physical} vật lý /{' '}
+                      {movement.balanceAfter.reserved} đang giữ /{' '}
+                      {movement.balanceAfter.available} khả dụng
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 function App() {
   const [profile, setProfile] = useState<Profile>();
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -100,82 +845,85 @@ function App() {
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [notice, contextHolder] = message.useMessage();
   useEffect(() => {
-    const expire = () => setProfile(undefined);
+    const expire = () => {
+      accessToken = undefined;
+      pendingKeys.clear();
+      setProfile(undefined);
+    };
     window.addEventListener('mec:admin-session-expired', expire);
     return () =>
       window.removeEventListener('mec:admin-session-expired', expire);
   }, []);
+
   async function load() {
     try {
       const me = await api('/me');
       setProfile(me);
       if (!me.roles.includes('Admin')) return;
-      const result = await api(
+      const page = await api(
         `/admin/accounts?page=1&pageSize=100${filter ? `&email=${encodeURIComponent(filter)}` : ''}`,
       );
-      setAccounts(result.items ?? []);
-    } catch (e) {
-      if (!accessToken) {
-        setProfile(undefined);
-        return;
-      }
-      notice.error(e instanceof Error ? e.message : 'Không thể tải tài khoản.');
+      setAccounts(page.items ?? []);
+    } catch (cause) {
+      if (!accessToken) setProfile(undefined);
+      else
+        notice.error(
+          cause instanceof Error ? cause.message : 'Không thể tải tài khoản.',
+        );
     }
   }
   useEffect(() => {
     void load();
   }, []);
-  async function login(event: React.FormEvent<HTMLFormElement>) {
+
+  async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const data = new FormData(event.currentTarget);
     try {
-      const r = await fetch('/api/v1/auth/login', {
+      const response = await fetch('/api/v1/auth/login', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: form.get('email'),
-          password: form.get('password'),
+          email: data.get('email'),
+          password: data.get('password'),
         }),
       });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.message ?? 'Đăng nhập thất bại.');
-      accessToken = data.accessToken;
+      const result = await response.json();
+      if (!response.ok)
+        throw new Error(result.message ?? 'Đăng nhập thất bại.');
+      accessToken = result.accessToken;
       await load();
-    } catch (e) {
-      notice.error(e instanceof Error ? e.message : 'Đăng nhập thất bại.');
+    } catch (cause) {
+      notice.error(
+        cause instanceof Error ? cause.message : 'Đăng nhập thất bại.',
+      );
     }
   }
-  async function action(account: Account, command: string) {
-    if (!reason.trim()) {
-      notice.error('Vui lòng nhập lý do.');
-      return;
-    }
+
+  async function accountAction(account: Account, action: string) {
     if (
-      !window.confirm(
-        `Xác nhận ${command} tài khoản ${account.email}? Thao tác sẽ được kiểm tra quyền và ghi nhật ký.`,
-      )
+      !reason.trim() ||
+      !window.confirm(`Xác nhận ${action} tài khoản ${account.email}?`)
     )
       return;
     try {
-      await api(`/admin/accounts/${account.id}/${command}`, 'POST', {
+      await api(`/admin/accounts/${account.id}/${action}`, 'POST', {
         reason: reason.trim(),
       });
       notice.success('Đã cập nhật tài khoản.');
       await load();
-    } catch (e) {
-      notice.error(e instanceof Error ? e.message : 'Thao tác thất bại.');
+    } catch (cause) {
+      notice.error(
+        cause instanceof Error ? cause.message : 'Thao tác thất bại.',
+      );
     }
   }
-  async function roles(account: Account) {
-    if (!reason.trim()) {
-      notice.error('Vui lòng nhập lý do.');
-      return;
-    }
+
+  async function updateRoles(account: Account) {
     if (
-      !window.confirm(
-        `Cập nhật vai trò cho ${account.email}? Thay đổi sẽ được ghi vào nhật ký.`,
-      )
+      !reason.trim() ||
+      !window.confirm(`Cập nhật vai trò cho ${account.email}?`)
     )
       return;
     try {
@@ -185,20 +933,33 @@ function App() {
       });
       notice.success('Đã cập nhật vai trò.');
       await load();
-    } catch (e) {
+    } catch (cause) {
       notice.error(
-        e instanceof Error ? e.message : 'Không thể cập nhật vai trò.',
+        cause instanceof Error ? cause.message : 'Không thể cập nhật vai trò.',
       );
     }
   }
+
   async function readAudit() {
     try {
-      const result = await api('/admin/audit?page=1&pageSize=50');
-      setAudit(result.items ?? []);
-    } catch (e) {
-      notice.error(e instanceof Error ? e.message : 'Không thể tải nhật ký.');
+      const page = await api('/admin/audit?page=1&pageSize=50');
+      setAudit(page.items ?? []);
+    } catch (cause) {
+      notice.error(
+        cause instanceof Error ? cause.message : 'Không thể tải nhật ký.',
+      );
     }
   }
+
+  async function logout() {
+    try {
+      await api('/auth/logout', 'POST');
+    } catch {}
+    accessToken = undefined;
+    pendingKeys.clear();
+    setProfile(undefined);
+  }
+
   const columns: ColumnsType<Account> = [
     { title: 'Email', dataIndex: 'email' },
     { title: 'Tên hiển thị', dataIndex: 'displayName' },
@@ -210,30 +971,34 @@ function App() {
     },
     {
       title: 'Thao tác',
-      render: (_, a) => (
+      render: (_, account) => (
         <Space wrap>
-          {a.status === 'LOCKED' ? (
-            <Button onClick={() => action(a, 'unlock')}>Mở khóa</Button>
-          ) : a.status === 'DISABLED' ? (
-            <Button onClick={() => action(a, 'reactivate')}>Kích hoạt</Button>
+          {account.status === 'LOCKED' ? (
+            <Button onClick={() => void accountAction(account, 'unlock')}>
+              Mở khóa
+            </Button>
+          ) : account.status === 'DISABLED' ? (
+            <Button onClick={() => void accountAction(account, 'reactivate')}>
+              Kích hoạt
+            </Button>
           ) : (
-            <Button danger onClick={() => action(a, 'lock')}>
+            <Button danger onClick={() => void accountAction(account, 'lock')}>
               Khóa
             </Button>
           )}
           <Button
             danger
-            disabled={a.status === 'DISABLED'}
-            onClick={() => action(a, 'disable')}
+            disabled={account.status === 'DISABLED'}
+            onClick={() => void accountAction(account, 'disable')}
           >
             Vô hiệu hóa
           </Button>
           <Select
             mode="multiple"
-            aria-label={`Vai trò ${a.email}`}
-            value={selected[a.id] ?? a.roles}
+            aria-label={`Vai trò ${account.email}`}
+            value={selected[account.id] ?? account.roles}
             onChange={(roles) =>
-              setSelected((previous) => ({ ...previous, [a.id]: roles }))
+              setSelected((current) => ({ ...current, [account.id]: roles }))
             }
             options={[
               'Customer',
@@ -241,13 +1006,14 @@ function App() {
               'Admin',
               'Analyst',
               'DataOperator',
-            ].map((v) => ({ label: v, value: v }))}
+            ].map((value) => ({ label: value, value }))}
           />
-          <Button onClick={() => roles(a)}>Cấp vai trò</Button>
+          <Button onClick={() => void updateRoles(account)}>Cấp vai trò</Button>
         </Space>
       ),
     },
   ];
+
   return (
     <ConfigProvider locale={viVN}>
       <Layout className="app-shell">
@@ -288,83 +1054,70 @@ function App() {
                   </Button>
                 </form>
               </section>
-            ) : !profile.roles.includes('Admin') ? (
+            ) : !profile.roles.some((role) =>
+                ['Admin', 'Operator'].includes(role),
+              ) ? (
               <section>
                 <Typography.Title level={2}>
                   Không có quyền truy cập
                 </Typography.Title>
                 <p role="status">
-                  Tài khoản hiện tại không có quyền quản trị tài khoản.
+                  Tài khoản hiện tại không có quyền quản lý danh mục hoặc tồn
+                  kho.
                 </p>
-                <Button
-                  onClick={async () => {
-                    try {
-                      await api('/auth/logout', 'POST');
-                    } catch {}
-                    accessToken = undefined;
-                    setProfile(undefined);
-                  }}
-                >
-                  Đăng xuất
-                </Button>
+                <Button onClick={() => void logout()}>Đăng xuất</Button>
               </section>
             ) : (
               <>
-                <Typography.Title level={2}>Quản lý tài khoản</Typography.Title>
-                <Space wrap>
-                  <Input.Search
-                    aria-label="Lọc tài khoản"
-                    placeholder="Email"
-                    value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
-                    onSearch={() => void load()}
-                  />
-                  <Input
-                    aria-label="Lý do thay đổi"
-                    placeholder="Lý do bắt buộc (không chứa bí mật)"
-                    maxLength={500}
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                  />
-                  <Button onClick={() => void readAudit()}>
-                    Xem nhật ký kiểm toán
-                  </Button>
-                  <Button
-                    onClick={async () => {
-                      try {
-                        await api('/auth/logout', 'POST');
-                        accessToken = undefined;
-                        setProfile(undefined);
-                      } catch {
-                        accessToken = undefined;
-                        setProfile(undefined);
-                      }
-                    }}
-                  >
-                    Đăng xuất
-                  </Button>
-                </Space>
-                <Table
-                  rowKey="id"
-                  columns={columns}
-                  dataSource={accounts}
-                  pagination={{ pageSize: 10 }}
-                  scroll={{ x: 900 }}
-                />
-                <Typography.Title level={2}>
-                  Nhật ký kiểm toán (chỉ đọc)
-                </Typography.Title>
-                <ul className="audit-list">
-                  {audit.map((entry) => (
-                    <li key={entry.id}>
-                      <strong>{entry.action}</strong> · {entry.outcome}
-                      <div>{entry.entityId}</div>
-                      <time dateTime={entry.occurredAt}>
-                        {new Date(entry.occurredAt).toLocaleString('vi-VN')}
-                      </time>
-                    </li>
-                  ))}
-                </ul>
+                {profile.roles.includes('Admin') && (
+                  <>
+                    <Typography.Title level={2}>
+                      Quản lý tài khoản · Admin
+                    </Typography.Title>
+                    <Space wrap>
+                      <Input.Search
+                        aria-label="Lọc tài khoản"
+                        placeholder="Email"
+                        value={filter}
+                        onChange={(event) => setFilter(event.target.value)}
+                        onSearch={() => void load()}
+                      />
+                      <Input
+                        aria-label="Lý do thay đổi"
+                        placeholder="Lý do bắt buộc (không chứa bí mật)"
+                        maxLength={500}
+                        value={reason}
+                        onChange={(event) => setReason(event.target.value)}
+                      />
+                      <Button onClick={() => void readAudit()}>
+                        Xem nhật ký kiểm toán
+                      </Button>
+                    </Space>
+                    <Table
+                      rowKey="id"
+                      columns={columns}
+                      dataSource={accounts}
+                      pagination={{ pageSize: 10 }}
+                      scroll={{ x: 900 }}
+                    />
+                    <Typography.Title level={2}>
+                      Nhật ký kiểm toán (chỉ đọc)
+                    </Typography.Title>
+                    <ul className="audit-list">
+                      {audit.map((entry: Audit) => (
+                        <li key={entry.id}>
+                          <strong>{entry.action}</strong> · {entry.outcome}
+                          <div>{entry.entityId}</div>
+                          <time dateTime={entry.occurredAt}>
+                            {new Date(entry.occurredAt).toLocaleString('vi-VN')}
+                          </time>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                <CatalogInventory />
+                <Button onClick={() => void logout()}>Đăng xuất</Button>
               </>
             )}
           </main>
@@ -373,6 +1126,7 @@ function App() {
     </ConfigProvider>
   );
 }
+
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing root element');
 createRoot(root).render(<App />);

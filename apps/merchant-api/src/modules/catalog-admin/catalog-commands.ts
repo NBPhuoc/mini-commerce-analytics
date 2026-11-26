@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpException, Inject, Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { auditEvents, operationKeys } from '@mec/merchant-db/schema';
@@ -35,6 +35,13 @@ export type CatalogResult = {
 
 function fingerprintOf(payload: Record<string, unknown>): string {
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+}
+
+function throwRejection(result: CatalogResult): void {
+  if (!result.error) return;
+  if (result.body && typeof result.body === 'object')
+    throw new HttpException(result.body, result.status);
+  catalogError(result.error, result.status);
 }
 
 @Injectable()
@@ -78,7 +85,7 @@ export class CatalogCommands {
       catalogError('IDEMPOTENCY_CONFLICT', 409);
     if (!previous.resultBody) throw unavailable();
     const result = previous.resultBody as CatalogResult;
-    if (result.error) catalogError(result.error, result.status);
+    throwRejection(result);
     return result;
   }
 
@@ -97,76 +104,87 @@ export class CatalogCommands {
     const operationKey = key.toLowerCase();
     const fingerprint = fingerprintOf(payload);
 
-    const output = await this.db().transaction(async (tx) => {
-      const lock = actor.accountId + ':' + action + ':' + operationKey;
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${lock}, 0))`,
-      );
-      const lockedAccount = await tx.execute(
-        sql`select status from merchant.accounts where id = ${actor.accountId}::uuid for update`,
-      );
-      if (lockedAccount.rows[0]?.status !== 'ACTIVE') throw unauthorized();
-      const session = await tx.execute(sql`
+    const output = await this.db()
+      .transaction(async (tx) => {
+        const lock = actor.accountId + ':' + action + ':' + operationKey;
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${lock}, 0))`,
+        );
+        const lockedAccount = await tx.execute(
+          sql`select status from merchant.accounts where id = ${actor.accountId}::uuid for update`,
+        );
+        if (lockedAccount.rows[0]?.status !== 'ACTIVE') throw unauthorized();
+        const session = await tx.execute(sql`
         select id from merchant.sessions where id = ${actor.sessionId}::uuid
         and account_id = ${actor.accountId}::uuid and revoked_at is null
         and expires_at > statement_timestamp()
       `);
-      if (session.rowCount !== 1) throw unauthorized();
-      const grant = await tx.execute(sql`
+        if (session.rowCount !== 1) throw unauthorized();
+        const grant = await tx.execute(sql`
         select role_code from merchant.account_roles where account_id = ${actor.accountId}::uuid
         and role_code in ('ADMIN', 'OPERATOR') limit 1
       `);
-      if (!grant.rowCount) catalogError('FORBIDDEN', 403);
-      const [previous] = await tx
-        .select()
-        .from(operationKeys)
-        .where(
-          and(
-            eq(operationKeys.actorId, actor.accountId),
-            eq(operationKeys.action, action),
-            eq(operationKeys.key, operationKey),
-          ),
-        );
-      if (previous) {
-        if (previous.fingerprint !== fingerprint)
-          catalogError('IDEMPOTENCY_CONFLICT', 409);
-        if (!previous.resultBody) throw unavailable();
-        return { result: previous.resultBody as CatalogResult, replay: true };
-      }
-      const { changes, ...result } = await perform(tx, actor.accountId);
-      await tx.insert(operationKeys).values({
-        actorId: actor.accountId,
-        action,
-        key: operationKey,
-        fingerprint,
-        outcome: result.error ?? 'SUCCEEDED',
-        resultRef: result.ref,
-        resultBody: result,
-      });
-      if (result.error) {
-        await tx.insert(auditEvents).values({
+        if (!grant.rowCount) catalogError('FORBIDDEN', 403);
+        const [previous] = await tx
+          .select()
+          .from(operationKeys)
+          .where(
+            and(
+              eq(operationKeys.actorId, actor.accountId),
+              eq(operationKeys.action, action),
+              eq(operationKeys.key, operationKey),
+            ),
+          );
+        if (previous) {
+          if (previous.fingerprint !== fingerprint)
+            catalogError('IDEMPOTENCY_CONFLICT', 409);
+          if (!previous.resultBody) throw unavailable();
+          return { result: previous.resultBody as CatalogResult, replay: true };
+        }
+        const { changes, ...result } = await perform(tx, actor.accountId);
+        if (result.error) {
+          result.body = identityError(
+            result.status,
+            result.error,
+            'Không thể thực hiện yêu cầu.',
+          ).getResponse();
+        }
+        await tx.insert(operationKeys).values({
           actorId: actor.accountId,
           action,
-          entityType: action.split('.')[1] ?? 'catalog',
-          entityId: result.ref,
-          outcome: 'DENIED',
-          correlationId: randomUUID(),
+          key: operationKey,
+          fingerprint,
+          outcome: result.error ?? 'SUCCEEDED',
+          resultRef: result.ref,
+          resultBody: result,
         });
-      } else if (changes?.length) {
-        const entries = changes.map(
-          ({ entity, id, version }) => sql`
+        if (result.error) {
+          await tx.insert(auditEvents).values({
+            actorId: actor.accountId,
+            action,
+            entityType: action.split('.')[1] ?? 'catalog',
+            entityId: result.ref,
+            outcome: 'DENIED',
+            correlationId: randomUUID(),
+          });
+        } else if (changes?.length) {
+          const entries = changes.map(
+            ({ entity, id, version }) => sql`
           jsonb_build_object('entity', ${entity}::text, 'entity_key', ${id}::text,
                              'version', ${version.toString()}::bigint, 'op', 'upsert')
         `,
-        );
-        await tx.execute(
-          sql`select merchant.record_changes(jsonb_build_array(${sql.join(entries, sql`, `)}))`,
-        );
-      }
-      return { result, replay: false };
-    });
-    if (output.result.error)
-      catalogError(output.result.error, output.result.status);
+          );
+          await tx.execute(
+            sql`select merchant.record_changes(jsonb_build_array(${sql.join(entries, sql`, `)}))`,
+          );
+        }
+        return { result, replay: false };
+      })
+      .catch((error: unknown) => {
+        if (error instanceof HttpException) throw error;
+        throw unavailable();
+      });
+    throwRejection(output.result);
     return output;
   }
 }

@@ -3,7 +3,10 @@ import { HealthController } from './health.controller.js';
 import { HealthService } from './health.service.js';
 import { AccessAdminModule } from './modules/access-admin/access-admin.module.js';
 import { CatalogAdminModule } from './modules/catalog-admin/catalog-admin.module.js';
+import { CatalogDiscoveryModule } from './modules/catalog-discovery/catalog-discovery.module.js';
 import { CatalogMediaModule } from './modules/catalog-media/catalog-media.module.js';
+import { CatalogProductsModule } from './modules/catalog-products/catalog-products.module.js';
+import { CatalogSkusModule } from './modules/catalog-skus/catalog-skus.module.js';
 import { CustomerModule } from './modules/customer/customer.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
 
@@ -12,7 +15,10 @@ import { InventoryModule } from './modules/inventory/inventory.module.js';
     CustomerModule,
     AccessAdminModule,
     CatalogAdminModule,
+    CatalogDiscoveryModule,
     CatalogMediaModule,
+    CatalogProductsModule,
+    CatalogSkusModule,
     InventoryModule,
   ],
   controllers: [HealthController],

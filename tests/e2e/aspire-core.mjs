@@ -6,8 +6,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const suites = {
-  m1: 'tests/e2e/m1/live.mjs',
-  m2: 'tests/integration/m2-live/run.mjs',
+  m1: ['tests/e2e/m1/live.mjs'],
+  m2: [
+    'tests/integration/m2-live/run.mjs',
+    'tests/e2e/m2/smoke.mjs',
+    'tests/e2e/m2/journey.mjs',
+  ],
 };
 const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
@@ -99,11 +103,12 @@ try {
     STOREFRONT_BASE_URL: origin('storefront'),
     ADMIN_BASE_URL: origin('admin'),
     MAILPIT_BASE_URL: origin('mailpit'),
+    M2_STAFF_EMAIL: 'admin@example.test',
+    M2_STAFF_PASSWORD: env.MEC_DEMO_ADMIN_PASSWORD,
   };
-  run(process.execPath, [suites[suite]], {
-    env: browserEnv,
-    stdio: 'inherit',
-  });
+  for (const script of suites[suite]) {
+    run(process.execPath, [script], { env: browserEnv, stdio: 'inherit' });
+  }
 } finally {
   if (launched) {
     aspire('stop');

@@ -196,7 +196,7 @@ class CatalogMediaController {
       }
       return result.body;
     } catch (error) {
-      if (error instanceof HttpException) {
+      if (error instanceof HttpException && error.getStatus() < 500) {
         await this.storage.delete(productId, staged.objectId).catch(() => {});
       }
       throw error;

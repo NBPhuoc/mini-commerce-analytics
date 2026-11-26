@@ -901,7 +901,8 @@ export interface components {
             code: string;
             attributes: components["schemas"]["SkuAttribute"][];
             price: components["schemas"]["VndAmount"];
-            status: components["schemas"]["SkuStatus"];
+            /** @enum {string} */
+            status: "ACTIVE" | "INACTIVE";
             expectedVersion?: components["schemas"]["Version"];
         };
         Sku: {

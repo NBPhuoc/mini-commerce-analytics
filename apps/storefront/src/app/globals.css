@@ -88,6 +88,19 @@ input:focus-visible {
   padding: 0.6rem;
   background: #f0fdf4;
 }
+
+.account-shell header nav {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.account-shell header nav a {
+  color: #14532d;
+}
+.account-shell header > a {
+  color: #14532d;
+  text-decoration: none;
+}
 @media (max-width: 600px) {
   .account-shell section {
     margin: 1rem 0.5rem;

@@ -1517,7 +1517,7 @@ components:
           uniqueItems: true
           items: { $ref: '#/components/schemas/SkuAttribute' }
         price: { $ref: '#/components/schemas/VndAmount' }
-        status: { $ref: '#/components/schemas/SkuStatus' }
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
         expectedVersion: { $ref: '#/components/schemas/Version' }
     Sku:
       type: object
