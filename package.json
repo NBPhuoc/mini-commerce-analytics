@@ -19,7 +19,8 @@
     "verify": "pnpm baseline:verify && pnpm traceability:verify && pnpm lint && pnpm format && pnpm build && pnpm typecheck && pnpm test && pnpm --filter @mec/contracts check:generated",
     "traceability:verify": "node scripts/verify-traceability.mjs",
     "db:migrate": "node scripts/migrate.mjs",
-    "db:seed": "node scripts/seed.mjs"
+    "db:seed": "node scripts/seed.mjs",
+    "dev:full": "node scripts/dev.mjs --full"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

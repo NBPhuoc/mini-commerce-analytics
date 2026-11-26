@@ -27,9 +27,27 @@
       "tag": "v1.34.0",
       "digest": "sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e",
       "platform": "linux/amd64"
+    },
+    "rustfs": {
+      "repository": "rustfs/rustfs",
+      "tag": "1.0.7",
+      "digest": "sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",
+      "platform": "linux/amd64"
+    },
+    "metabase": {
+      "repository": "metabase/metabase",
+      "tag": "v0.65.6",
+      "digest": "sha256:21a0c25c12a9d6334c9efb3d74db9973707baaf543ae6abb43bd6d42818e01af",
+      "platform": "linux/amd64"
     }
   },
-  "sources": {},
+  "sources": {
+    "rustfs": {
+      "repository": "rustfs/rustfs",
+      "commit": "03c8a1733d57a6ffc3095f63f765d396f5d04a3a",
+      "release": "https://github.com/rustfs/rustfs/releases/tag/1.0.7"
+    }
+  },
   "verification": {
     "status": "partial",
     "evidencePath": "docs/evidence/bootstrap.md"

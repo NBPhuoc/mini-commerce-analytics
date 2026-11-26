@@ -7,6 +7,9 @@ import {
 } from './.aspire/modules/aspire.mjs';
 import lock from '../versions.lock.json' with { type: 'json' };
 
+const profile = process.env.APP_PROFILE ?? 'core';
+if (profile !== 'core' && profile !== 'full') throw new Error('APP_PROFILE must be core or full');
+
 const builder = await createBuilder();
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const image = (name: string, pin: (typeof lock.images)['postgres']) =>
@@ -78,6 +81,41 @@ await image('mailpit', lock.images.mailpit)
   .withHttpEndpoint({ name: 'http', targetPort: 8025 })
   .withHttpHealthCheck({ path: '/livez' });
 
+const storageVolume = process.env.MEC_S3_VOLUME ?? `mec-rustfs-${randomBytes(8).toString('hex')}`;
+if (!/^mec-rustfs-[a-z0-9-]+$/u.test(storageVolume)) {
+  throw new Error('MEC_S3_VOLUME must start with mec-rustfs- and use lowercase letters, digits or hyphens');
+}
+const storageRootKey = await builder.addParameter('rustfs-root-access-key', {
+  value: `mec-${randomBytes(8).toString('hex')}`,
+  secret: true,
+});
+const storageRootSecret = await secret('rustfs-root-secret-key');
+const storageAccessKey = 'mec-media-app';
+const storageAppSecret = await builder.addParameter('rustfs-app-secret-key', {
+  value: process.env.MEC_S3_APP_SECRET ?? randomBytes(24).toString('hex'),
+  secret: true,
+});
+const storageBucket = 'mec-media';
+const storage = await image('object-storage', lock.images.rustfs)
+  .withEnvironment('RUSTFS_ACCESS_KEY', storageRootKey)
+  .withEnvironment('RUSTFS_SECRET_KEY', storageRootSecret)
+  .withEnvironment('RUSTFS_CONSOLE_ENABLE', 'false')
+  .withEnvironment('RUSTFS_ADDRESS', ':9000')
+  .withEnvironment('RUSTFS_REGION', 'us-east-1')
+  .withVolume('/data', { name: storageVolume })
+  .withArgs(['/data'])
+  .withHttpEndpoint({ name: 's3', targetPort: 9000 })
+  .withHttpHealthCheck({ path: '/health/ready', endpointName: 's3' });
+const storageEndpoint = storage.getEndpoint('s3');
+await builder.addExecutable('object-storage-init', 'node', root, ['infra/object-storage/init.mjs'])
+  .withEnvironment('S3_ENDPOINT', storageEndpoint)
+  .withEnvironment('S3_BUCKET', storageBucket)
+  .withEnvironment('S3_ACCESS_KEY', storageAccessKey)
+  .withEnvironment('S3_SECRET_KEY', storageAppSecret)
+  .withEnvironment('RUSTFS_ACCESS_KEY', storageRootKey)
+  .withEnvironment('RUSTFS_SECRET_KEY', storageRootSecret)
+  .waitFor(storage);
+
 const merchant = (name: string) =>
   builder
     .addExecutable(name, 'node', root, [`apps/${name}/dist/main.js`])
@@ -89,7 +127,12 @@ const merchant = (name: string) =>
     .withHttpHealthCheck({ path: '/health/ready' })
     .waitForCompletion(migrate);
 
-await merchant('merchant-api');
+await merchant('merchant-api')
+  .withEnvironment('S3_ENDPOINT', storageEndpoint)
+  .withEnvironment('S3_BUCKET', storageBucket)
+  .withEnvironment('S3_ACCESS_KEY', storageAccessKey)
+  .withEnvironment('S3_SECRET_KEY', storageAppSecret)
+  .withOtlpExporter();
 await merchant('merchant-worker')
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
   .waitFor(redis);
@@ -109,5 +152,10 @@ await builder
   .addExecutable('admin', 'node', root, ['infra/apphost/preview-admin.mjs'])
   .withHttpEndpoint({ env: 'PORT' })
   .withHttpHealthCheck({ path: '/' });
+
+if (profile === 'full') {
+  const { registerFull } = await import('../full/register.mjs');
+  await registerFull(builder, root, dbUrl('merchant_extractor', merchantExtractor));
+}
 
 await builder.build().run();
