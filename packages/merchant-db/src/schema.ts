@@ -693,6 +693,7 @@ export const orders = merchant.table(
   (t) => [
     uniqueIndex('orders_code_uidx').on(t.code),
     uniqueIndex('orders_quote_uidx').on(t.quoteId),
+    index('orders_created_idx').on(t.createdAt, t.id),
     index('orders_account_created_idx').on(t.accountId, t.createdAt, t.id),
     index('orders_status_created_idx').on(t.status, t.createdAt, t.id),
     index('orders_deadline_idx')

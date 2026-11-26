@@ -324,6 +324,12 @@ constraints, grants, triggers and views. The Drizzle table declarations expose
 columns; the 0010 snapshot and full Drizzle constraint metadata still require
 regeneration/review before generating another migration.
 
+Migration `0013_m6_order_list_index` is hand-authored because the 0010 snapshot
+and constraint metadata remain incomplete. It adds the global order-list
+ordering index without rewriting existing rows or changing the two projection
+migrations. Reconcile the snapshot and constraint metadata before generating
+another schema migration; the snapshot does not yet include this index.
+
 `refund_obligations`: `id`, unique `receipt_id`, immutable `amount_vnd`,
 `currency`, `reason_code` (`LATE`, `EXCESS`, `MISMATCH`,
 `PAID_CANCELLATION`, `FAILED_DELIVERY`), `status` (`REQUIRED`, `APPROVED`,
