@@ -44,6 +44,16 @@ export function cartError(
   );
 }
 
+export function guestCartToken(cookie: string | undefined): string | undefined {
+  const values =
+    cookie
+      ?.split(';')
+      .map((value) => value.trim())
+      .filter((value) => value.startsWith('guestCart=')) ?? [];
+  if (values.length > 1) cartError('NOT_FOUND', 404);
+  return values[0]?.slice('guestCart='.length);
+}
+
 @Injectable()
 export class CartService {
   constructor(

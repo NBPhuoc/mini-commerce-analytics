@@ -14,17 +14,9 @@ import {
 import type { ServerResponse } from 'node:http';
 import { trustedBrowserOrigin } from '../identity/identity-auth.service.js';
 import { IdentityModule } from '../identity/identity.module.js';
-import { CartService, cartError } from './cart.service.js';
-
-export function guestCartToken(cookie: string | undefined): string | undefined {
-  const values =
-    cookie
-      ?.split(';')
-      .map((value) => value.trim())
-      .filter((value) => value.startsWith('guestCart=')) ?? [];
-  if (values.length > 1) cartError('NOT_FOUND', 404);
-  return values[0]?.slice('guestCart='.length);
-}
+import { CartMergeController } from './cart-merge.controller.js';
+import { CartMergeService } from './cart-merge.service.js';
+import { CartService, cartError, guestCartToken } from './cart.service.js';
 
 function checkGuestOrigin(
   authorization: string | undefined,
@@ -106,8 +98,8 @@ class CartController {
 
 @Module({
   imports: [IdentityModule],
-  controllers: [CartController],
-  providers: [CartService],
+  controllers: [CartController, CartMergeController],
+  providers: [CartService, CartMergeService],
   exports: [CartService],
 })
 export class CartModule {}

@@ -8,7 +8,7 @@ for (const origin of [shop, admin])
 assert(/^[0-9a-f]{64}$/u.test(process.env.MEC_DEMO_ADMIN_PASSWORD ?? ''));
 const nonce = randomBytes(7).toString('hex');
 
-async function call(origin, method, path, { token, cookie, body } = {}) {
+async function call(origin, method, path, { token, cookie, body, key } = {}) {
   const multipart = body instanceof FormData;
   const response = await fetch(new URL('/api/v1' + path, origin), {
     method,
@@ -16,7 +16,7 @@ async function call(origin, method, path, { token, cookie, body } = {}) {
       Origin: origin.origin,
       ...(token ? { Authorization: 'Bearer ' + token } : {}),
       ...(cookie ? { Cookie: cookie } : {}),
-      ...(method === 'GET' ? {} : { 'Idempotency-Key': randomUUID() }),
+      ...(method === 'GET' ? {} : { 'Idempotency-Key': key ?? randomUUID() }),
       ...(body === undefined || multipart
         ? {}
         : { 'Content-Type': 'application/json' }),
@@ -214,4 +214,49 @@ const history = expect(await writer('GET', stockRoute + '/movements'), 200);
 assert.equal(history.total, 1);
 console.log(
   'PASS M3 carts, quantity race and quote with zero-price SKU and positive fee',
+);
+
+const operationKey = randomUUID();
+const acceptQuote = {
+  quoteId: quote.id,
+  quoteVersion: quote.version,
+  confirmFingerprint: quote.fingerprint,
+};
+const submit = (body) =>
+  call(shop, 'POST', '/orders', {
+    token: customer.accessToken,
+    key: operationKey,
+    body,
+  });
+const placed = expect(await submit(acceptQuote), 201);
+assert.equal(placed.paymentStatus, 'UNPAID');
+assert.equal(placed.status, 'AWAITING_PAYMENT');
+assert.equal(placed.total, quote.total);
+assert.equal(placed.orderNote, quote.orderNote);
+assert.equal(
+  Date.parse(placed.paymentDeadline) - Date.parse(placed.createdAt),
+  900000,
+);
+assert.deepEqual(expect(await submit(acceptQuote), 200), placed);
+const operation = expect(
+  await own('GET', '/orders/operations/' + operationKey),
+  200,
+);
+assert.deepEqual(operation.order, placed);
+assert.equal(
+  expect(
+    await submit({ ...acceptQuote, confirmFingerprint: '0'.repeat(64) }),
+    409,
+  ).code,
+  'IDEMPOTENCY_CONFLICT',
+);
+assert.deepEqual(expect(await own('GET', '/cart'), 200).lines, []);
+const reserved = expect(
+  await writer('GET', '/admin/inventory?pageSize=100'),
+  200,
+).items.find((balance) => balance.skuId === sku.id);
+assert.equal(reserved.physical, 10);
+assert.equal(reserved.reserved, 1);
+console.log(
+  'PASS M3 order creation, original deadline, durable lookup/replay and one reservation',
 );

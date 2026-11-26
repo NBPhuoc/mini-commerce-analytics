@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { components } from '@mec/contracts';
+import { cartRequest } from '../../cart/cart-api';
 
 type Detail = components['schemas']['PublicProductDetail'];
 type PublicSku = components['schemas']['PublicSku'];
@@ -15,6 +16,7 @@ export default function ProductDetailPage() {
   const [imageIndex, setImageIndex] = useState(0);
   const [imageFailed, setImageFailed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [cartMessage, setCartMessage] = useState('');
@@ -164,20 +166,64 @@ export default function ProductDetailPage() {
                   <div>
                     <label>
                       Số lượng
-                      <input aria-label="Số lượng" type="number" min="1" max="99" value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} />
+                      <input
+                        aria-label="Số lượng"
+                        type="number"
+                        min="1"
+                        max="99"
+                        value={quantity}
+                        onChange={(event) =>
+                          setQuantity(Number(event.target.value))
+                        }
+                      />
                     </label>
-                    <button type="button" disabled={selected.availability !== 'AVAILABLE' || quantity < 1 || quantity > 99} onClick={async () => {
-                      setCartMessage('');
-                      try {
-                        const current = await fetch('/api/v1/cart', { credentials: 'include' });
-                        if (!current.ok) throw new Error('Không thể tải giỏ hàng.');
-                        const cart = await current.json() as components['schemas']['Cart'];
-                        const response = await fetch(`/api/v1/cart/lines/${encodeURIComponent(selected.id)}`, { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quantity: (cart.lines.find((line) => line.skuId === selected.id)?.quantity ?? 0) + quantity, expectedVersion: cart.version, acknowledgeWarnings: false }) });
-                        if (!response.ok) throw new Error('Không thể thêm biến thể vào giỏ hàng.');
-                        setCartMessage('Đã thêm vào giỏ hàng.');
-                      } catch (cause) { setCartMessage(cause instanceof Error ? cause.message : 'Không thể thêm vào giỏ hàng.'); }
-                    }}>Thêm vào giỏ hàng</button>
-                    {cartMessage && <p role="status">{cartMessage} <a href="/cart">Xem giỏ hàng</a></p>}
+                    <button
+                      type="button"
+                      disabled={
+                        selected.availability !== 'AVAILABLE' ||
+                        adding ||
+                        !Number.isInteger(quantity) ||
+                        quantity < 1 ||
+                        quantity > 99
+                      }
+                      onClick={async () => {
+                        setCartMessage('');
+                        setAdding(true);
+                        try {
+                          const cart =
+                            await cartRequest<components['schemas']['Cart']>(
+                              '/cart',
+                            );
+                          await cartRequest(
+                            `/cart/lines/${encodeURIComponent(selected.id)}`,
+                            'PUT',
+                            {
+                              quantity:
+                                (cart.lines.find(
+                                  (line) => line.skuId === selected.id,
+                                )?.quantity ?? 0) + quantity,
+                              expectedVersion: cart.version,
+                            },
+                          );
+                          setCartMessage('Đã thêm vào giỏ hàng.');
+                        } catch (cause) {
+                          setCartMessage(
+                            cause instanceof Error
+                              ? cause.message
+                              : 'Không thể thêm vào giỏ hàng.',
+                          );
+                        } finally {
+                          setAdding(false);
+                        }
+                      }}
+                    >
+                      Thêm vào giỏ hàng
+                    </button>
+                    {cartMessage && (
+                      <p role="status">
+                        {cartMessage} <a href="/cart">Xem giỏ hàng</a>
+                      </p>
+                    )}
                   </div>
                 )}
                 <p className="availability-note">

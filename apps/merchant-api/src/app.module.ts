@@ -12,6 +12,7 @@ import { CheckoutModule } from './modules/checkout/checkout.module.js';
 import { CustomerModule } from './modules/customer/customer.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { MockPaymentGatewayModule } from './modules/mock-payment-gateway/mock-payment-gateway.module.js';
+import { OrderPlacementModule } from './modules/orders/order-placement.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 
 @Module({
@@ -27,6 +28,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     CheckoutModule,
     InventoryModule,
     MockPaymentGatewayModule,
+    OrderPlacementModule,
     SettingsModule,
   ],
   controllers: [HealthController],

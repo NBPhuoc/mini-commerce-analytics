@@ -15,6 +15,7 @@ const suites = {
   m3: [
     'tests/integration/m3-live/settings.mjs',
     'tests/integration/m3-live/cart-quote.mjs',
+    'tests/e2e/m3/cart.mjs',
   ],
   'm4-provider': ['tests/integration/m4-provider-live/run.mjs'],
 };

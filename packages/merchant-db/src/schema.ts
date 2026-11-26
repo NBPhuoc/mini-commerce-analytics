@@ -950,7 +950,9 @@ export const paymentAttempts = merchant.table(
   'payment_attempts',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    obligationId: uuid('obligation_id').notNull().references(() => paymentObligations.id),
+    obligationId: uuid('obligation_id')
+      .notNull()
+      .references(() => paymentObligations.id),
     attemptRef: uuid('attempt_ref').notNull(),
     idempotencyKey: uuid('idempotency_key').notNull(),
     providerTransactionRef: text('provider_transaction_ref'),
@@ -962,12 +964,22 @@ export const paymentAttempts = merchant.table(
   (t) => [
     uniqueIndex('payment_attempts_ref_uidx').on(t.attemptRef),
     uniqueIndex('payment_attempts_key_uidx').on(t.idempotencyKey),
-    uniqueIndex('payment_attempts_provider_tx_uidx').on(t.providerTransactionRef),
+    uniqueIndex('payment_attempts_provider_tx_uidx').on(
+      t.providerTransactionRef,
+    ),
     uniqueIndex('payment_attempts_id_obligation_uidx').on(t.id, t.obligationId),
-    uniqueIndex('payment_attempts_active_uidx').on(t.obligationId).where(sql`${t.status} IN ('CREATED', 'PENDING', 'VERIFYING')`),
-    check('payment_attempts_status_check', sql`${t.status} IN ('CREATED', 'PENDING', 'VERIFYING', 'SUCCEEDED', 'CAPTURE_MISMATCH', 'FAILED', 'CANCELLED', 'EXPIRED')`),
+    uniqueIndex('payment_attempts_active_uidx')
+      .on(t.obligationId)
+      .where(sql`${t.status} IN ('CREATED', 'PENDING', 'VERIFYING')`),
+    check(
+      'payment_attempts_status_check',
+      sql`${t.status} IN ('CREATED', 'PENDING', 'VERIFYING', 'SUCCEEDED', 'CAPTURE_MISMATCH', 'FAILED', 'CANCELLED', 'EXPIRED')`,
+    ),
     check('payment_attempts_version_check', sql`${t.version} > 0`),
-    check('payment_attempts_provider_tx_check', sql`${t.providerTransactionRef} IS NULL OR length(btrim(${t.providerTransactionRef})) > 0`),
+    check(
+      'payment_attempts_provider_tx_check',
+      sql`${t.providerTransactionRef} IS NULL OR length(btrim(${t.providerTransactionRef})) > 0`,
+    ),
   ],
 );
 
@@ -985,25 +997,37 @@ export const paymentIngress = merchant.table(
     currency: text('currency').notNull(),
     providerEffectiveAt: instant('provider_effective_at').notNull(),
     fingerprint: text('fingerprint').notNull(),
-    acceptanceXid: text('acceptance_xid').notNull().default(sql`pg_current_xact_id()::text`),
-    insertedAt: instant('inserted_at').notNull().default(sql`clock_timestamp()`),
+    acceptanceXid: text('acceptance_xid')
+      .notNull()
+      .default(sql`pg_current_xact_id()::text`),
+    insertedAt: instant('inserted_at')
+      .notNull()
+      .default(sql`clock_timestamp()`),
   },
   (t) => [
     uniqueIndex('payment_ingress_event_uidx').on(t.providerEventRef),
     uniqueIndex('payment_ingress_id_obligation_uidx').on(t.id, t.obligationId),
-    check('payment_ingress_source_check', sql`(${t.source} = 'WEBHOOK' AND ${t.providerEventRef} IS NOT NULL AND length(btrim(${t.providerEventRef})) > 0) OR (${t.source} = 'QUERY' AND ${t.providerEventRef} IS NULL)`),
-    check('payment_ingress_receipt_check', sql`length(btrim(${t.providerReceiptRef})) > 0 AND ${t.amountVnd} > 0 AND ${t.currency} = 'VND'`),
-    check('payment_ingress_fingerprint_check', sql`${t.fingerprint} ~ '^[0-9a-f]{64}$'`),
+    check(
+      'payment_ingress_source_check',
+      sql`(${t.source} = 'WEBHOOK' AND ${t.providerEventRef} IS NOT NULL AND length(btrim(${t.providerEventRef})) > 0) OR (${t.source} = 'QUERY' AND ${t.providerEventRef} IS NULL)`,
+    ),
+    check(
+      'payment_ingress_receipt_check',
+      sql`length(btrim(${t.providerReceiptRef})) > 0 AND ${t.amountVnd} > 0 AND ${t.currency} = 'VND'`,
+    ),
+    check(
+      'payment_ingress_fingerprint_check',
+      sql`${t.fingerprint} ~ '^[0-9a-f]{64}$'`,
+    ),
   ],
 );
 
-export const paymentIngressCommits = merchant.table(
-  'payment_ingress_commits',
-  {
-    ingressId: uuid('ingress_id').primaryKey().references(() => paymentIngress.id),
-    committedAt: instant('committed_at').notNull(),
-  },
-);
+export const paymentIngressCommits = merchant.table('payment_ingress_commits', {
+  ingressId: uuid('ingress_id')
+    .primaryKey()
+    .references(() => paymentIngress.id),
+  committedAt: instant('committed_at').notNull(),
+});
 
 export const paymentEvidenceQuarantine = merchant.table(
   'payment_evidence_quarantine',
@@ -1017,10 +1041,23 @@ export const paymentEvidenceQuarantine = merchant.table(
     createdAt: instant('created_at').notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('payment_quarantine_identity_uidx').on(t.source, t.fingerprint, t.reason),
-    check('payment_quarantine_source_check', sql`${t.source} IN ('WEBHOOK', 'QUERY')`),
-    check('payment_quarantine_fingerprint_check', sql`${t.fingerprint} ~ '^[0-9a-f]{64}$'`),
-    check('payment_quarantine_reason_check', sql`${t.reason} IN ('INVALID_IDENTITY', 'INVALID_CURRENCY', 'EVENT_CONFLICT', 'RECEIPT_CONFLICT', 'COMMIT_TIMESTAMP_UNAVAILABLE')`),
+    uniqueIndex('payment_quarantine_identity_uidx').on(
+      t.source,
+      t.fingerprint,
+      t.reason,
+    ),
+    check(
+      'payment_quarantine_source_check',
+      sql`${t.source} IN ('WEBHOOK', 'QUERY')`,
+    ),
+    check(
+      'payment_quarantine_fingerprint_check',
+      sql`${t.fingerprint} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
+      'payment_quarantine_reason_check',
+      sql`${t.reason} IN ('INVALID_IDENTITY', 'INVALID_CURRENCY', 'EVENT_CONFLICT', 'RECEIPT_CONFLICT', 'COMMIT_TIMESTAMP_UNAVAILABLE')`,
+    ),
   ],
 );
 
@@ -1042,8 +1079,16 @@ export const receipts = merchant.table(
     uniqueIndex('receipts_provider_ref_uidx').on(t.providerReceiptRef),
     uniqueIndex('receipts_ingress_uidx').on(t.ingressId),
     uniqueIndex('receipts_id_obligation_uidx').on(t.id, t.obligationId),
-    uniqueIndex('receipts_settlement_uidx').on(t.obligationId).where(sql`${t.disposition} = 'SETTLEMENT'`),
-    check('receipts_amount_check', sql`${t.amountVnd} > 0 AND ${t.currency} = 'VND' AND length(btrim(${t.providerReceiptRef})) > 0`),
-    check('receipts_disposition_check', sql`(${t.disposition} IN ('SETTLEMENT', 'LATE', 'EXCESS', 'MISMATCH') AND ${t.confirmedAt} IS NOT NULL) OR (${t.disposition} = 'MANUAL' AND ${t.confirmedAt} IS NULL)`),
+    uniqueIndex('receipts_settlement_uidx')
+      .on(t.obligationId)
+      .where(sql`${t.disposition} = 'SETTLEMENT'`),
+    check(
+      'receipts_amount_check',
+      sql`${t.amountVnd} > 0 AND ${t.currency} = 'VND' AND length(btrim(${t.providerReceiptRef})) > 0`,
+    ),
+    check(
+      'receipts_disposition_check',
+      sql`(${t.disposition} IN ('SETTLEMENT', 'LATE', 'EXCESS', 'MISMATCH') AND ${t.confirmedAt} IS NOT NULL) OR (${t.disposition} = 'MANUAL' AND ${t.confirmedAt} IS NULL)`,
+    ),
   ],
 );

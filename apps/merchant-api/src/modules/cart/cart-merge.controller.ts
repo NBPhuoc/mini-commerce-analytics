@@ -1,11 +1,22 @@
-import { Body, Controller, Header, Headers, HttpCode, Param, Post, Put } from '@nestjs/common';
-import { CartService } from './cart.service.js';
-import { guestCartToken } from './cart.module.js';
+import {
+  Body,
+  Controller,
+  Header,
+  Headers,
+  HttpCode,
+  Param,
+  Post,
+  Put,
+} from '@nestjs/common';
+import { CartService, guestCartToken } from './cart.service.js';
 import { CartMergeService } from './cart-merge.service.js';
 
 @Controller('api/v1/cart/merge')
 export class CartMergeController {
-  constructor(private readonly carts: CartService, private readonly merges: CartMergeService) {}
+  constructor(
+    private readonly carts: CartService,
+    private readonly merges: CartMergeService,
+  ) {}
 
   @Post()
   @HttpCode(200)

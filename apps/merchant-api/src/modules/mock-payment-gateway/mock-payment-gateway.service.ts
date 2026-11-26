@@ -202,6 +202,44 @@ export class MockPaymentGatewayService {
     return this.getTransaction(transactionId, this.merchantId);
   }
 
+  async getCaptureEvidence(
+    transactionId: string,
+    receiptId: string,
+    merchantId: string,
+  ) {
+    if (
+      !uuid.test(transactionId) ||
+      !uuid.test(receiptId) ||
+      merchantId !== this.merchantId
+    )
+      return null;
+    const { rows } = await this.requirePool().query<{
+      merchant_id: string;
+      order_ref: string;
+      attempt_ref: string;
+      amount_vnd: string;
+      provider_event_at: Date;
+    }>(
+      `
+      select t.merchant_id,t.order_ref,t.attempt_ref,r.amount_vnd::text,r.provider_event_at
+      from mock_payment.transactions t join mock_payment.receipts r on r.transaction_id=t.id
+      where t.id=$1 and t.merchant_id=$2 and r.id=$3`,
+      [transactionId, merchantId, receiptId],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      merchantId: row.merchant_id,
+      orderRef: row.order_ref,
+      attemptRef: row.attempt_ref,
+      transactionId,
+      receiptId,
+      amount: row.amount_vnd,
+      currency: 'VND' as const,
+      providerEventAt: row.provider_event_at.toISOString(),
+    };
+  }
+
   async hostedView(token: string): Promise<HostedCheckoutView | null> {
     const row = await this.findSession(token);
     if (!row) return null;

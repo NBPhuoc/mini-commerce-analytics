@@ -138,6 +138,15 @@ export default function AccountClient() {
         const result = await res.json();
         if (!res.ok) throw new Error(result.message ?? 'Không thể đăng nhập.');
         accessToken = result.accessToken;
+        const returnTo = new URLSearchParams(location.search).get('returnTo');
+        if (
+          returnTo === '/cart' ||
+          returnTo === '/checkout' ||
+          returnTo === '/orders'
+        ) {
+          location.assign(returnTo);
+          return;
+        }
         await loadAccount();
       } else if (action === 'request-reset') {
         const res = await fetch(`${API}/auth/password-reset/request`, {
