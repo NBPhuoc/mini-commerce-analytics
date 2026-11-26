@@ -25,14 +25,16 @@ const suites = {
   'm5-full': ['tests/integration/m5-live/run.mjs'],
   'm5-scheduled': ['tests/integration/m5-live/scheduled.mjs'],
   'm6-load': [],
+  'm6-pg26': ['tests/e2e/m6-pg26/run.mjs'],
   'm6-proxy': ['tests/integration/m6-proxy-auth/run.mjs'],
 };
 const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
 const scheduled = suite === 'm5-scheduled';
 const load = suite === 'm6-load';
-const full = suite === 'm5-full' || scheduled || load;
-const tester = ['m4-exceptions', 'm4-expiry'].includes(suite);
+const pg26 = suite === 'm6-pg26';
+const full = suite === 'm5-full' || scheduled || load || pg26;
+const tester = ['m4-exceptions', 'm4-expiry', 'm6-pg26'].includes(suite);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const appHost = fileURLToPath(
   new URL('../../infra/apphost/apphost.mts', import.meta.url),
@@ -42,7 +44,9 @@ const env = {
   ...process.env,
   APP_PROFILE: full ? 'full' : 'core',
   MEC_S3_VOLUME: volume,
-  MEC_TEST_MEMORY_STORAGE: process.env.MEC_TEST_MEMORY_STORAGE ?? '1',
+  MEC_TEST_MEMORY_STORAGE: pg26
+    ? '1'
+    : (process.env.MEC_TEST_MEMORY_STORAGE ?? '1'),
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
   MEC_PROXY_TEST_JWT_KEY:
     suite === 'm6-proxy' ? randomBytes(32).toString('hex') : '',
@@ -99,6 +103,7 @@ if (
     'm5-full',
     'm5-scheduled',
     'm6-load',
+    'm6-pg26',
     'm6-proxy',
   ].includes(suite)
 ) {
@@ -180,9 +185,10 @@ try {
     M2_STAFF_EMAIL: 'admin@example.test',
     M2_STAFF_PASSWORD: env.MEC_DEMO_ADMIN_PASSWORD,
     ...(suite === 'm4-browser' ? { MEC_COMMERCE_FIXTURE_QUANTITY: '2' } : {}),
+    ...(pg26 ? { OLTP_CONTAINER: resources.get('oltp-postgres').name } : {}),
     ...(full
       ? {
-          MEC_COMMERCE_FIXTURE_QUANTITY: '2',
+          MEC_COMMERCE_FIXTURE_QUANTITY: pg26 ? '1' : '2',
           MEC_TEST_ANALYTICS_BROWSER: '1',
           DAGSTER_CODE_CONTAINER: resources.get('dagster-code').name,
           DAGSTER_BASE_URL: origin('dagster-web'),
@@ -209,7 +215,9 @@ try {
         ? 31 * 60_000
         : suite === 'm4-expiry'
           ? 20 * 60_000
-          : 240_000,
+          : pg26
+            ? 600_000
+            : 240_000,
     });
   }
   if (suite === 'm6-proxy') {

@@ -57,7 +57,7 @@ if (
 if (
   inMemoryTestStorage &&
   (recoveryRunId ||
-    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m4-expiry|m5-full|m5-scheduled|m6-load|m6-proxy)-[0-9a-f]{24}$/u.test(
+    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m4-expiry|m5-full|m5-scheduled|m6-load|m6-proxy|m6-pg26)-[0-9a-f]{24}$/u.test(
       process.env.MEC_S3_VOLUME ?? '',
     ))
 ) {
@@ -65,11 +65,14 @@ if (
     'In-memory storage is limited to isolated acceptance suites.',
   );
 }
+const pg26RunId = /^mec-rustfs-m6-pg26-([0-9a-f]{24})$/u.exec(
+  process.env.MEC_S3_VOLUME ?? '',
+)?.[1];
 const testerSecret = process.env.MEC_TEST_PROVIDER_SECRET;
 if (
   testerSecret &&
   (!inMemoryTestStorage ||
-    !/^mec-rustfs-m4-(?:exceptions|expiry)-[0-9a-f]{24}$/u.test(
+    !/^mec-rustfs-(?:m4-(?:exceptions|expiry)|m6-pg26)-[0-9a-f]{24}$/u.test(
       process.env.MEC_S3_VOLUME ?? '',
     ) ||
     !/^[0-9a-f]{64}$/u.test(testerSecret))
@@ -78,6 +81,8 @@ if (
     'Mock tester controls require the isolated provider exception fixture.',
   );
 }
+if (pg26RunId && (profile !== 'full' || !inMemoryTestStorage || !testerSecret))
+  throw new Error('PG-26 tester requires isolated Full profile');
 const postgresArgs = inMemoryTestStorage
   ? ['--tmpfs', '/var/lib/postgresql/data']
   : [];
@@ -100,12 +105,15 @@ const secret = (name: string) =>
 
 const pgPassword = await secret('local-postgres-password');
 const database = loadRunId ? 'm6_fixture_' + loadRunId : 'mec';
+const fixtureLabel = loadRunId
+  ? 'com.mec.load-run=' + loadRunId
+  : pg26RunId
+    ? 'com.mec.pg26-run=' + pg26RunId
+    : undefined;
 const postgres = await image(
   'oltp-postgres',
   lock.images.postgres,
-  loadRunId
-    ? [...postgresArgs, '--label', 'com.mec.load-run=' + loadRunId]
-    : postgresArgs,
+  fixtureLabel ? [...postgresArgs, '--label', fixtureLabel] : postgresArgs,
 )
   .withEnvironment('POSTGRES_PASSWORD', pgPassword)
   .withEnvironment('POSTGRES_DB', database)
@@ -411,6 +419,7 @@ if (profile === 'full') {
     recoveryRunId,
     postgresArgs,
     loadRunId,
+    fixtureLabel,
   );
   await merchantApi.withEnvironment('ANALYTICS_BI_DATABASE_URL', biConnection);
 }

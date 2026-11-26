@@ -19,6 +19,7 @@ export async function registerFull(
   recoveryRunId?: string,
   postgresArgs: string[] = [],
   loadRunId?: string,
+  fixtureLabel?: string,
 ) {
   const recoveryArgs = recoveryRunId
     ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
@@ -134,9 +135,7 @@ export async function registerFull(
 
   // Dagster 1.11 uses psycopg2 connection-context semantics in its webserver pool.
   const dagsterStorage = refExpr`postgresql+psycopg2://dagster_storage:${dagsterPassword}@${host}:${port}/dagster`;
-  const dagsterArgs = loadRunId
-    ? ['--label', 'com.mec.load-run=' + loadRunId]
-    : recoveryArgs;
+  const dagsterArgs = fixtureLabel ? ['--label', fixtureLabel] : recoveryArgs;
   const dagster = (name: string, mode: string) =>
     builder
       .addDockerfile(name, root, { dockerfilePath: 'data/Dockerfile' })
