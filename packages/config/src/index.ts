@@ -5,7 +5,10 @@ export interface RuntimeConfig {
   redisUrl: string | undefined;
 }
 
-export function readRuntimeConfig(env: NodeJS.ProcessEnv, defaultPort: number): RuntimeConfig {
+export function readRuntimeConfig(
+  env: NodeJS.ProcessEnv,
+  defaultPort: number,
+): RuntimeConfig {
   const rawPort = env.PORT ?? String(defaultPort);
   if (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535) {
     throw new Error('PORT must be an integer between 0 and 65535');

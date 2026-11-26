@@ -8,13 +8,30 @@
       "name": "scaffold_items",
       "schema": "merchant",
       "columns": {
-        "id": { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
-        "label": { "name": "label", "type": "text", "primaryKey": false, "notNull": true }
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
       },
       "indexes": {
         "scaffold_items_label_idx": {
           "name": "scaffold_items_label_idx",
-          "columns": [{ "expression": "label", "isExpression": false, "asc": true, "nulls": "last" }],
+          "columns": [
+            {
+              "expression": "label",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
           "isUnique": false,
           "concurrently": false,
           "method": "btree",

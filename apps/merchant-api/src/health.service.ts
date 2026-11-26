@@ -9,7 +9,11 @@ export class HealthService implements OnApplicationShutdown {
   constructor() {
     const { merchantDatabaseUrl } = readRuntimeConfig(process.env, 4000);
     if (merchantDatabaseUrl) {
-      this.pool = new pg.Pool({ connectionString: merchantDatabaseUrl, connectionTimeoutMillis: 2000, query_timeout: 2000 });
+      this.pool = new pg.Pool({
+        connectionString: merchantDatabaseUrl,
+        connectionTimeoutMillis: 2000,
+        query_timeout: 2000,
+      });
       this.pool.on('error', () => {});
     }
   }
@@ -17,8 +21,10 @@ export class HealthService implements OnApplicationShutdown {
   async ready(): Promise<boolean> {
     if (!this.pool) return false;
     try {
-      await this.pool.query('SELECT 1 FROM merchant.scaffold_items LIMIT 1');
-      return true;
+      const { rows } = await this.pool.query<{ ready: boolean }>(
+        "SELECT to_regclass('merchant.scaffold_items_label_idx') IS NOT NULL AS ready WHERE has_table_privilege('merchant.scaffold_items', 'SELECT')",
+      );
+      return rows[0]?.ready === true;
     } catch {
       return false;
     }

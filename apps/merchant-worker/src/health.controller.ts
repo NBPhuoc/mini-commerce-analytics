@@ -12,7 +12,8 @@ export class HealthController {
 
   @Get('ready')
   async ready(): Promise<{ status: 'ok' }> {
-    if (!(await this.health.ready())) throw new ServiceUnavailableException({ status: 'unavailable' });
+    if (!(await this.health.ready()))
+      throw new ServiceUnavailableException({ status: 'unavailable' });
     return { status: 'ok' };
   }
 }

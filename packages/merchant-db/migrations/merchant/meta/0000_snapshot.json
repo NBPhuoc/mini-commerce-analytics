@@ -8,8 +8,18 @@
       "name": "scaffold_items",
       "schema": "merchant",
       "columns": {
-        "id": { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
-        "label": { "name": "label", "type": "text", "primaryKey": false, "notNull": true }
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
       },
       "indexes": {},
       "foreignKeys": {},

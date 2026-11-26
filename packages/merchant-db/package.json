@@ -1,5 +1,5 @@
 {
-  "name": "@mini-commerce/merchant-db",
+  "name": "@mec/merchant-db",
   "version": "0.0.0",
   "private": true,
   "type": "module",

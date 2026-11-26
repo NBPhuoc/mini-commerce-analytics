@@ -1,25 +1,26 @@
 {
-  "name": "@mini-commerce/contracts",
+  "name": "@mec/contracts",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./client": "./src/client.ts",
-    "./generated/v1": "./src/generated/v1.ts"
+    ".": "./dist/index.js",
+    "./client": "./dist/client.js",
+    "./generated/v1": "./dist/generated/v1.js"
   },
   "scripts": {
     "lint": "redocly lint --config redocly.yaml openapi/v1.yaml && redocly lint --config redocly.yaml openapi/internal-v1.yaml",
     "generate": "openapi-typescript openapi/v1.yaml -o src/generated/v1.ts",
     "check:generated": "pnpm generate && git diff --exit-code -- src/generated/v1.ts",
-    "check:runtime": "node ../../tests/contracts/health-runtime.mjs"
+    "check:runtime": "node ../../tests/contracts/health-runtime.mjs",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "openapi-fetch": "0.14.0"
   },
   "devDependencies": {
-    "@redocly/cli": "2.0.8",
-    "ajv": "8.17.1",
+    "@redocly/cli": "2.83.0",
     "openapi-typescript": "7.10.1"
   }
 }

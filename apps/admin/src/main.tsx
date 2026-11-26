@@ -7,12 +7,17 @@ function App() {
   return (
     <ConfigProvider locale={viVN}>
       <Layout className="app-shell">
-        <Layout.Header className="app-header">Mini Commerce · Quản trị</Layout.Header>
+        <Layout.Header className="app-header">
+          Mini Commerce · Quản trị
+        </Layout.Header>
         <Layout.Content className="app-content">
           <main>
-            <Typography.Title level={1}>Chào mừng đến trang quản trị</Typography.Title>
+            <Typography.Title level={1}>
+              Chào mừng đến trang quản trị
+            </Typography.Title>
             <Typography.Paragraph>
-              Không gian quản trị đang được chuẩn bị. Các tính năng quản lý sẽ có trong các giai đoạn tiếp theo.
+              Không gian quản trị đang được chuẩn bị. Các tính năng quản lý sẽ
+              có trong các giai đoạn tiếp theo.
             </Typography.Paragraph>
           </main>
         </Layout.Content>

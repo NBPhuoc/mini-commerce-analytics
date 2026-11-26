@@ -22,6 +22,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+      - run: node tests/integration/merchant-db/run.mjs
   data:
     runs-on: ubuntu-24.04
     steps:
@@ -34,6 +35,8 @@ jobs:
       - run: uv sync --locked
         working-directory: data
       - run: uv run --locked --package mec-elt --group dev ruff check elt && uv run --locked --package mec-elt --group dev ruff format --check elt && uv run --locked --package mec-elt --group dev pytest elt/tests
+        working-directory: data
+      - run: uv run --locked --package mec-elt dagster definitions validate -d elt/src -m mec_elt.definitions
         working-directory: data
       - run: uv run --locked --package mec-elt dbt parse --project-dir dbt --profiles-dir dbt/profiles
         working-directory: data

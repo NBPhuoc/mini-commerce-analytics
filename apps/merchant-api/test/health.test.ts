@@ -34,7 +34,9 @@ describe.skipIf(!databaseUrl)('API health with isolated PostgreSQL', () => {
   });
 
   it('uses emitted Nest constructor metadata', () => {
-    expect(Reflect.getMetadata('design:paramtypes', HealthController)).toEqual([HealthService]);
+    expect(Reflect.getMetadata('design:paramtypes', HealthController)).toEqual([
+      HealthService,
+    ]);
   });
 
   it('reports liveness independently and readiness only with the required table', async () => {
@@ -44,7 +46,9 @@ describe.skipIf(!databaseUrl)('API health with isolated PostgreSQL', () => {
     response = await fetch(`${base}/health/ready`);
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ status: 'unavailable' });
-    await pool.query('CREATE TABLE merchant.scaffold_items (id integer PRIMARY KEY)');
+    await pool.query(
+      'CREATE TABLE merchant.scaffold_items (id integer PRIMARY KEY); CREATE INDEX scaffold_items_label_idx ON merchant.scaffold_items (id)',
+    );
     response = await fetch(`${base}/health/ready`);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: 'ok' });

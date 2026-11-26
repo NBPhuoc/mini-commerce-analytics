@@ -9,6 +9,7 @@ uv sync --locked
 uv run --locked --package mec-elt --group dev ruff check elt
 uv run --locked --package mec-elt --group dev ruff format --check elt
 uv run --locked --package mec-elt --group dev pytest elt/tests
+uv run --locked --package mec-elt dagster definitions validate -d elt/src -m mec_elt.definitions
 uv run --locked --package mec-elt dbt parse --project-dir dbt --profiles-dir dbt/profiles
 ```
 

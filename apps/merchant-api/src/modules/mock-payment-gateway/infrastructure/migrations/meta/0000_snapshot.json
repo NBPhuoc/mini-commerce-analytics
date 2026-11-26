@@ -8,7 +8,12 @@
       "name": "schema_marker",
       "schema": "mock_payment",
       "columns": {
-        "version": { "name": "version", "type": "text", "primaryKey": true, "notNull": true }
+        "version": {
+          "name": "version",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        }
       },
       "indexes": {},
       "foreignKeys": {},

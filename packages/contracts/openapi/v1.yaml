@@ -4,8 +4,8 @@ info:
   version: 1.0.0
   description: Initial operational health contract. Business endpoints remain pending milestone DTO review.
 servers:
-  - url: /api/v1
-    description: Same-origin API
+  - url: /
+    description: Merchant API origin
 paths:
   /health/live:
     get:

@@ -13,27 +13,47 @@ export class HealthService implements OnApplicationShutdown {
   constructor() {
     const config = readRuntimeConfig(process.env, 4001);
     if (config.merchantDatabaseUrl) {
-      this.pool = new pg.Pool({ connectionString: config.merchantDatabaseUrl, connectionTimeoutMillis: 2000, query_timeout: 2000 });
+      this.pool = new pg.Pool({
+        connectionString: config.merchantDatabaseUrl,
+        connectionTimeoutMillis: 2000,
+        query_timeout: 2000,
+      });
       this.pool.on('error', () => {});
     }
     if (config.redisUrl) {
-      this.redis = new Redis(config.redisUrl, { maxRetriesPerRequest: null, connectTimeout: 2000, commandTimeout: 2000 });
+      this.redis = new Redis(config.redisUrl, {
+        maxRetriesPerRequest: null,
+        connectTimeout: 2000,
+        commandTimeout: 2000,
+      });
       this.redis.on('error', () => {});
-      this.worker = new Worker('merchant-scaffold', async (job) => {
-        if (job.name !== 'bootstrap') throw new Error('Unknown scaffold job');
-      }, { connection: this.redis });
+      this.worker = new Worker(
+        'merchant-scaffold',
+        async (job) => {
+          if (job.name !== 'bootstrap') throw new Error('Unknown scaffold job');
+        },
+        { connection: this.redis },
+      );
       this.worker.on('error', () => {});
     }
   }
 
   async ready(): Promise<boolean> {
-    if (!this.pool || !this.redis || this.redis.status !== 'ready' || !this.worker?.isRunning()) return false;
+    if (
+      !this.pool ||
+      !this.redis ||
+      this.redis.status !== 'ready' ||
+      !this.worker?.isRunning()
+    )
+      return false;
     try {
-      await Promise.all([
-        this.pool.query('SELECT 1 FROM merchant.scaffold_items LIMIT 1'),
+      const [{ rows }] = await Promise.all([
+        this.pool.query<{ ready: boolean }>(
+          "SELECT to_regclass('merchant.scaffold_items_label_idx') IS NOT NULL AS ready WHERE has_table_privilege('merchant.scaffold_items', 'SELECT')",
+        ),
         this.redis.ping(),
       ]);
-      return true;
+      return rows[0]?.ready === true;
     } catch {
       return false;
     }

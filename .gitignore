@@ -17,3 +17,4 @@ playwright-report/
 test-results/
 backups/
 data/dbt/profiles/.user.yml
+infra/apphost/pnpm-lock.yaml
