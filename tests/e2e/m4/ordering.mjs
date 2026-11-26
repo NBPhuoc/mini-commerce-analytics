@@ -63,6 +63,22 @@ async function persisted(ctx, orderId) {
           'ingressSources', coalesce((SELECT array_agg(i.source::text ORDER BY i.source::text) FROM merchant.payment_ingress i WHERE i.obligation_id=p.id), ARRAY[]::text[]),
           'receiptCount', (SELECT count(*) FROM merchant.receipts mr WHERE mr.obligation_id=p.id),
           'settlementCount', (SELECT count(*) FROM merchant.receipts mr WHERE mr.obligation_id=p.id AND mr.provider_receipt_ref=r.id AND mr.disposition='SETTLEMENT'),
+          'reservations', (SELECT jsonb_agg(to_jsonb(rs) ORDER BY rs.id)
+             FROM merchant.reservations rs JOIN merchant.order_lines l ON l.id=rs.order_line_id WHERE l.order_id=o.id),
+          'stockMovements', (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id)
+             FROM merchant.stock_movements m JOIN merchant.reservations rs ON m.effect_ref=rs.id
+             JOIN merchant.order_lines l ON l.id=rs.order_line_id WHERE l.order_id=o.id),
+          'notifications', (SELECT count(*) FROM merchant.notifications n
+             JOIN merchant.business_events b ON b.id=n.event_id
+             WHERE b.order_id=o.id AND b.event_type='PaymentSettled'),
+          'notificationAttempts', (SELECT count(*) FROM merchant.notification_attempts a
+             JOIN merchant.notifications n ON n.id=a.notification_id
+             JOIN merchant.business_events b ON b.id=n.event_id
+             WHERE b.order_id=o.id AND b.event_type='PaymentSettled'),
+          'notificationSent', (SELECT count(*) FROM merchant.notification_attempts a
+             JOIN merchant.notifications n ON n.id=a.notification_id
+             JOIN merchant.business_events b ON b.id=n.event_id
+             WHERE b.order_id=o.id AND b.event_type='PaymentSettled' AND a.status='SENT'),
           'deliveryState', d.state,
           'deliveryAttempts', d.attempts,
           'lastStatus', d.last_status
@@ -369,7 +385,10 @@ try {
     ],
     ['AWAITING_PAYMENT', 'UNPAID', 0, 0, 0],
   );
-  ctx.gate.allow({ webhook: true, jobs: false });
+  assert.equal(pending02.reservations.length, 1);
+  assert.equal(pending02.stockMovements.length, 1);
+  assert.equal(pending02.notifications, 0);
+  ctx.gate.allow({ webhook: true, jobs: false, duplicate: pending02.eventId });
   await makeDeliveryDue(ctx, pending02.eventId);
   await eventually(
     'PG-02 authentic webhook settlement',
@@ -451,6 +470,28 @@ try {
   await secondBrowser.page.close();
   console.log(
     'PASS PG-02: Storefront followed HTTP 303 while unpaid/verifying; signed webhook settled once with stable history',
+  );
+  const afterDuplicate = await eventually(
+    'PG-08 identical signed callbacks and one notification',
+    () => persisted(ctx, second.id),
+    (state) =>
+      ctx.gate.duplicateStatuses.length === 2 && state.notificationSent === 1,
+  );
+  assert.deepEqual(ctx.gate.duplicateStatuses, [204, 204]);
+  assert.deepEqual(afterDuplicate.reservations, pending02.reservations);
+  assert.deepEqual(afterDuplicate.stockMovements, pending02.stockMovements);
+  assert.deepEqual(
+    [
+      afterDuplicate.ingressCount,
+      afterDuplicate.receiptCount,
+      afterDuplicate.settlementCount,
+      afterDuplicate.notifications,
+      afterDuplicate.notificationAttempts,
+    ],
+    [1, 1, 1, 1, 1],
+  );
+  console.log(
+    'PASS PG-08: concurrent signed callback copies preserved one receipt, hold and sent notification',
   );
 } finally {
   await browser?.close();

@@ -17,6 +17,49 @@ export async function createGate() {
   let active = 0;
   let lost = 0;
   let loseAcknowledgement;
+  let duplicateEvent;
+  let duplicateStatuses = [];
+  async function fanOutCallback(req, res) {
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of req) {
+      bytes += chunk.length;
+      if (bytes > maxCallbackBytes) {
+        res.writeHead(413).end();
+        return;
+      }
+      chunks.push(chunk);
+    }
+    const body = Buffer.concat(chunks, bytes);
+    const matching =
+      JSON.parse(body.toString('utf8')).eventId === duplicateEvent;
+    if (matching) duplicateEvent = undefined;
+    const headers = Object.fromEntries(
+      ['content-type', 'x-mock-key-id', 'x-mock-timestamp', 'x-mock-signature']
+        .map((name) => [name, req.headers[name]])
+        .filter(([, value]) => typeof value === 'string'),
+    );
+    const send = async () => {
+      const response = await fetch(new URL(webhook, upstream), {
+        method: 'POST',
+        headers,
+        body,
+        redirect: 'error',
+        signal: AbortSignal.timeout(8_000),
+      });
+      await response.body?.cancel();
+      return response.status;
+    };
+    const statuses = matching
+      ? await Promise.all([send(), send()])
+      : [await send()];
+    if (matching) duplicateStatuses = statuses;
+    res
+      .writeHead(
+        statuses.every((status) => status === statuses[0]) ? statuses[0] : 502,
+      )
+      .end();
+  }
   const server = createServer((req, res) => {
     const callback = req.method === 'POST' && req.url === webhook;
     const job = req.method === 'POST' && jobs.has(req.url);
@@ -34,6 +77,10 @@ export async function createGate() {
     res.once('close', () => {
       active--;
     });
+    if (callback && duplicateEvent) {
+      void fanOutCallback(req, res).catch(() => res.writeHead(503).end());
+      return;
+    }
     const chunks = [];
     if (callback && loseAcknowledgement) {
       let bytes = 0;
@@ -113,10 +160,22 @@ export async function createGate() {
     get lostAcknowledgements() {
       return lost;
     },
-    allow({ webhook: allowWebhook, jobs: allowJobs, dropAck }) {
+    get duplicateStatuses() {
+      return [...duplicateStatuses];
+    },
+    allow({ webhook: allowWebhook, jobs: allowJobs, dropAck, duplicate }) {
+      if (duplicate !== undefined) {
+        assert.match(
+          duplicate,
+          /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u,
+        );
+        assert(!dropAck && allowWebhook);
+      }
       callbacks = allowWebhook;
       workers = allowJobs;
       loseAcknowledgement = dropAck;
+      duplicateEvent = duplicate;
+      if (duplicate) duplicateStatuses = [];
     },
     async close() {
       server.closeAllConnections();
