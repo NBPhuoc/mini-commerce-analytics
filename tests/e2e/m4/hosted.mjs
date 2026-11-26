@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import {
   admin,
@@ -6,8 +7,10 @@ import {
   shop,
   placed,
   credentials,
+  customer,
   staff,
   sku,
+  stockRoute,
 } from '../../integration/m3-live/cart-quote.mjs';
 
 const api = new URL(process.env.MERCHANT_API_BASE_URL);
@@ -71,6 +74,69 @@ try {
   await page.getByRole('link', { name: placed.orderCode, exact: true }).click();
   await page.waitForURL(order.href);
   await page.getByRole('heading', { name: placed.orderCode }).waitFor();
+
+  const own = (suffix = '') =>
+    call(shop, 'GET', order.pathname + suffix, { token: customer.accessToken });
+  const ledger = () =>
+    call(admin, 'GET', stockRoute + '/movements', { token: staff.accessToken });
+  const snapshot = async () => {
+    const responses = await Promise.all([
+      own(),
+      own('/payment-status'),
+      ledger(),
+    ]);
+    for (const response of responses) assert.equal(response.status, 200);
+    return responses.map(({ data }) => data);
+  };
+  const before = await snapshot();
+  const fakeReturn = new URL(order);
+  fakeReturn.searchParams.set('paymentStatus', 'SETTLED');
+  fakeReturn.searchParams.set('status', 'success');
+  const loadedStatus = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname ===
+      '/api/v1' + order.pathname + '/payment-status',
+  );
+  await page.goto(fakeReturn.href);
+  const reportedStatus = await loadedStatus;
+  assert.equal((await reportedStatus.json()).paymentStatus, 'UNPAID');
+  await page
+    .getByRole('button', {
+      name: 'Thanh toán trực tuyến (ONLINE_MOCK)',
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(
+    await page.getByText('Đã xác nhận thanh toán', { exact: true }).count(),
+    0,
+  );
+
+  const rejected = await fetch(
+    new URL('/api/v1/integrations/mock/webhooks', api),
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Mock-Key-Id': 'mec-local-v1',
+        'X-Mock-Timestamp': String(Math.floor(Date.now() / 1000)),
+        'X-Mock-Signature': 'v1=' + randomBytes(32).toString('hex'),
+      },
+      body: JSON.stringify({
+        eventId: randomUUID(),
+        type: 'TRANSACTION_SUCCEEDED',
+        orderRef: placed.id,
+        fixtureMarker: 'pg10-do-not-log-body',
+      }),
+      signal: AbortSignal.timeout(10000),
+    },
+  );
+  assert.equal(rejected.status, 403);
+  assert.equal((await rejected.json()).code, 'INVALID_EVIDENCE');
+  assert.deepEqual(await snapshot(), before);
+  console.log(
+    'PASS PG-10 simulated success return and invalid signed callback preserved payment, order and stock',
+  );
+
   await activateByKeyboard(
     page,
     page.getByRole('button', {

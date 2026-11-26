@@ -16,6 +16,7 @@ import { identityError, unavailable } from '../identity/identity-error.js';
 import { MockPaymentGatewayModule } from '../mock-payment-gateway/mock-payment-gateway.module.js';
 import { MockPaymentGatewayService } from '../mock-payment-gateway/mock-payment-gateway.service.js';
 import { ProviderRefundService } from '../mock-payment-gateway/provider-refund.service.js';
+import { paymentSignal } from '../payment-attempts/payment-signals.js';
 import { RefundsModule, RefundsService } from '../refunds/refunds.module.js';
 import { verifyWebhookSignature } from '../mock-payment-gateway/mock-payment-signature.js';
 import { CaptureService, type CaptureEvidence } from './capture.service.js';
@@ -152,8 +153,10 @@ class SettlementWebhookController {
         keyId: header(request, 'x-mock-key-id'),
         signature: header(request, 'x-mock-signature'),
       })
-    )
+    ) {
+      paymentSignal('payment.webhook_signature_rejected');
       invalidEvidence(403);
+    }
     const event = readEvent(raw);
     try {
       if (event.type.startsWith('REFUND_')) {

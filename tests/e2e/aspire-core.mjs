@@ -220,6 +220,27 @@ try {
             : 240_000,
     });
   }
+  if (suite === 'm4-browser') {
+    const logs = aspire(
+      'logs',
+      'merchant-api',
+      '--format',
+      'Json',
+      '--tail',
+      '500',
+    );
+    assert(
+      logs.includes('payment.webhook_signature_rejected'),
+      'Missing redacted signature rejection audit',
+    );
+    assert(
+      !logs.includes('pg10-do-not-log-body'),
+      'Signature rejection logged the callback body',
+    );
+    console.log(
+      'PASS PG-10 the live API emitted a redacted signature rejection audit',
+    );
+  }
   if (suite === 'm6-proxy') {
     for (const service of ['storefront', 'admin', 'merchant-api']) {
       const logs = aspire('logs', service, '--format', 'Json', '--tail', '500');
