@@ -1,13 +1,21 @@
-import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomBytes, randomUUID } from 'node:crypto';
+import {
+  lstat,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  rmdir,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readArchive, writeArchive } from '../aspire-recovery/archive.mjs';
 
 const OWNER_FILE = '.retention-fixture-owner';
-const OWNER_VALUE = 'm6-27-synthetic-retention-fixture-v1\n';
-const MARKER = '0123456789abcdef0123456789abcdef';
+const ownedFixtures = new Map();
 const ARCHIVE_NAME = /^daily-(\d{4}-\d{2}-\d{2})\.archive$/u;
 const DAY_MS = 86_400_000;
 const FILE_NAMES = ['oltp', 'analytics', 'dagster', 'metabase', 'object'];
@@ -16,33 +24,47 @@ function utcDay(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(value))
     throw new Error('Invalid virtual UTC day');
   const time = Date.parse(`${value}T00:00:00.000Z`);
-  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value)
+  if (
+    !Number.isFinite(time) ||
+    new Date(time).toISOString().slice(0, 10) !== value
+  )
     throw new Error('Invalid virtual UTC day');
   return time;
 }
 
-function syntheticArchive() {
+function syntheticArchive(marker) {
   return {
-    marker: MARKER,
-    files: Object.fromEntries(FILE_NAMES.map((name) => [name, Buffer.from(`synthetic-${name}\n`)])),
+    marker,
+    files: Object.fromEntries(
+      FILE_NAMES.map((name) => [name, Buffer.from(`synthetic-${name}\n`)]),
+    ),
     serviceEvidence: {
       runId: randomUUID(),
-      marker: MARKER,
+      marker,
       metabaseId: '42',
     },
   };
 }
 
 async function assertOwnedDirectory(directory) {
+  const marker = ownedFixtures.get(directory);
+  if (!marker) throw new Error('Unowned retention fixture');
   const root = await lstat(directory);
-  if (!root.isDirectory() || root.isSymbolicLink()) throw new Error('Invalid fixture directory');
+  if (
+    !root.isDirectory() ||
+    root.isSymbolicLink() ||
+    (await realpath(directory)) !== directory
+  )
+    throw new Error('Invalid fixture directory');
   const owner = await lstat(join(directory, OWNER_FILE)).catch(() => null);
-  if (!owner?.isFile() || owner.isSymbolicLink()) throw new Error('Unowned retention fixture');
-  if ((await readFile(join(directory, OWNER_FILE), 'utf8')) !== OWNER_VALUE)
+  if (!owner?.isFile() || owner.isSymbolicLink())
     throw new Error('Unowned retention fixture');
+  if ((await readFile(join(directory, OWNER_FILE), 'utf8')) !== marker + '\n')
+    throw new Error('Unowned retention fixture');
+  return marker;
 }
 
-async function validateArchiveDirectory(directory, today) {
+async function validateArchiveDirectory(directory, today, marker) {
   const names = await readdir(directory);
   const archives = [];
   for (const name of names) {
@@ -51,9 +73,10 @@ async function validateArchiveDirectory(directory, today) {
     if (!match) throw new Error('Foreign retention fixture entry');
     const file = join(directory, name);
     const info = await lstat(file);
-    if (!info.isFile() || info.isSymbolicLink()) throw new Error('Invalid retention fixture entry');
+    if (!info.isFile() || info.isSymbolicLink())
+      throw new Error('Invalid retention fixture entry');
     const archive = await readArchive(file);
-    if (archive.marker !== MARKER) throw new Error('Foreign retention archive');
+    if (archive.marker !== marker) throw new Error('Foreign retention archive');
     const day = utcDay(match[1]);
     if (day > today) throw new Error('Future retention archive');
     archives.push({ file, day });
@@ -63,13 +86,14 @@ async function validateArchiveDirectory(directory, today) {
 
 export async function runDailyRetention(directory, day) {
   const today = utcDay(day);
-  await assertOwnedDirectory(directory);
-  const existing = await validateArchiveDirectory(directory, today);
+  const marker = await assertOwnedDirectory(directory);
+  const existing = await validateArchiveDirectory(directory, today, marker);
   const path = join(directory, `daily-${day}.archive`);
-  if (existing.some(({ file }) => file === path)) throw new Error('Daily archive already exists');
+  if (existing.some(({ file }) => file === path))
+    throw new Error('Daily archive already exists');
 
-  await writeArchive(path, syntheticArchive());
-  const archives = await validateArchiveDirectory(directory, today);
+  await writeArchive(path, syntheticArchive(marker));
+  const archives = await validateArchiveDirectory(directory, today, marker);
   const cutoff = today - 6 * DAY_MS;
   const removed = [];
   for (const archive of archives) {
@@ -82,9 +106,27 @@ export async function runDailyRetention(directory, day) {
 }
 
 export async function createRetentionFixture() {
-  const directory = await mkdtemp(join(tmpdir(), 'm6-27-retention-'));
-  await writeFile(join(directory, OWNER_FILE), OWNER_VALUE, { flag: 'wx', mode: 0o600 });
+  const directory = await mkdtemp(
+    join(await realpath(tmpdir()), 'm6-27-retention-'),
+  );
+  const marker = randomBytes(16).toString('hex');
+  await writeFile(join(directory, OWNER_FILE), marker + '\n', {
+    flag: 'wx',
+    mode: 0o600,
+  });
+  ownedFixtures.set(directory, marker);
   return directory;
+}
+
+export async function disposeRetentionFixture(directory) {
+  await assertOwnedDirectory(directory);
+  const names = await readdir(directory);
+  for (const name of names) {
+    if (name !== OWNER_FILE) await rm(join(directory, name));
+  }
+  await rm(join(directory, OWNER_FILE));
+  await rmdir(directory);
+  ownedFixtures.delete(directory);
 }
 
 async function main() {
@@ -96,11 +138,20 @@ async function main() {
       const day = new Date(start + offset * DAY_MS).toISOString().slice(0, 10);
       runs.push(await runDailyRetention(directory, day));
     }
-    const remaining = (await readdir(directory)).filter((name) => ARCHIVE_NAME.test(name)).sort();
-    console.log(JSON.stringify({ fixture: 'synthetic-only', runs: runs.length, remaining }, null, 2));
+    const remaining = (await readdir(directory))
+      .filter((name) => ARCHIVE_NAME.test(name))
+      .sort();
+    console.log(
+      JSON.stringify(
+        { fixture: 'synthetic-only', runs: runs.length, remaining },
+        null,
+        2,
+      ),
+    );
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await disposeRetentionFixture(directory);
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await main();
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1])
+  await main();

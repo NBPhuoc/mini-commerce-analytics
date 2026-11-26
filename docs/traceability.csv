@@ -530,8 +530,8 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,A07,,AX-05,M1–6,integration,,planned,,
 ,,A07,,AX-06,M1–6,integration,,planned,,
 ,,A07,,AX-07,M1–6,integration,,planned,,
-,,A07,,AX-08,M1–6,integration,,planned,,
-,,A07,,AX-09,M1–6,integration,,planned,,
+,,A07,,AX-08,M1–6,integration,tests/integration/aspire-recovery/run.mjs,passed,docs/evidence/m6.md,Isolated Full graph restored signed pending delivery and published exact cash.
+,,A07,,AX-09,M1–6,integration,tests/integration/merchant-db/run.mjs,planned,docs/evidence/m6-retention.md,Migration and fixture retention verified. Pilot retention and privacy enforcement open.
 ,,A07,,AX-10,M1–6,integration,,planned,,
 NFR-01,,S06,,NFR-01,M6,manual,,planned,,
 NFR-02,,S06,,NFR-02,M6,manual,,planned,,

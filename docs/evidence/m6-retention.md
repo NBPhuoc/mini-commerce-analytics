@@ -11,6 +11,6 @@ node --test tests/integration/retention/daily-retention.test.mjs
 node tests/integration/retention/daily-retention.mjs
 ```
 
-Expected demonstration: ten virtual daily runs, seven retained archives (`2026-11-04` through `2026-11-10`). The test checks the exact age boundary, duplicate daily-run rejection, corrupt/foreign/symlink/unowned-entry refusal, and an independent protected file remaining unchanged.
+The integration run completed ten virtual daily runs and retained seven archives (`2026-11-04` through `2026-11-10`). Both tests passed. They cover the exact age boundary, duplicate daily-run rejection, corrupt/foreign/symlink/unowned-entry refusal, and an independent protected file remaining unchanged. Each fixture uses a process-scoped ownership marker and removes its own files without recursive deletion.
 
-**Not verified:** pilot scheduling, coordinated production writers, actual database/object backup or restore, real target mutation, or 30-day diagnostic retention. This synthetic retention proof does not pass NFR-04, all of AX-09, or release acceptance. Production policy deployment and remaining AX-09 migration/privacy evidence remain open.
+The pilot scheduler, coordinated writers and 30-day diagnostic retention remain open. The [separate recovery run](m6.md#measured-business-recovery) covers the actual database and object archives, migration upgrade/restore and protected roles.
