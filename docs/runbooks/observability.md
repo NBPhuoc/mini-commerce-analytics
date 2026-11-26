@@ -6,6 +6,8 @@ Use synthetic data on an isolated graph for demonstrations. Signals are diagnost
 
 `payment.outcome_unknown` warns when an attempt newly enters VERIFYING after an unknown provider outcome; repeated observations do not create another warning. `payment.capture_late` warns when a late capture is newly recorded, not on replay. Both include safe order/attempt UUIDs and an active trace ID when available. Locate the attempt and associated receipts/refund obligations by these IDs. Reconcile against the provider's authoritative state before retrying or changing an order; a late capture requires full-refund handling, not fulfillment. These logs are emitted after commit, so a crash in that window can lose a signal; the ledger remains authoritative.
 
+`payment.webhook_signature_rejected` records a signature rejection before the callback is parsed. The signal may contain a platform trace ID. It omits the signature, payload, and any claimed business IDs. Check the configured signing key and the provider delivery record before investigating payment state.
+
 ## Inventory invariant
 
 `inventory.invariant_violation` is an error when an inventory adjustment reads an invalid physical/reserved balance. It includes the SKU UUID, correlation UUID and, when an active span exists, trace ID. The transaction is rolled back. Investigate the balance and immutable stock movements for that SKU using a privileged, read-only session; stop conflicting writes and follow the recovery procedure rather than editing ledger rows. This signal does not continuously scan stock and does not cover all inventory write paths or database constraint failures.
