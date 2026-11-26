@@ -295,6 +295,78 @@ try {
   );
   const provider = paymentApp.get(MockPaymentGatewayService);
   const createSession = provider.createSession.bind(provider);
+  const beforeCommitVersion = await currentVersion();
+  const beforeCommitKey = randomUUID();
+  provider.createSession = async () => {
+    throw new Error('synthetic timeout before provider commit');
+  };
+  const missing = await request(
+    `${path}/payment-attempts`,
+    owner,
+    { expectedVersion: beforeCommitVersion },
+    beforeCommitKey,
+  );
+  assert.equal(missing.status, 201);
+  assert.equal(missing.body.attempt.status, 'VERIFYING');
+  assert.equal(missing.body.paymentStatus, 'UNPAID');
+  assert(!('checkoutUrl' in missing.body.attempt));
+  const beforeCommit = (
+    await admin.query(
+      'SELECT attempt_ref,idempotency_key FROM merchant.payment_attempts WHERE id=$1',
+      [missing.body.attempt.id],
+    )
+  ).rows[0];
+  assert.equal(
+    await provider.getTransactionByAttempt(beforeCommit.attempt_ref),
+    null,
+  );
+  const lookup = await request(`${path}/payment-status`, owner);
+  assert.equal(lookup.body.attempt.status, 'VERIFYING');
+  assert.equal(lookup.body.attempt.id, missing.body.attempt.id);
+  const newKey = await request(
+    `${path}/payment-attempts`,
+    owner,
+    { expectedVersion: await currentVersion() },
+    randomUUID(),
+  );
+  assert.equal(newKey.body.code, 'PAYMENT_PENDING');
+  assert.equal(
+    (
+      await admin.query(
+        'SELECT count(*)::int AS n FROM merchant.payment_attempts',
+      )
+    ).rows[0].n,
+    2,
+  );
+  provider.createSession = createSession;
+  const exactRetry = await request(
+    `${path}/payment-attempts`,
+    owner,
+    { expectedVersion: beforeCommitVersion },
+    beforeCommitKey,
+  );
+  assert.equal(exactRetry.status, 201);
+  assert.equal(exactRetry.body.attempt.id, missing.body.attempt.id);
+  const providerRows = await admin.query(
+    'SELECT attempt_ref,idempotency_key FROM mock_payment.transactions WHERE order_ref=$1 AND attempt_ref=$2',
+    [placed.body.id, beforeCommit.attempt_ref],
+  );
+  assert.deepEqual(providerRows.rows, [beforeCommit]);
+  const priorCheckout = new URL(exactRetry.body.attempt.checkoutUrl);
+  const priorDecline = await fetch(
+    `${base(paymentApp).replace('/api/v1', '')}${priorCheckout.pathname}`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'DECLINE' }),
+    },
+  );
+  assert.equal(priorDecline.status, 202);
+  const definitive = await request(`${path}/payment-status`, owner);
+  assert.equal(definitive.body.attempt.status, 'FAILED');
+  console.log(
+    'PASS PG-29 timeout plus provider not-found allows only the same reference and key',
+  );
   provider.createSession = async (...args) => {
     await createSession(...args);
     throw new Error('synthetic lost response');
@@ -343,7 +415,7 @@ try {
         'SELECT count(*)::int AS n FROM mock_payment.transactions',
       )
     ).rows[0].n,
-    2,
+    3,
   );
   assert.equal(second.status, 201);
   assert.notEqual(second.body.attempt.id, startedResults[0].body.attempt.id);
