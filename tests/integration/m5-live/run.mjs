@@ -66,16 +66,32 @@ function runPipeline({ broken = false, fullRefresh = false } = {}) {
   ];
   return new Promise((resolve, reject) => {
     const job = spawn('docker', args, {
-      stdio: broken ? 'ignore' : 'inherit',
+      stdio: broken ? ['ignore', 'ignore', 'pipe'] : 'inherit',
       windowsHide: true,
+    });
+    let diagnostics = '';
+    job.stderr?.setEncoding('utf8').on('data', (chunk) => {
+      diagnostics = (diagnostics + chunk).slice(-262_144);
     });
     const timeout = setTimeout(() => job.kill(), 80_000);
     job.once('error', (error) => {
       clearTimeout(timeout);
       reject(error);
     });
-    job.once('exit', (code) => {
+    job.once('close', (code) => {
       clearTimeout(timeout);
+      if (
+        broken &&
+        (!diagnostics.includes('"event": "pipeline_failure"') ||
+          diagnostics.includes('127.0.0.1:1/fixture'))
+      ) {
+        reject(
+          new Error(
+            'Dagster did not emit a redacted operational failure signal',
+          ),
+        );
+        return;
+      }
       resolve(code);
     });
   });
