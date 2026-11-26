@@ -25,6 +25,8 @@ type Sku = components['schemas']['Sku'];
 type Balance = components['schemas']['InventoryBalance'];
 type Movement = components['schemas']['StockMovement'];
 type Audit = components['schemas']['AuditEvent'];
+type Order = components['schemas']['Order'];
+type OrderPage = components['schemas']['OrderPage'];
 let accessToken: string | undefined;
 let refreshing: Promise<boolean> | undefined;
 const pendingKeys = new Map<string, string>();
@@ -835,6 +837,77 @@ function CatalogInventory() {
     </section>
   );
 }
+function AdminOrders() {
+  const [orders, setOrders] = useState<OrderPage>();
+  const [order, setOrder] = useState<Order>();
+  const [page, setPage] = useState(1);
+  const [filter, setFilter] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const load = async () => {
+    setError('');
+    try {
+      const result = await api(`/admin/orders?page=${page}&pageSize=20${filter ? `&q=${encodeURIComponent(filter)}` : ''}`);
+      setOrders(result);
+      if (order) setOrder(await api(`/admin/orders/${encodeURIComponent(order.id)}`));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không thể tải đơn hàng.'); }
+  };
+  useEffect(() => { void load(); }, [page]);
+  async function perform(command: 'confirm' | 'prepare' | 'pack' | 'handover' | 'deliver') {
+    if (!order || !window.confirm(`Xác nhận ${command} đơn ${order.orderCode}?`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await api(`/admin/orders/${encodeURIComponent(order.id)}/actions/${command}`, 'POST', { expectedVersion: order.version });
+      setOrder(updated);
+      await load();
+      message.success('Đã cập nhật đơn hàng.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Thao tác bị từ chối.');
+      try { setOrder(await api(`/admin/orders/${encodeURIComponent(order.id)}`)); } catch { /* Keep the last known detail visible. */ }
+    } finally { setBusy(false); }
+  }
+  const packed = Boolean(order?.timeline?.some((event) => event.type === 'ShipmentPacked'));
+  const actions: Array<{ command: 'confirm' | 'prepare' | 'pack' | 'handover' | 'deliver'; label: string; enabled: boolean }> = order ? [
+    { command: 'confirm', label: 'Xác nhận đơn đã thanh toán', enabled: order.status === 'AWAITING_CONFIRMATION' && order.paymentStatus === 'SETTLED' },
+    { command: 'prepare', label: 'Bắt đầu chuẩn bị', enabled: order.status === 'CONFIRMED' && order.paymentStatus === 'SETTLED' },
+    { command: 'pack', label: 'Xác nhận đóng gói', enabled: order.status === 'PROCESSING' && !packed && order.paymentStatus === 'SETTLED' },
+    { command: 'handover', label: 'Bàn giao vận chuyển', enabled: order.status === 'PROCESSING' && packed && order.paymentStatus === 'SETTLED' },
+    { command: 'deliver', label: 'Xác nhận giao thành công', enabled: order.status === 'IN_FULFILLMENT' && order.paymentStatus === 'SETTLED' },
+  ] : [];
+  return <section className="operations-panel" aria-labelledby="orders-heading">
+    <Typography.Title id="orders-heading" level={2}>Đơn hàng và hoàn tất giao hàng</Typography.Title>
+    <Space wrap>
+      <Input.Search aria-label="Tìm đơn hàng" placeholder="Mã đơn hàng" value={filter} onChange={(event) => setFilter(event.target.value)} onSearch={() => { if (page === 1) void load(); else setPage(1); }} />
+      <Button onClick={() => void load()}>Tải lại danh sách</Button>
+    </Space>
+    {error && <p role="alert">{error}</p>}
+    <Table<OrderPage['items'][number]> rowKey="id" dataSource={orders?.items ?? []} pagination={false} scroll={{ x: 700 }}
+      columns={[
+        { title: 'Mã đơn', dataIndex: 'orderCode' },
+        { title: 'Trạng thái', dataIndex: 'status' },
+        { title: 'Thanh toán', dataIndex: 'paymentStatus', render: (value: string) => value === 'SETTLED' ? 'Đã thanh toán' : 'Chưa xác nhận' },
+        { title: 'Tổng tiền', dataIndex: 'total', render: (value: string) => `${Number(value).toLocaleString('vi-VN')} ₫` },
+        { title: 'Thao tác', render: (_, item) => <Button onClick={() => void api(`/admin/orders/${encodeURIComponent(item.id)}`).then(setOrder).catch((cause) => setError(cause.message))}>Chi tiết</Button> },
+      ]} />
+    <Space>
+      <Button disabled={page <= 1} onClick={() => setPage(page - 1)}>Trang trước</Button>
+      <span>Trang {orders?.page ?? page}</span>
+      <Button disabled={!orders || page * orders.pageSize >= orders.total} onClick={() => setPage(page + 1)}>Trang sau</Button>
+    </Space>
+    {order && <article className="management-list">
+      <Typography.Title level={3}>Đơn {order.orderCode}</Typography.Title>
+      <p>Phiên bản {order.version} · {order.status} · Thanh toán: {order.paymentStatus === 'SETTLED' ? 'Đã xác nhận' : 'Chưa xác nhận'}</p>
+      <p>{order.address.recipientName} · {order.address.phone} · {order.address.locality}, {order.address.detail}</p>
+      <ul>{order.lines.map((line) => <li key={line.skuId}>{line.productName} × {line.quantity}</li>)}</ul>
+      <h4>Lịch sử phiên bản</h4>
+      <ol>{order.timeline?.map((event) => <li key={`${event.version}:${event.type}`}>Phiên bản {event.version} · {event.type} · {new Date(event.occurredAt).toLocaleString('vi-VN')}</li>)}</ol>
+      <Space wrap>{actions.map(({ command, label, enabled }) => <Button key={command} disabled={!enabled || busy} onClick={() => void perform(command)}>{label}</Button>)}</Space>
+    </article>}
+    <p>Không có thao tác thu tiền hoặc đánh dấu đã thanh toán thủ công.</p>
+  </section>;
+}
+
 
 function App() {
   const [profile, setProfile] = useState<Profile>();
@@ -1117,6 +1190,8 @@ function App() {
                   </>
                 )}
                 <CatalogInventory />
+                <AdminOrders />
+
                 <Button onClick={() => void logout()}>Đăng xuất</Button>
               </>
             )}
