@@ -287,6 +287,95 @@ console.log(
   'PASS PG-09 signed stale failure after capture preserved confirmed payment and ledgers',
 );
 
+const transactionPath = '/internal/v1/mock-payment/transactions/';
+const lookup = (path, token) =>
+  fetch(new URL(transactionPath + path, api), {
+    headers: token ? { authorization: 'Bearer ' + token } : {},
+    signal: AbortSignal.timeout(5000),
+  });
+const reader = process.env.MEC_DEMO_MOCK_TRANSACTION_READER;
+const writer = process.env.MEC_DEMO_MOCK_SESSION_WRITER;
+assert(reader && writer && reader !== writer);
+for (const token of [
+  undefined,
+  customer.accessToken,
+  staff.accessToken,
+  writer,
+])
+  assert.equal((await lookup(transactions[0].id, token)).status, 401);
+const authoritative = async (path) => {
+  const response = await lookup(path, reader);
+  assert.equal(response.status, 200);
+  return response.json();
+};
+const confirmed = await authoritative(transactions[0].id);
+assert.deepEqual(
+  [
+    confirmed.transactionId,
+    confirmed.orderRef,
+    confirmed.receiptId,
+    confirmed.state,
+    confirmed.amount,
+    confirmed.currency,
+  ],
+  [transactions[0].id, placed.id, event.receiptId, 'SUCCEEDED', '20000', 'VND'],
+);
+assert.match(confirmed.attemptRef, /^[0-9a-f-]{36}$/u);
+assert.deepEqual(
+  await authoritative('by-attempt/' + confirmed.attemptRef),
+  confirmed,
+);
+
+// The existing provider signer dispatches one conflicting claim in this named fixture.
+const conflictingEvent = randomUUID();
+for (const id of [event.eventId, confirmed.receiptId])
+  assert.match(id, /^[0-9a-f-]{36}$/u);
+oltpQuery(`WITH inserted AS (
+  INSERT INTO mock_payment.events(id,transaction_id,payload)
+  SELECT '${conflictingEvent}', transaction_id,
+    (payload::jsonb || jsonb_build_object('eventId','${conflictingEvent}','amount','19999'))::text
+  FROM mock_payment.events
+  WHERE id='${event.eventId}' AND transaction_id='${transactions[0].id}'
+  RETURNING id
+)
+INSERT INTO mock_payment.deliveries(event_id) SELECT id FROM inserted;`);
+await until(
+  'conflicting claim rejected by the real webhook verifier',
+  () =>
+    oltpQuery(
+      `SELECT state,last_status FROM mock_payment.deliveries WHERE event_id='${conflictingEvent}';`,
+    ),
+  (value) => value === 'FAILED|400',
+);
+assert.deepEqual(
+  JSON.parse(
+    oltpQuery(`SELECT json_agg(json_build_array(
+  q.source,q.provider_receipt_ref,q.reason,a.service_id,a.action,a.outcome,a.reason,
+  a.before_state IS NULL AND a.after_state IS NULL
+)) FROM merchant.payment_evidence_quarantine q
+JOIN merchant.audit_events a ON a.entity_id=q.id AND a.entity_type='payment_evidence_quarantine'
+WHERE q.provider_event_ref='${conflictingEvent}';`),
+  ),
+  [
+    [
+      'WEBHOOK',
+      confirmed.receiptId,
+      'INVALID_IDENTITY',
+      'payment-capture',
+      'payment.quarantine',
+      'REJECTED',
+      'INVALID_IDENTITY',
+      true,
+    ],
+  ],
+);
+assert.deepEqual(await authoritative(transactions[0].id), confirmed);
+assert.equal(originalPaymentAndStock(), initialEffects);
+assert.deepEqual(source(), before);
+console.log(
+  'PASS PG-31 scoped authoritative lookup, conflicting receipt claim audit and immutable money and stock',
+);
+
 await until(
   'Dagster job',
   async () => {
