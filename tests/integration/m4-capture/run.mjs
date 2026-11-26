@@ -506,24 +506,78 @@ try {
     await admin.query('DROP FUNCTION merchant.capture_boundary_barrier()');
   }
   const mismatch = await fixture();
-  assert.equal(
-    (await service.accept({ ...mismatch, amount: '99' }, { kind: 'QUERY' }))
-      .disposition,
-    'MISMATCH',
-  );
-  assert.equal(
-    (await service.accept({ ...mismatch, currency: 'USD' }, { kind: 'QUERY' }))
-      .reason,
-    'INVALID_CURRENCY',
-  );
-  assert.equal(
+  const untouched = async () =>
     (
-      await service.accept(
-        { ...mismatch, transactionId: randomUUID() },
-        { kind: 'QUERY' },
+      await admin.query(
+        `SELECT o.status,p.status AS payment,p.settling_receipt_id,
+         (SELECT count(*)::int FROM merchant.receipts) AS receipts,
+         (SELECT count(*)::int FROM merchant.refund_obligations) AS refunds,
+         (SELECT count(*)::int FROM merchant.stock_movements) AS movements,
+         (SELECT jsonb_agg(to_jsonb(b) ORDER BY b.sku_id) FROM merchant.inventory_balances b) AS balances,
+         (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM merchant.reservations r) AS reservations
+        FROM merchant.orders o JOIN merchant.payment_obligations p ON p.order_id=o.id
+        WHERE o.id=$1`,
+        [mismatch.orderRef],
       )
-    ).reason,
-    'INVALID_IDENTITY',
+    ).rows[0];
+  const beforeMismatch = await untouched();
+  for (const [wrong, reason] of [
+    [{ currency: 'USD' }, 'INVALID_CURRENCY'],
+    [{ orderRef: first.orderRef }, 'INVALID_IDENTITY'],
+    [{ attemptRef: first.attemptRef }, 'INVALID_IDENTITY'],
+    [{ transactionId: randomUUID() }, 'INVALID_IDENTITY'],
+  ]) {
+    const rejected = { ...mismatch, ...wrong, receiptId: randomUUID() };
+    assert.deepEqual(await service.accept(rejected, { kind: 'QUERY' }), {
+      kind: 'QUARANTINED',
+      reason,
+    });
+    const { rows } = await admin.query(
+      `SELECT q.reason,a.outcome,
+        a.before_state IS NULL AND a.after_state IS NULL AS safe,
+        (SELECT count(*)::int FROM merchant.payment_ingress WHERE provider_receipt_ref=$1) AS ingress
+       FROM merchant.payment_evidence_quarantine q JOIN merchant.audit_events a ON a.entity_id=q.id
+       WHERE q.provider_receipt_ref=$1 AND a.entity_type='payment_evidence_quarantine'`,
+      [rejected.receiptId],
+    );
+    assert.deepEqual(rows, [
+      { reason, outcome: 'REJECTED', safe: true, ingress: 0 },
+    ]);
+    assert.deepEqual(await untouched(), beforeMismatch);
+  }
+  const mismatchSource = { kind: 'WEBHOOK', eventId: randomUUID() };
+  const incorrectAmount = { ...mismatch, amount: '99' };
+  const recorded = await service.accept(incorrectAmount, mismatchSource);
+  assert.equal(recorded.disposition, 'MISMATCH');
+  assert.deepEqual(
+    await service.accept(incorrectAmount, mismatchSource),
+    recorded,
+  );
+  assert.deepEqual(await untouched(), {
+    ...beforeMismatch,
+    status: 'AWAITING_PAYMENT',
+    payment: 'UNPAID',
+    settling_receipt_id: null,
+    receipts: beforeMismatch.receipts + 1,
+    refunds: beforeMismatch.refunds + 1,
+  });
+  const { rows } = await admin.query(
+    `SELECT r.amount_vnd::text,r.disposition,f.amount_vnd::text AS refund_amount,f.status,f.reason_code
+       FROM merchant.receipts r JOIN merchant.refund_obligations f ON f.receipt_id=r.id
+       WHERE r.id=$1`,
+    [recorded.receiptId],
+  );
+  assert.deepEqual(rows, [
+    {
+      amount_vnd: '99',
+      disposition: 'MISMATCH',
+      refund_amount: '99',
+      status: 'REQUIRED',
+      reason_code: 'MISMATCH',
+    },
+  ]);
+  console.log(
+    'PASS PG-11/32: rejected receipt identity and retained one mismatched capture with full refund',
   );
   const counts = await admin.query(
     `SELECT (SELECT count(*)::int FROM merchant.receipts) receipts,(SELECT count(*)::int FROM merchant.refund_obligations) refunds,(SELECT count(*)::int FROM merchant.business_event_deliveries) deliveries`,
