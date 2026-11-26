@@ -283,18 +283,74 @@ try {
   assert.equal(blocked.body.code, 'PAYMENT_PENDING');
   const hosted = new URL(startedResults[0].body.attempt.checkoutUrl);
   const hostedPath = `${base(paymentApp).replace('/api/v1', '')}${hosted.pathname}`;
+  const originalDeadline = status.body.paymentDeadline;
+  assert(Date.parse(originalDeadline) > Date.now());
   const decline = await fetch(hostedPath, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action: 'DECLINE' }),
   });
   assert.equal(decline.status, 202);
+  const declined = await request(`${path}/payment-status`, owner);
+  assert.equal(declined.body.attempt.status, 'FAILED');
+  assert.equal(declined.body.paymentStatus, 'UNPAID');
+  assert.equal(declined.body.paymentDeadline, originalDeadline);
   assert.equal(
-    (await request(`${path}/payment-status`, owner)).body.attempt.status,
-    'FAILED',
+    (await admin.query('SELECT count(*)::int AS n FROM merchant.receipts'))
+      .rows[0].n,
+    0,
+  );
+  assert.equal(
+    (
+      await admin.query(
+        'SELECT reserved FROM merchant.inventory_balances WHERE sku_id=$1',
+        [sku],
+      )
+    ).rows[0].reserved,
+    1,
   );
   const provider = paymentApp.get(MockPaymentGatewayService);
   const createSession = provider.createSession.bind(provider);
+  const declineRetry = await request(
+    `${path}/payment-attempts`,
+    owner,
+    { expectedVersion: await currentVersion() },
+    randomUUID(),
+  );
+  assert.equal(declineRetry.status, 201);
+  assert.equal(declineRetry.body.paymentDeadline, originalDeadline);
+  console.log(
+    'PASS PG-03 definitive decline preserves the original deadline and permits retry without a receipt',
+  );
+  const priorCheckout = new URL(declineRetry.body.attempt.checkoutUrl);
+  const hostedCancel = await fetch(
+    `${base(paymentApp).replace('/api/v1', '')}${priorCheckout.pathname}`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'CANCEL' }),
+    },
+  );
+  assert.equal(hostedCancel.status, 202);
+  const cancelledAttempt = await request(`${path}/payment-status`, owner);
+  assert.equal(cancelledAttempt.body.attempt.status, 'CANCELLED');
+  assert.equal(cancelledAttempt.body.orderStatus, 'AWAITING_PAYMENT');
+  assert.equal(cancelledAttempt.body.paymentStatus, 'UNPAID');
+  assert.equal(cancelledAttempt.body.paymentDeadline, originalDeadline);
+  assert.equal(
+    (
+      await admin.query(
+        'SELECT reserved FROM merchant.inventory_balances WHERE sku_id=$1',
+        [sku],
+      )
+    ).rows[0].reserved,
+    1,
+  );
+  assert.equal(
+    (await admin.query('SELECT count(*)::int AS n FROM merchant.receipts'))
+      .rows[0].n,
+    0,
+  );
   const beforeCommitVersion = await currentVersion();
   const beforeCommitKey = randomUUID();
   provider.createSession = async () => {
@@ -309,6 +365,11 @@ try {
   assert.equal(missing.status, 201);
   assert.equal(missing.body.attempt.status, 'VERIFYING');
   assert.equal(missing.body.paymentStatus, 'UNPAID');
+  assert.notEqual(missing.body.attempt.id, cancelledAttempt.body.attempt.id);
+  assert.equal(missing.body.paymentDeadline, originalDeadline);
+  console.log(
+    'PASS PG-04 hosted cancel preserves the unpaid order and hold and permits a new attempt before deadline',
+  );
   assert(!('checkoutUrl' in missing.body.attempt));
   const beforeCommit = (
     await admin.query(
@@ -336,7 +397,7 @@ try {
         'SELECT count(*)::int AS n FROM merchant.payment_attempts',
       )
     ).rows[0].n,
-    2,
+    3,
   );
   provider.createSession = createSession;
   const exactRetry = await request(
@@ -352,20 +413,20 @@ try {
     [placed.body.id, beforeCommit.attempt_ref],
   );
   assert.deepEqual(providerRows.rows, [beforeCommit]);
-  const priorCheckout = new URL(exactRetry.body.attempt.checkoutUrl);
-  const priorDecline = await fetch(
-    `${base(paymentApp).replace('/api/v1', '')}${priorCheckout.pathname}`,
+  const recoveredCheckout = new URL(exactRetry.body.attempt.checkoutUrl);
+  const recoveredDecline = await fetch(
+    `${base(paymentApp).replace('/api/v1', '')}${recoveredCheckout.pathname}`,
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ action: 'DECLINE' }),
     },
   );
-  assert.equal(priorDecline.status, 202);
+  assert.equal(recoveredDecline.status, 202);
   const definitive = await request(`${path}/payment-status`, owner);
   assert.equal(definitive.body.attempt.status, 'FAILED');
   console.log(
-    'PASS PG-29 timeout plus provider not-found allows only the same reference and key',
+    'PASS PG-29 create timeout NOT_FOUND retries only the same attempt reference and key',
   );
   provider.createSession = async (...args) => {
     await createSession(...args);
@@ -388,9 +449,13 @@ try {
   provider.getTransactionByAttempt = async () => {
     throw new Error('synthetic secret https://provider.invalid/private');
   };
-  await request(`${path}/payment-status`, owner);
+  const responseLookup = await request(`${path}/payment-status`, owner);
   provider.getTransactionByAttempt = getTransaction;
   console.warn = originalWarn;
+  assert.equal(responseLookup.body.attempt.status, 'VERIFYING');
+  assert.equal(responseLookup.body.attempt.id, unknown.body.attempt.id);
+  assert.equal(responseLookup.body.paymentStatus, 'UNPAID');
+  assert.equal(responseLookup.body.paymentDeadline, originalDeadline);
   assert.deepEqual(
     paymentWarnings.map((message) => JSON.parse(message)),
     [
@@ -401,6 +466,39 @@ try {
       },
     ],
   );
+  const lostResponseAttempt = (
+    await admin.query(
+      'SELECT attempt_ref,idempotency_key FROM merchant.payment_attempts WHERE id=$1',
+      [unknown.body.attempt.id],
+    )
+  ).rows[0];
+  const providerIdentity = async () =>
+    (
+      await admin.query(
+        'SELECT id,attempt_ref,idempotency_key FROM mock_payment.transactions WHERE order_ref=$1 AND attempt_ref=$2',
+        [placed.body.id, lostResponseAttempt.attempt_ref],
+      )
+    ).rows;
+  const afterLoss = await providerIdentity();
+  assert.equal(afterLoss.length, 1);
+  assert.equal(
+    afterLoss[0].idempotency_key,
+    lostResponseAttempt.idempotency_key,
+  );
+  const verifiedLookup = await request(`${path}/payment-status`, owner);
+  assert.equal(verifiedLookup.status, 200);
+  assert.equal(verifiedLookup.body.attempt.id, unknown.body.attempt.id);
+  assert.equal(verifiedLookup.body.paymentStatus, 'UNPAID');
+  const transactionAfterQuery = await provider.getTransactionByAttempt(
+    lostResponseAttempt.attempt_ref,
+  );
+  assert.ok(transactionAfterQuery);
+  assert.equal(transactionAfterQuery.transactionId, afterLoss[0].id);
+  assert.equal(
+    transactionAfterQuery.attemptRef,
+    lostResponseAttempt.attempt_ref,
+  );
+  assert.deepEqual(await providerIdentity(), afterLoss);
   provider.createSession = createSession;
   const second = await request(
     `${path}/payment-attempts`,
@@ -409,15 +507,18 @@ try {
     secondKey,
   );
   assert.equal(second.body.attempt.id, unknown.body.attempt.id);
-  assert.equal(
-    (
-      await admin.query(
-        'SELECT count(*)::int AS n FROM mock_payment.transactions',
-      )
-    ).rows[0].n,
-    3,
-  );
+  const retryIdentity = (
+    await admin.query(
+      'SELECT attempt_ref,idempotency_key FROM merchant.payment_attempts WHERE id=$1',
+      [unknown.body.attempt.id],
+    )
+  ).rows[0];
+  assert.deepEqual(retryIdentity, lostResponseAttempt);
+  assert.deepEqual(await providerIdentity(), afterLoss);
   assert.equal(second.status, 201);
+  console.log(
+    'PASS PG-06 persisted response loss retains ref/key/transaction identity and one transaction per ref',
+  );
   assert.notEqual(second.body.attempt.id, startedResults[0].body.attempt.id);
   const secondHosted = new URL(second.body.attempt.checkoutUrl);
   const paid = await fetch(
