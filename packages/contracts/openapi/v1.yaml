@@ -2,10 +2,23 @@ openapi: 3.1.0
 info:
   title: Mini Commerce API
   version: 1.0.0
-  description: Initial operational health contract. Business endpoints remain pending milestone DTO review.
+  description: >
+    Public merchant API contracts. Browser clients use the same-origin proxy;
+    access JWTs remain in memory and refresh credentials use an HttpOnly cookie.
 servers:
   - url: /
-    description: Merchant API origin
+    description: Merchant API origin behind the same-origin browser proxy
+tags:
+  - name: Health
+    description: Process and dependency health.
+  - name: Auth
+    description: Registration, session, and password reset.
+  - name: Customer
+    description: Authenticated self-service profile and addresses.
+  - name: Admin access
+    description: Admin-only account status and explicit role grants.
+  - name: Audit
+    description: Immutable, privacy-filtered administrative audit.
 paths:
   /health/live:
     get:
@@ -20,10 +33,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthOk'
-              example:
-                status: ok
         '404':
-          description: The requested route does not exist.
+          $ref: '#/components/responses/NotFound'
   /health/ready:
     get:
       security: []
@@ -32,38 +43,721 @@ paths:
       tags: [Health]
       responses:
         '200':
-          description: Mandatory dependencies and schema are ready.
+          description: Mandatory dependencies are ready.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthOk'
-              example:
-                status: ok
         '503':
-          description: A mandatory dependency or schema is unavailable.
+          description: A mandatory dependency is unavailable.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthUnavailable'
-              example:
-                status: unavailable
         '404':
-          description: The requested route does not exist.
+          $ref: '#/components/responses/NotFound'
+  /api/v1/auth/register:
+    post:
+      security: []
+      operationId: register
+      tags: [Auth]
+      summary: Register a Customer account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created with Customer role and authenticated session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/login:
+    post:
+      security: []
+      operationId: login
+      tags: [Auth]
+      summary: Authenticate an active account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated; refresh cookie is set by the server.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/RefreshCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/refresh:
+    post:
+      security: []
+      operationId: refreshSession
+      tags: [Auth]
+      summary: Rotate the refresh cookie and issue a short-lived access token.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Session rotated; refresh cookie is replaced.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/RefreshCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      tags: [Auth]
+      summary: Revoke the current session and clear the refresh cookie.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: Session revoked and refresh cookie cleared.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/ClearedRefreshCookie'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/auth/password-reset/request:
+    post:
+      security: []
+      operationId: requestPasswordReset
+      tags: [Auth]
+      summary: Request a password reset without disclosing account existence.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetRequest'
+      responses:
+        '202':
+          description: Identical acknowledgment for existing and unknown addresses.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResetAcknowledgment'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/password-reset/confirm:
+    post:
+      security: []
+      operationId: confirmPasswordReset
+      tags: [Auth]
+      summary: Consume a single-use reset token and revoke all account sessions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetConfirmRequest'
+      responses:
+        '204':
+          description: Password changed; all existing sessions revoked.
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/me:
+    get:
+      operationId: getOwnProfile
+      tags: [Customer]
+      summary: Read the authenticated account profile.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Own profile and explicit role grants.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+    patch:
+      operationId: updateOwnProfile
+      tags: [Customer]
+      summary: Update own display name.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileUpdate'
+      responses:
+        '200':
+          description: Updated profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /api/v1/me/addresses:
+    get:
+      operationId: listOwnAddresses
+      tags: [Customer]
+      summary: List addresses belonging to the authenticated account.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Own saved addresses.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddressList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+    post:
+      operationId: createOwnAddress
+      tags: [Customer]
+      summary: Add an address to the authenticated account.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddressInput'
+      responses:
+        '201':
+          description: Address created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /api/v1/me/addresses/{addressId}:
+    parameters:
+      - $ref: '#/components/parameters/AddressId'
+    patch:
+      operationId: updateOwnAddress
+      tags: [Customer]
+      summary: Update an owned address; foreign IDs are hidden.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddressInput'
+      responses:
+        '200':
+          description: Updated address.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteOwnAddress
+      tags: [Customer]
+      summary: Delete an owned address; deleting the default does not choose a replacement.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: Address deleted.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/me/addresses/{addressId}/default:
+    parameters:
+      - $ref: '#/components/parameters/AddressId'
+    post:
+      operationId: setOwnDefaultAddress
+      tags: [Customer]
+      summary: Set an owned address as the sole default.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Updated default address.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/admin/accounts:
+    get:
+      operationId: listAdminAccounts
+      tags: [Admin access]
+      summary: Search accounts for authorized access administration.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - in: query
+          name: email
+          description: Exact or prefix lookup; response contains only minimum account data.
+          schema: { type: string, maxLength: 254 }
+      responses:
+        '200':
+          description: Account page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountPage'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/accounts/{accountId}/lock:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      operationId: lockAdminAccount
+      tags: [Admin access]
+      summary: Lock an account and revoke its active sessions.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReason'
+      responses:
+        '200':
+          description: Account locked and audited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccount'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/accounts/{accountId}/unlock:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      operationId: unlockAdminAccount
+      tags: [Admin access]
+      summary: Unlock a LOCKED account; disabled accounts require controlled reactivation.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReason'
+      responses:
+        '200':
+          description: Account unlocked and audited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccount'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/accounts/{accountId}/roles:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    put:
+      operationId: replaceAdminAccountRoles
+      tags: [Admin access]
+      summary: Replace an account's explicit role grants, preserving last-Admin safety.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleUpdate'
+      responses:
+        '200':
+          description: Role grants replaced and audited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccount'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/audit:
+    get:
+      operationId: listAdminAudit
+      tags: [Audit]
+      summary: Read immutable audit events with safe before/after fields.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - in: query
+          name: accountId
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Audit page; secrets and unnecessary PII are excluded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived access JWT held in browser memory, never localStorage or URL.
+  parameters:
+    CsrfToken:
+      in: header
+      name: X-CSRF-Token
+      required: true
+      schema: { type: string, minLength: 32 }
+      description: Required with refresh-cookie-authenticated requests; server also checks Origin.
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: { type: string, format: uuid }
+    AddressId:
+      in: path
+      name: addressId
+      required: true
+      schema: { type: string, format: uuid }
+    AccountId:
+      in: path
+      name: accountId
+      required: true
+      schema: { type: string, format: uuid }
+  headers:
+    RefreshCookie:
+      description: Opaque rotating refresh token; HttpOnly, Secure, SameSite=Lax, scoped to /api/v1/auth.
+      schema: { type: string }
+    ClearedRefreshCookie:
+      description: Expired refresh cookie with matching path and security attributes.
+      schema: { type: string }
+  responses:
+    InvalidInput:
+      description: Invalid or out-of-range input.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Unauthenticated:
+      description: Missing, expired, revoked, or invalid session.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Forbidden:
+      description: Authenticated actor lacks required role or permission.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: Resource absent or foreign-owned; response does not disclose existence.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: State, uniqueness, version, or last-Admin invariant conflict.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    RateLimited:
+      description: Rate limit exceeded.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
   schemas:
     HealthOk:
       type: object
       additionalProperties: false
       required: [status]
       properties:
-        status:
-          type: string
-          const: ok
+        status: { type: string, const: ok }
     HealthUnavailable:
       type: object
       additionalProperties: false
       required: [status]
       properties:
-        status:
+        status: { type: string, const: unavailable }
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, displayName]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 12, maxLength: 128 }
+        displayName: { type: string, minLength: 1, maxLength: 120 }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 12, maxLength: 128 }
+    AuthSession:
+      type: object
+      additionalProperties: false
+      required: [accessToken, tokenType, expiresIn, profile]
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, const: Bearer }
+        expiresIn: { type: integer, const: 900 }
+        profile: { $ref: '#/components/schemas/Profile' }
+    ResetRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+    ResetAcknowledgment:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: { type: string, const: "If the account exists, reset instructions will be sent." }
+    ResetConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [token, newPassword]
+      properties:
+        token: { type: string, minLength: 32 }
+        newPassword: { type: string, minLength: 12, maxLength: 128 }
+    Role:
+      type: string
+      enum: [Customer, Operator, Admin, Analyst, DataOperator]
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, LOCKED, DISABLED]
+    Profile:
+      type: object
+      additionalProperties: false
+      required: [id, email, displayName, status, roles]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        displayName: { type: string, minLength: 1, maxLength: 120 }
+        status: { $ref: '#/components/schemas/AccountStatus' }
+        roles: { type: array, items: { $ref: '#/components/schemas/Role' }, uniqueItems: true }
+    ProfileUpdate:
+      type: object
+      additionalProperties: false
+      required: [displayName]
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 120 }
+    AddressInput:
+      type: object
+      additionalProperties: false
+      required: [recipientName, phone, locality, detail]
+      properties:
+        recipientName: { type: string, minLength: 1, maxLength: 120 }
+        phone: { type: string, pattern: '^\\+?[0-9 -]{8,20}$' }
+        locality: { type: string, minLength: 1, maxLength: 120 }
+        detail: { type: string, minLength: 1, maxLength: 500 }
+    Address:
+      allOf:
+        - $ref: '#/components/schemas/AddressInput'
+        - type: object
+          additionalProperties: false
+          required: [id, isDefault, createdAt, updatedAt]
+          properties:
+            id: { type: string, format: uuid }
+            isDefault: { type: boolean }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    AddressList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Address' } }
+    AdminReason:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    RoleUpdate:
+      type: object
+      additionalProperties: false
+      required: [roles, reason]
+      properties:
+        roles:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Role' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    AdminAccount:
+      type: object
+      additionalProperties: false
+      required: [id, email, displayName, status, roles]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        status: { $ref: '#/components/schemas/AccountStatus' }
+        roles: { type: array, items: { $ref: '#/components/schemas/Role' }, uniqueItems: true }
+    AccountPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AdminAccount' } }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required: [id, actorId, action, entityType, entityId, occurredAt, outcome, correlationId]
+      properties:
+        id: { type: string, format: uuid }
+        actorId: { type: string, format: uuid }
+        action: { type: string }
+        entityType: { type: string }
+        entityId: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        outcome: { type: string, enum: [SUCCEEDED, DENIED] }
+        correlationId: { type: string, format: uuid }
+        reason: { type: string, maxLength: 500 }
+        changes:
+          type: object
+          additionalProperties: true
+          description: Whitelisted safe fields only; never credentials, tokens, or unnecessary PII.
+    AuditPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    FieldError:
+      type: object
+      additionalProperties: false
+      required: [field, code, message]
+      properties:
+        field: { type: string }
+        code: { type: string }
+        message: { type: string }
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message, fieldErrors, correlationId, retryable]
+      properties:
+        code:
           type: string
-          const: unavailable
+          enum: [INVALID_INPUT, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT, RATE_LIMITED, UNAVAILABLE]
+        message:
+          type: string
+          description: 'Safe localized message; no stack, credentials, or personal data.'
+        fieldErrors: { type: array, items: { $ref: '#/components/schemas/FieldError' } }
+        correlationId: { type: string, format: uuid }
+        retryable: { type: boolean }

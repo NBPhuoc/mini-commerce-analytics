@@ -1,15 +1,65 @@
 # API contracts
 
-`openapi/v1.yaml` is the public OpenAPI 3.1 wire contract. The internal contract is intentionally pathless until internal routes are reviewed; never export it to the browser client. Admin and business routes are pending milestone DTOs.
+`openapi/v1.yaml` is the public OpenAPI 3.1 contract and source of generated
+browser types. `openapi/internal-v1.yaml` remains a separate, pathless contract;
+do not expose internal provider routes through the browser proxy.
+
+## Browser authentication
+
+Browser apps call the same-origin proxy. Registration/login return a 15-minute
+bearer access JWT for memory-only use; never store it in localStorage, cookies,
+or URLs. The API sets an opaque rotating refresh token in an HttpOnly, Secure,
+SameSite=Lax cookie scoped to `/api/v1/auth`. Refresh lifetime is at most seven
+days from login. Cookie-authenticated refresh/logout requests require
+`X-CSRF-Token` and a same-origin `Origin`; the server rejects missing or
+untrusted origins. No wildcard credentialed CORS. Refresh rotation is
+serialized, and reuse revokes the session family. Logout, password reset, and
+account lock revoke applicable sessions immediately. Local HTTP is an explicit
+localhost development exception to Secure cookies; prefer local HTTPS.
+
+Reset requests return the same `202` acknowledgment whether the normalized
+email exists. Tokens are single-use and expire after 30 minutes; the raw token
+is sent only through local Mailpit and never returned or logged. Passwords are
+12–128 characters and are not trimmed or normalized.
+
+## Ownership, permissions, and errors
+
+Every request checks active account/session, current grants, and ownership
+server-side. Roles are explicit and additive only as granted: `Customer`,
+`Operator`, `Admin`, `Analyst`, `DataOperator`. Public registration creates
+Customer only. Admin alone manages account access and reads audit; Operator
+does not gain account/role administration. Grants default-deny, and no role
+implicitly grants Analyst/DataOperator. Lock, unlock, and role changes require
+a reason, idempotency key, audit, and last-active-Admin protection.
+
+Own profile/address routes use `/api/v1/me`; foreign address identifiers return
+the same generic `404 NOT_FOUND` as absent resources. Authenticated actors
+without a required role receive `403 FORBIDDEN`. `401 UNAUTHENTICATED` denotes
+missing, expired, or revoked sessions; `400 INVALID_INPUT` includes field
+errors; `409 CONFLICT` reports uniqueness/state/last-Admin conflicts; `429`
+includes `Retry-After`. Errors contain a stable code, safe localized message,
+field errors, correlation ID, and retryable flag; never expose stack traces,
+credentials, reset tokens, or unnecessary PII. Audit reads are immutable and
+return only whitelisted safe fields.
+
+## Checks
 
 From the repository root:
 
 ```sh
 pnpm --filter @mec/contracts lint
+pnpm --filter @mec/contracts typecheck
 pnpm --filter @mec/contracts generate
 pnpm --filter @mec/contracts check:generated
 ```
 
-`src/generated/v1.ts` is generated; edit the OpenAPI source, not generated output. `src/index.ts` exports generated types and `createApiClient`, a typed `openapi-fetch` client. Application/runtime wiring is not part of this package.
+`src/generated/v1.ts` is generated; edit the OpenAPI source, not generated
+output. `src/index.ts` exports generated types and `createApiClient`, a typed
+`openapi-fetch` client. Application/runtime wiring is not part of this package.
 
-After starting a real API implementation, run `CONTRACT_BASE_URL=http://localhost:<port> pnpm --filter @mec/contracts check:runtime`. The check requests `/health/live` (200, `{"status":"ok"}`) and readiness (default 200, same body). To exercise an unavailable dependency, set `HEALTH_READY_EXPECT_STATUS=503`; readiness must then return `{"status":"unavailable"}`. The check does not start or mock an API.
+After starting a real API implementation, run
+`CONTRACT_BASE_URL=http://localhost:<port> pnpm --filter @mec/contracts check:runtime`.
+The check requests `/health/live` (200, `{"status":"ok"}`) and readiness
+(default 200, same body). To exercise an unavailable dependency, set
+`HEALTH_READY_EXPECT_STATUS=503`; readiness must then return
+`{"status":"unavailable"}`. The check does not start or mock an API.
