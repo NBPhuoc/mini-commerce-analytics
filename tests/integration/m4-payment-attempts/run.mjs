@@ -274,6 +274,17 @@ try {
         [placed.body.id],
       )
     ).rows[0].version;
+  async function makeProviderPending(transactionId) {
+    const changed = await admin.query(
+      "UPDATE mock_payment.transactions SET state='PENDING' WHERE id=$1 AND state IN ('CREATED','PENDING') RETURNING state",
+      [transactionId],
+    );
+    assert.deepEqual(changed.rows, [{ state: 'PENDING' }]);
+  }
+  await makeProviderPending(state.rows[0].provider_transaction_ref);
+  const pendingBeforeDecline = await request(`${path}/payment-status`, owner);
+  assert.equal(pendingBeforeDecline.body.attempt.status, 'PENDING');
+  assert.equal(pendingBeforeDecline.body.paymentStatus, 'UNPAID');
   const blocked = await request(
     `${path}/payment-attempts`,
     owner,
@@ -520,6 +531,21 @@ try {
     'PASS PG-06 persisted response loss retains ref/key/transaction identity and one transaction per ref',
   );
   assert.notEqual(second.body.attempt.id, startedResults[0].body.attempt.id);
+  await makeProviderPending(afterLoss[0].id);
+  const pendingBeforeCapture = await request(`${path}/payment-status`, owner);
+  assert.equal(pendingBeforeCapture.body.attempt.id, second.body.attempt.id);
+  assert.equal(pendingBeforeCapture.body.paymentStatus, 'UNPAID');
+  assert.equal(
+    (
+      await request(
+        `${path}/payment-attempts`,
+        owner,
+        { expectedVersion: await currentVersion() },
+        randomUUID(),
+      )
+    ).body.code,
+    'PAYMENT_PENDING',
+  );
   const secondHosted = new URL(second.body.attempt.checkoutUrl);
   const paid = await fetch(
     `${base(paymentApp).replace('/api/v1', '')}${secondHosted.pathname}`,
@@ -530,6 +556,10 @@ try {
     },
   );
   assert.equal(paid.status, 202);
+  assert.equal(
+    (await provider.getTransactionByAttempt(retryIdentity.attempt_ref)).state,
+    'SUCCEEDED',
+  );
   const verifying = await request(`${path}/payment-status`, owner);
   assert.equal(verifying.body.attempt.status, 'VERIFYING');
   assert.equal(verifying.body.paymentStatus, 'UNPAID');
@@ -545,6 +575,9 @@ try {
     randomUUID(),
   );
   assert.equal(captureBlocked.body.code, 'PAYMENT_PENDING');
+  console.log(
+    'PASS PG-05: pending provider state blocks a new key, decline permits retry and capture waits for verified settlement',
+  );
   console.log(
     'PASS M4 payment attempt replay, ownership, provider isolation and unpaid status',
   );
