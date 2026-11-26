@@ -262,6 +262,15 @@ export async function proxyBrowserRequest(
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
+  const traceparent = request.headers.get('traceparent');
+  if (
+    traceparent &&
+    /^00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}$/u.test(
+      traceparent,
+    )
+  ) {
+    headers.set('traceparent', traceparent);
+  }
   if (body) {
     const contentType = request.headers.get('content-type');
     if (contentType !== null) headers.set('content-type', contentType);

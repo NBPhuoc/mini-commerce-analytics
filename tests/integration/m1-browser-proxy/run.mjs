@@ -135,6 +135,32 @@ test('allowlisted auth request forwards credentials, preserves JSON status and e
   assert.equal(forwarded.headers['x-forwarded-host'], undefined);
 });
 
+test('forwards only valid W3C trace correlation without baggage', async () => {
+  const traceparent = '00-0123456789abcdef0123456789abcdef-0123456789abcdef-01';
+  for (const value of [
+    traceparent,
+    traceparent + ', ' + traceparent,
+    traceparent.replace('0123456789abcdef0123456789abcdef', '0'.repeat(32)),
+  ]) {
+    const response = await fetch(`${proxyOrigin}/api/v1/me`, {
+      headers: {
+        traceparent: value,
+        baggage: 'synthetic=fixture',
+        tracestate: 'sample=fixture',
+      },
+    });
+    assert.equal(response.status, 401);
+    await response.arrayBuffer();
+    const headers = upstreamRequests.at(-1).headers;
+    assert.equal(
+      headers.traceparent,
+      value === traceparent ? traceparent : undefined,
+    );
+    assert.equal(headers.baggage, undefined);
+    assert.equal(headers.tracestate, undefined);
+  }
+});
+
 test('preserves upstream authentication status and denies when the API URL is unset', async () => {
   const response = await fetch(`${proxyOrigin}/api/v1/me`);
   assert.equal(response.status, 401);
