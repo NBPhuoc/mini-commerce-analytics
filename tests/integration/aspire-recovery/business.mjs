@@ -68,6 +68,7 @@ export async function seedPendingPayment(ctx) {
   return {
     orderId: order.id,
     deadline: order.paymentDeadline,
+    deliveryAttempts: pending.attempts,
     ...stablePayment(pending),
   };
 }
@@ -125,8 +126,12 @@ async function paymentState(ctx, orderId) {
   return JSON.parse(rows[0]);
 }
 
-async function waitForPayment(ctx, orderId, accept) {
-  const end = Date.now() + 180_000;
+async function waitForPayment(
+  ctx,
+  orderId,
+  accept,
+  end = Date.now() + 180_000,
+) {
   do {
     const state = await paymentState(ctx, orderId);
     if (accept(state)) return state;
@@ -139,6 +144,24 @@ export async function verifyPendingPayment(ctx, expected) {
   const state = await paymentState(ctx, expected.orderId);
   assert.deepEqual(stablePayment(state), stablePayment(expected));
   assertPending(state);
+}
+
+export async function verifyScheduledPaymentDelivery(ctx, expected) {
+  const state = await waitForPayment(
+    ctx,
+    expected.orderId,
+    (row) => row.delivery === 'DELIVERED',
+    Date.parse(expected.deadline) - 5000,
+  );
+  assert.deepEqual(stablePayment(state), stablePayment(expected));
+  assert.equal(state.lastStatus, 204);
+  assert(state.attempts > expected.deliveryAttempts);
+  assert.equal(state.orderStatus, 'AWAITING_CONFIRMATION');
+  assert.equal(state.obligationStatus, 'SETTLED');
+  assert.equal(state.ingressCount, 1);
+  assert.equal(state.webhookCount, 1);
+  assert.equal(state.receiptCount, 1);
+  assert.equal(state.settlementCount, 1);
 }
 
 export async function makeDeliveryDue(ctx, eventId) {

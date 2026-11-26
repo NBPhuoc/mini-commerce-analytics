@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { lstat } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -172,6 +173,17 @@ export function createRun({ customerHmacKey, pendingReplay = false } = {}) {
         relative(resolve(root, apphost), appHostPath) === '',
     );
 
+  function verifySession(current) {
+    assert(
+      launched &&
+        session &&
+        current.length === 1 &&
+        current[0].appHostPid === session.appHostPid &&
+        current[0].cliPid === session.cliPid,
+      'refusing to control an unverified Aspire session',
+    );
+  }
+
   function record(container) {
     for (const mount of container.Mounts) {
       if (mount.Type !== 'volume') continue;
@@ -339,6 +351,53 @@ export function createRun({ customerHmacKey, pendingReplay = false } = {}) {
           authorize(args[index]);
           return docker(args, options);
         },
+        async restartApi() {
+          assert(
+            pendingReplay && gate,
+            'restart requires the isolated relay fixture',
+          );
+          assert(
+            (await lstat(resolve(root, '.git'))).isFile(),
+            'dedicated worktree required',
+          );
+          const authorizeSession = () => {
+            verifySession(sessions());
+            authorize(containers.oltp);
+            assert.equal(
+              ownedContainer(describe().get('oltp-postgres')?.name ?? '', id)
+                .Id,
+              containers.oltp,
+              'fixture PostgreSQL changed',
+            );
+          };
+          authorizeSession();
+          assert.equal(describe().get('merchant-api')?.state, 'Running');
+          aspire(['resource', 'merchant-api', 'stop'], env);
+          await until(
+            'merchant API stopped',
+            () =>
+              ['Stopped', 'Exited', 'Finished'].includes(
+                describe().get('merchant-api')?.state,
+              ),
+            30,
+          );
+          authorizeSession();
+          aspire(['resource', 'merchant-api', 'start'], env);
+          await until(
+            'merchant API restarted',
+            () => {
+              const resources = describe();
+              const api = resources.get('merchant-api');
+              return (
+                api?.state === 'Running' &&
+                (!api.healthStatus || api.healthStatus === 'Healthy') &&
+                urlFor(resources, 'merchant-api') === urls.api
+              );
+            },
+            90,
+          );
+          authorizeSession();
+        },
         async restoreWithServicesStopped(action) {
           const scoped = consumers.map((name) => containers[name]);
           for (const containerId of scoped) authorize(containerId);
@@ -404,13 +463,7 @@ export function createRun({ customerHmacKey, pendingReplay = false } = {}) {
           }
           const current = sessions();
           if (current.length) {
-            assert(
-              current.length === 1 &&
-                session &&
-                current[0].appHostPid === session.appHostPid &&
-                current[0].cliPid === session.cliPid,
-              'refusing to stop a different or unverified Aspire session',
-            );
+            verifySession(current);
             aspire(['stop'], env);
             await until(
               'owned AppHost stopped',
