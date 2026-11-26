@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 import pg from '../../../apps/merchant-api/node_modules/pg/lib/index.js';
@@ -17,7 +19,11 @@ const passwords = Object.fromEntries(
     'mock_runtime',
   ].map((x) => [x, randomBytes(24).toString('hex')]),
 );
-const container = `mec-m3-placement-${randomBytes(8).toString('hex')}`;
+const fixtureId = randomBytes(12).toString('hex');
+const container = 'mec-m3-placement-' + fixtureId;
+const redisName = 'mec-m3-redis-' + fixtureId;
+const redisLabel = 'com.mec.ax03-run';
+let redisContainer;
 function docker(...args) {
   const result = spawnSync('docker', args, {
     cwd: root,
@@ -27,6 +33,34 @@ function docker(...args) {
   if (result.status !== 0)
     throw new Error(`docker ${args[0]} failed: ${result.stderr}`);
   return result.stdout.trim();
+}
+function fixtureRedis(...args) {
+  assert.match(redisContainer, /^[a-f0-9]{64}$/u);
+  assert.equal(
+    docker(
+      'inspect',
+      '--type',
+      'container',
+      '--format',
+      '{{index .Config.Labels "com.mec.ax03-run"}}',
+      redisContainer,
+    ),
+    fixtureId,
+  );
+  return args[0] === 'rm'
+    ? docker('rm', '-f', '-v', redisContainer)
+    : docker(args[0], redisContainer, ...args.slice(1));
+}
+async function waitRedis() {
+  for (let i = 0; i < 20; i++) {
+    try {
+      if (fixtureRedis('exec', 'redis-cli', 'PING') === 'PONG') return;
+    } catch {
+      // The owned fixture is still starting.
+    }
+    await delay(150);
+  }
+  assert.fail('Fixture Redis did not start');
 }
 function run(file, env) {
   const result = spawnSync(process.execPath, [file], {
@@ -43,6 +77,38 @@ let started = false,
   quoteApp,
   orderApp;
 try {
+  const listener = createServer();
+  await new Promise((resolve, reject) => {
+    listener.once('error', reject);
+    listener.listen(0, '127.0.0.1', resolve);
+  });
+  const redisPort = String(listener.address().port);
+  await new Promise((resolve, reject) =>
+    listener.close((error) => (error ? reject(error) : resolve())),
+  );
+  const redisImage = pins.images.redis;
+  redisContainer = docker(
+    'run',
+    '-d',
+    '--name',
+    redisName,
+    '--label',
+    redisLabel + '=' + fixtureId,
+    '--tmpfs',
+    '/data',
+    '-p',
+    '127.0.0.1:' + redisPort + ':6379',
+    `${redisImage.repository}:${redisImage.tag}@${redisImage.digest}`,
+  );
+  await waitRedis();
+  assert.equal(fixtureRedis('port', '6379/tcp').split(':').at(-1), redisPort);
+  const lostKey = 'mec:ax03:volatile-marker';
+  assert.equal(
+    fixtureRedis('exec', 'redis-cli', 'SET', lostKey, 'pending'),
+    'OK',
+  );
+  fixtureRedis('stop');
+
   const image = pins.images.postgres;
   docker(
     'run',
@@ -303,10 +369,29 @@ try {
   assert.equal(deadlineMatch.rows[0].matches, true);
   assert.equal(saved.rows[0].result_body, null);
   console.log('M3 order placement PostgreSQL acceptance passed');
-  await verifyAmbiguousNotification(admin, created.id);
+  assert.equal(
+    docker('inspect', '--format', '{{.State.Running}}', redisContainer),
+    'false',
+  );
+  await verifyAmbiguousNotification(admin, created.id, {
+    redisUrl: 'redis://127.0.0.1:' + redisPort,
+    async restartRedis() {
+      fixtureRedis('start');
+      await waitRedis();
+      assert.equal(
+        fixtureRedis('port', '6379/tcp').split(':').at(-1),
+        redisPort,
+      );
+      assert.equal(fixtureRedis('exec', 'redis-cli', 'GET', lostKey), '');
+    },
+  });
 } finally {
   if (quoteApp) await quoteApp.close();
   if (orderApp) await orderApp.close();
   if (admin) await admin.end();
-  if (started) docker('rm', '-f', '-v', container);
+  try {
+    if (started) docker('rm', '-f', '-v', container);
+  } finally {
+    if (redisContainer) fixtureRedis('rm');
+  }
 }

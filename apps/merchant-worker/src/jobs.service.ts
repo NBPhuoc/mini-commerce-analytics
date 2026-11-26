@@ -3,9 +3,21 @@ import {
   OnApplicationShutdown,
   OnModuleInit,
 } from '@nestjs/common';
+import { Queue, Worker } from 'bullmq';
+import { Redis } from 'ioredis';
 import { createConnection } from 'node:net';
 import { createInterface } from 'node:readline';
 import pg from 'pg';
+
+const notificationQueueName = 'merchant-business-notifications';
+const redisCommandTimeoutMs = 2500;
+const redisOptions = {
+  maxRetriesPerRequest: null,
+  connectTimeout: 2000,
+  commandTimeout: 2000,
+};
+
+type NotificationJob = { eventId: string };
 
 type Delivery = {
   event_id: string;
@@ -59,6 +71,10 @@ export function notificationMessageId(notificationId: string): string {
 @Injectable()
 export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private readonly pool: pg.Pool | undefined;
+  private readonly redis: Redis | undefined;
+  private readonly queueConsumerRedis: Redis | undefined;
+  private readonly businessQueue: Queue<NotificationJob> | undefined;
+  private readonly businessWorker: Worker<NotificationJob> | undefined;
   private readonly apiBase = process.env.MERCHANT_API_INTERNAL_URL ?? '';
   private readonly jobsToken = process.env.MERCHANT_ORDER_JOBS_TOKEN ?? '';
   private readonly smtpHost = process.env.SMTP_HOST ?? '';
@@ -80,6 +96,29 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
         query_timeout: 8000,
       });
       this.pool.on('error', () => {});
+    }
+    const redisUrl = process.env.REDIS_URL;
+    if (redisUrl) {
+      this.redis = new Redis(redisUrl, {
+        ...redisOptions,
+        enableOfflineQueue: false,
+      });
+      this.redis.on('error', () => {});
+      this.businessQueue = new Queue<NotificationJob>(notificationQueueName, {
+        connection: this.redis,
+      });
+      this.businessQueue.on('error', () => {});
+      this.queueConsumerRedis = new Redis(redisUrl, redisOptions);
+      this.queueConsumerRedis.on('error', () => {});
+      this.businessWorker = new Worker<NotificationJob>(
+        notificationQueueName,
+        async (job) => {
+          if (job.id === job.data.eventId)
+            await this.deliverEvent(job.data.eventId);
+        },
+        { connection: this.queueConsumerRedis },
+      );
+      this.businessWorker.on('error', () => {});
     }
   }
 
@@ -113,65 +152,95 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     if (!this.pool || this.polling) return;
     this.polling = true;
     try {
-      for (let count = 0; count < 25; count += 1) {
-        const claimed = await this.pool.query<Delivery>(`
-          WITH candidate AS (
-            SELECT d.event_id
-            FROM merchant.business_event_deliveries d
-            WHERE d.status = 'PENDING'
-              AND d.available_at <= statement_timestamp()
-              AND (d.lease_until IS NULL OR d.lease_until <= statement_timestamp())
-            ORDER BY d.available_at, d.event_id
-            FOR UPDATE SKIP LOCKED
-            LIMIT 1
-          )
-          UPDATE merchant.business_event_deliveries d
-          SET lease_id = gen_random_uuid(),
-              lease_until = statement_timestamp() + interval '2 minutes',
-              attempt_count = d.attempt_count + 1,
-              updated_at = statement_timestamp()
-          FROM candidate c, merchant.business_events e
-          WHERE d.event_id = c.event_id AND e.id = d.event_id
-          RETURNING e.id AS event_id, e.event_type, e.order_id, e.occurred_at, d.lease_id
-        `);
-        const event = claimed.rows[0];
-        if (!event) break;
+      const due = await this.pool.query<{ event_id: string }>(`
+        SELECT event_id
+        FROM merchant.business_event_deliveries
+        WHERE status = 'PENDING' AND available_at <= statement_timestamp()
+          AND (lease_until IS NULL OR lease_until <= statement_timestamp())
+        ORDER BY available_at, event_id
+        LIMIT 25
+      `);
+      if (due.rows.length === 0) return;
+      if (this.businessQueue && this.redis?.status === 'ready') {
         try {
-          const complete = await this.processNotification(event);
-          if (complete) {
-            await this.pool.query(
-              `UPDATE merchant.business_event_deliveries
-               SET status = 'DELIVERED', lease_id = NULL, lease_until = NULL,
-                   updated_at = statement_timestamp()
-               WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2`,
-              [event.event_id, event.lease_id],
-            );
-          } else {
-            await this.pool.query(
-              `UPDATE merchant.business_event_deliveries
-               SET available_at = statement_timestamp() + interval '30 seconds',
-                   lease_id = NULL, lease_until = NULL, updated_at = statement_timestamp()
-               WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2`,
-              [event.event_id, event.lease_id],
-            );
-          }
+          await withTimeout(
+            this.businessQueue.addBulk(
+              due.rows.map(({ event_id }) => ({
+                name: 'notification',
+                data: { eventId: event_id },
+                opts: {
+                  jobId: event_id,
+                  removeOnComplete: true,
+                  removeOnFail: true,
+                },
+              })),
+            ),
+            redisCommandTimeoutMs,
+          );
+          return;
         } catch {
-          await this.pool
-            .query(
-              `UPDATE merchant.business_event_deliveries
-             SET available_at = statement_timestamp() + interval '30 seconds',
-                 lease_id = NULL, lease_until = NULL, updated_at = statement_timestamp()
-             WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2`,
-              [event.event_id, event.lease_id],
-            )
-            .catch(() => {});
+          // A successful but unacknowledged enqueue may still deliver. Both paths must claim the row.
         }
       }
+      for (const { event_id } of due.rows) await this.deliverEvent(event_id);
     } catch {
       // Database failures are retried on the next poll; never log query data.
     } finally {
       this.polling = false;
     }
+  }
+
+  private async deliverEvent(eventId: string): Promise<void> {
+    if (!this.pool) return;
+    const claimed = await this.pool.query<Delivery>(
+      `WITH candidate AS (
+        SELECT event_id FROM merchant.business_event_deliveries
+        WHERE event_id = $1 AND status = 'PENDING' AND available_at <= statement_timestamp()
+          AND (lease_until IS NULL OR lease_until <= statement_timestamp())
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE merchant.business_event_deliveries d
+      SET lease_id = gen_random_uuid(), lease_until = statement_timestamp() + interval '2 minutes',
+          attempt_count = d.attempt_count + 1, updated_at = statement_timestamp()
+      FROM candidate c, merchant.business_events e
+      WHERE d.event_id = c.event_id AND e.id = d.event_id
+      RETURNING e.id AS event_id, e.event_type, e.order_id, e.occurred_at, d.lease_id`,
+      [eventId],
+    );
+    const event = claimed.rows[0];
+    if (event) await this.processClaimedNotification(event);
+  }
+
+  private async processClaimedNotification(event: Delivery): Promise<void> {
+    if (!this.pool) return;
+    try {
+      const complete = await this.processNotification(event);
+      if (complete) {
+        await this.pool.query(
+          `UPDATE merchant.business_event_deliveries
+           SET status = 'DELIVERED', lease_id = NULL, lease_until = NULL,
+               updated_at = statement_timestamp()
+           WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2`,
+          [event.event_id, event.lease_id],
+        );
+      } else {
+        await this.retryDelivery(event);
+      }
+    } catch {
+      await this.retryDelivery(event);
+    }
+  }
+
+  private async retryDelivery(event: Delivery): Promise<void> {
+    await this.pool
+      ?.query(
+        `UPDATE merchant.business_event_deliveries
+       SET available_at = statement_timestamp() + interval '30 seconds',
+           lease_id = NULL, lease_until = NULL, updated_at = statement_timestamp()
+       WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2`,
+        [event.event_id, event.lease_id],
+      )
+      .catch(() => {});
   }
 
   private async processNotification(event: Delivery): Promise<boolean> {
@@ -195,11 +264,16 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     let mail: NotificationData | undefined;
     try {
       await client.query('BEGIN');
-      // Serialize attempts on the outbox row and keep notification identities immutable.
-      await client.query(
-        'SELECT event_id FROM merchant.business_event_deliveries WHERE event_id = $1 FOR UPDATE',
-        [event.event_id],
+      const lease = await client.query(
+        `SELECT event_id FROM merchant.business_event_deliveries
+         WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2
+           AND lease_until > statement_timestamp() FOR UPDATE`,
+        [event.event_id, event.lease_id],
       );
+      if (lease.rowCount === 0) {
+        await client.query('COMMIT');
+        return true;
+      }
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO merchant.notifications (event_id, recipient_id, channel)
          VALUES ($1, $2, 'EMAIL')
@@ -286,10 +360,34 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   }
 
   async onApplicationShutdown(): Promise<void> {
-    if (this.timer) clearInterval(this.timer);
+    clearInterval(this.timer);
     for (const timer of this.apiTimers) clearInterval(timer);
-    await this.pool?.end();
+    try {
+      if (this.businessWorker)
+        await withTimeout(this.businessWorker.close(), 15000);
+    } finally {
+      this.queueConsumerRedis?.disconnect();
+      this.redis?.disconnect();
+      try {
+        await this.businessQueue?.close();
+      } finally {
+        await this.pool?.end();
+      }
+    }
   }
+}
+
+function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('Queue operation timed out')),
+        milliseconds,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 function interval(name: string, fallback: number): number {
