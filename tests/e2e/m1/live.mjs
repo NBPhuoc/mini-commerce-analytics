@@ -121,6 +121,26 @@ try {
   await shopper.reload();
   await shopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();
   await shopper.getByText('(Mặc định)', { exact: false }).waitFor();
+  await shopper.getByLabel('Tên hiển thị').fill('Hồ sơ đã đổi');
+  const savedProfile = responseTo(shopper, '/me', 'PATCH');
+  await shopper.getByRole('button', { name: 'Lưu hồ sơ' }).click();
+  await expectResponse(await savedProfile, 200, 'Save owned customer profile');
+  await shopper
+    .getByRole('heading', { name: 'Hồ sơ của Hồ sơ đã đổi' })
+    .waitFor();
+  const card = shopper
+    .locator('article')
+    .filter({ hasText: address.recipientName });
+  const editedAddress = '2 Đường thử nghiệm';
+  await card.getByLabel('Địa chỉ chi tiết').fill(editedAddress);
+  const savedAddress = responseTo(
+    shopper,
+    '/me/addresses/' + ownAddress.id,
+    'PATCH',
+  );
+  await card.getByRole('button', { name: 'Cập nhật' }).click();
+  await expectResponse(await savedAddress, 200, 'Save the owned address');
+  await card.getByText(editedAddress, { exact: false }).waitFor();
   assert.equal(
     await shopper.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -128,7 +148,7 @@ try {
     true,
   );
   console.log(
-    'PASS Chromium 360 px: registration, owned address, default and reload',
+    'PASS Chromium 360 px: registration, profile and address edits, default and reload',
   );
 
   const other = await api(shop, '/auth/register', {
@@ -155,6 +175,18 @@ try {
   );
   console.log(
     'PASS live proxy: own scope enforced, foreign address hidden, role and private route denied',
+  );
+
+  const removed = responseTo(
+    shopper,
+    '/me/addresses/' + ownAddress.id,
+    'DELETE',
+  );
+  await card.getByRole('button', { name: 'Xóa địa chỉ' }).click();
+  await expectResponse(await removed, 204, 'Remove owned default address');
+  await card.waitFor({ state: 'hidden' });
+  console.log(
+    'PASS Chromium: deleting the default address removes it from the account',
   );
 
   await shopper.getByRole('button', { name: 'Đăng xuất', exact: true }).click();

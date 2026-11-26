@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
@@ -75,6 +76,32 @@ after(async () => {
     server.close();
     await once(server, 'close');
   }
+});
+
+test('catalog multipart media only forwards on its fixed upload route', async () => {
+  const route = '/api/v1/admin/products/' + randomUUID() + '/images';
+  const image = new Blob(['synthetic'], { type: 'image/png' });
+  const upload = new FormData();
+  upload.set('image', image, 'fixture.png');
+  const before = upstreamRequests.length;
+  const forwarded = await fetch(proxyOrigin + route, {
+    method: 'POST',
+    headers: { Origin: browserOrigin },
+    body: upload,
+  });
+  assert.equal(forwarded.status, 200);
+  assert.equal(upstreamRequests.length, before + 1);
+  assert.match(
+    upstreamRequests.at(-1).headers['content-type'],
+    /^multipart\/form-data; boundary=/u,
+  );
+  const wrongRoute = await fetch(proxyOrigin + '/api/v1/auth/login', {
+    method: 'POST',
+    headers: { Origin: browserOrigin },
+    body: upload,
+  });
+  assert.equal(wrongRoute.status, 415);
+  assert.equal(upstreamRequests.length, before + 1);
 });
 
 test('allowlisted auth request forwards credentials, preserves JSON status and each Set-Cookie', async () => {

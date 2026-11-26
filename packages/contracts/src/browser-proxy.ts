@@ -1,4 +1,5 @@
 const MAX_JSON_BYTES = 1024 * 1024;
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024 + 64 * 1024;
 const METHODS: Record<string, true> = {
   GET: true,
   POST: true,
@@ -6,18 +7,32 @@ const METHODS: Record<string, true> = {
   PATCH: true,
   DELETE: true,
 };
-const ADDRESS_ID =
+const ID =
   '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}';
 const ACCOUNT_ACTION = new RegExp(
-  `^/api/v1/admin/accounts/${ADDRESS_ID}/(?:lock|unlock|disable|reactivate)$`,
+  `^/api/v1/admin/accounts/${ID}/(?:lock|unlock|disable|reactivate)$`,
 );
-const ACCOUNT_ROLES = new RegExp(
-  `^/api/v1/admin/accounts/${ADDRESS_ID}/roles$`,
+const ACCOUNT_ROLES = new RegExp(`^/api/v1/admin/accounts/${ID}/roles$`);
+const ADDRESS = new RegExp(`^/api/v1/me/addresses/${ID}$`);
+const ADDRESS_DEFAULT = new RegExp(`^/api/v1/me/addresses/${ID}/default$`);
+const PRODUCT_IMAGE_UPLOAD = new RegExp(
+  `^/api/v1/admin/products/${ID}/images$`,
 );
-const ADDRESS = new RegExp(`^/api/v1/me/addresses/${ADDRESS_ID}$`);
-const ADDRESS_DEFAULT = new RegExp(
-  `^/api/v1/me/addresses/${ADDRESS_ID}/default$`,
-);
+const CATALOG_ROUTES: [RegExp, string[]][] = [
+  [new RegExp(`^/api/v1/products/${ID}$`), ['GET']],
+  [new RegExp(`^/api/v1/catalog/images/${ID}$`), ['GET']],
+  [new RegExp(`^/api/v1/admin/categories/${ID}$`), ['PATCH']],
+  [new RegExp(`^/api/v1/admin/categories/${ID}/activation$`), ['PUT']],
+  [new RegExp(`^/api/v1/admin/products/${ID}$`), ['GET', 'PATCH']],
+  [new RegExp(`^/api/v1/admin/products/${ID}/activation$`), ['PUT']],
+  [new RegExp(`^/api/v1/admin/products/${ID}/(?:archive|skus)$`), ['POST']],
+  [new RegExp(`^/api/v1/admin/skus/${ID}$`), ['PATCH']],
+  [new RegExp(`^/api/v1/admin/skus/${ID}/archive$`), ['POST']],
+  [PRODUCT_IMAGE_UPLOAD, ['POST']],
+  [new RegExp(`^/api/v1/admin/products/${ID}/images/${ID}$`), ['DELETE']],
+  [new RegExp(`^/api/v1/admin/inventory/${ID}/movements$`), ['GET']],
+  [new RegExp(`^/api/v1/admin/inventory/${ID}/adjustments$`), ['POST']],
+];
 const STATIC_ROUTES: Record<string, string> = {
   '/api/v1/auth/register': 'POST',
   '/api/v1/auth/login': 'POST',
@@ -29,6 +44,11 @@ const STATIC_ROUTES: Record<string, string> = {
   '/api/v1/me/addresses': 'GET POST',
   '/api/v1/admin/accounts': 'GET',
   '/api/v1/admin/audit': 'GET',
+  '/api/v1/categories': 'GET',
+  '/api/v1/products': 'GET',
+  '/api/v1/admin/categories': 'GET POST',
+  '/api/v1/admin/products': 'GET POST',
+  '/api/v1/admin/inventory': 'GET',
 };
 const MUTATIONS: Record<string, true> = {
   POST: true,
@@ -86,7 +106,9 @@ function allowed(method: string, pathname: string): boolean {
   if (ADDRESS_DEFAULT.test(pathname) || ACCOUNT_ACTION.test(pathname))
     return method === 'POST';
   if (ACCOUNT_ROLES.test(pathname)) return method === 'POST';
-  return false;
+  return CATALOG_ROUTES.some(
+    ([route, modes]) => modes.includes(method) && route.test(pathname),
+  );
 }
 
 function json(status: number, code: string): Response {
@@ -96,8 +118,9 @@ function json(status: number, code: string): Response {
   );
 }
 
-async function readJsonBody(
+async function readBody(
   request: Request,
+  upload: boolean,
 ): Promise<Uint8Array | Response | undefined> {
   if (!request.body) return undefined;
   const contentType = request.headers
@@ -106,6 +129,7 @@ async function readJsonBody(
     ?.trim()
     .toLowerCase();
   const reader = request.body.getReader();
+  const limit = upload ? MAX_UPLOAD_BYTES : MAX_JSON_BYTES;
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
@@ -113,7 +137,7 @@ async function readJsonBody(
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_JSON_BYTES) {
+      if (size > limit) {
         await reader.cancel();
         return json(413, 'PAYLOAD_TOO_LARGE');
       }
@@ -123,7 +147,9 @@ async function readJsonBody(
     reader.releaseLock();
   }
   if (size === 0) return undefined;
-  if (contentType !== 'application/json')
+  if (!['POST', 'PUT', 'PATCH'].includes(request.method))
+    return json(400, 'INVALID_BODY');
+  if (contentType !== (upload ? 'multipart/form-data' : 'application/json'))
     return json(415, 'UNSUPPORTED_MEDIA_TYPE');
 
   const body = new Uint8Array(size);
@@ -132,6 +158,7 @@ async function readJsonBody(
     body.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  if (upload) return body;
   try {
     JSON.parse(new TextDecoder().decode(body));
   } catch {
@@ -140,7 +167,7 @@ async function readJsonBody(
   return body;
 }
 
-/** Handles only M1 browser routes. The function must execute in a server runtime. */
+/** Exposes only allowlisted browser routes from a server runtime. */
 export async function proxyBrowserRequest(
   request: Request,
   config: BrowserProxyConfig,
@@ -173,9 +200,10 @@ export async function proxyBrowserRequest(
 
   let body: Uint8Array | undefined;
   if (request.body) {
-    if (!['POST', 'PUT', 'PATCH'].includes(method))
-      return json(400, 'INVALID_BODY');
-    const read = await readJsonBody(request);
+    const read = await readBody(
+      request,
+      PRODUCT_IMAGE_UPLOAD.test(incoming.pathname),
+    );
     if (read instanceof Response) return read;
     body = read;
   }
