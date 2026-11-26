@@ -6,6 +6,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 const { Pool } = createRequire(
   new URL('../../../apps/merchant-api/package.json', import.meta.url),
 )('pg');
+const { Queue, Worker } = createRequire(
+  new URL('../../../apps/merchant-worker/package.json', import.meta.url),
+)('bullmq');
 const config = JSON.parse(process.env.SPIKE_CHILD_CONFIG);
 if (
   [config.merchant, config.provider].some(
@@ -16,6 +19,10 @@ if (
 }
 const provider = new Pool(config.provider);
 const merchant = new Pool(config.merchant);
+const connection = { host: '127.0.0.1', port: config.redisPort };
+const queue = new Queue(config.queueName, { connection });
+const deliveries = [];
+
 const sign = (timestamp, raw) =>
   createHmac('sha256', config.secret)
     .update(timestamp + '.')
@@ -63,39 +70,10 @@ const server = createServer(async (req, res) => {
       }
       return send(res, 200);
     }
-    if (req.method === 'POST' && req.url === '/fixture/sweep') {
+    if (req.method === 'GET' && req.url === '/fixture/deliveries') {
       if (req.headers.authorization !== `Bearer ${config.control}`)
         return send(res, 403);
-      const pending = await provider.query(
-        'SELECT event_id, attempt_ref FROM mock_payment.outbox WHERE event_id=$1 AND NOT delivered',
-        [config.event],
-      );
-      for (const row of pending.rows) {
-        const raw = JSON.stringify({
-          id: row.event_id,
-          ref: row.attempt_ref,
-          version: 2,
-        });
-        const timestamp = Math.floor(Date.now() / 1000).toString();
-        const response = await fetch(
-          `http://127.0.0.1:${server.address().port}/webhook`,
-          {
-            method: 'POST',
-            headers: {
-              'x-mock-timestamp': timestamp,
-              'x-mock-signature': sign(timestamp, raw),
-            },
-            body: raw,
-            signal: AbortSignal.timeout(5000),
-          },
-        );
-        if (response.status !== 200) throw new Error('callback failed');
-        await provider.query(
-          'UPDATE mock_payment.outbox SET delivered=true WHERE event_id=$1',
-          [row.event_id],
-        );
-      }
-      return send(res, 200, { delivered: pending.rowCount });
+      return send(res, 200, deliveries);
     }
     if (req.method === 'POST' && req.url === '/webhook') {
       const chunks = [];
@@ -144,6 +122,67 @@ const server = createServer(async (req, res) => {
   }
 });
 server.listen(0, '127.0.0.1', () => {
+  if (config.runWorker) {
+    const worker = new Worker(
+      config.queueName,
+      async (job) => {
+        const row = job.data;
+        const raw = JSON.stringify({
+          id: row.event_id,
+          ref: row.attempt_ref,
+          version: 2,
+        });
+        const timestamp = Math.floor(Date.now() / 1000).toString();
+        const response = await fetch(
+          `http://127.0.0.1:${server.address().port}/webhook`,
+          {
+            method: 'POST',
+            headers: {
+              'x-mock-timestamp': timestamp,
+              'x-mock-signature': sign(timestamp, raw),
+            },
+            body: raw,
+            signal: AbortSignal.timeout(5000),
+          },
+        );
+        if (response.status !== 200) throw new Error('callback failed');
+        const result = await response.json();
+        deliveries.push({
+          jobId: job.id,
+          eventId: row.event_id,
+          duplicate: result.duplicate,
+        });
+        await provider.query(
+          'UPDATE mock_payment.outbox SET delivered=true WHERE event_id=$1',
+          [row.event_id],
+        );
+      },
+      { connection },
+    );
+    worker.on('error', () => {});
+  }
+  queue.on('error', () => {});
+  const sweep = () => {
+    void (async () => {
+      const pending = await provider.query(
+        'SELECT event_id, attempt_ref FROM mock_payment.outbox WHERE event_id=$1 AND NOT delivered',
+        [config.event],
+      );
+      for (const row of pending.rows) {
+        await queue.add('callback', row, {
+          jobId: row.event_id,
+          removeOnComplete: true,
+          attempts: 3,
+          backoff: { type: 'fixed', delay: 100 },
+        });
+      }
+    })()
+      .catch(() => {})
+      .finally(() => {
+        setTimeout(sweep, 100);
+      });
+  };
+  sweep();
   console.log(
     JSON.stringify({ pid: process.pid, port: server.address().port }),
   );

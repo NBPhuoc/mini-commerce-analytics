@@ -46,9 +46,9 @@ async function classify(client, order) {
   for (const row of rows.rows) {
     // Compare and materialize in PostgreSQL; JS Date truncates microseconds.
     await client.query(
-      `UPDATE inbox SET committed_at = pg_xact_commit_timestamp(coalesce(lookup_xid, acceptance_xid)::xid),
-      disposition = CASE WHEN pg_xact_commit_timestamp(coalesce(lookup_xid, acceptance_xid)::xid) IS NULL THEN 'MANUAL'
-        WHEN pg_xact_commit_timestamp(coalesce(lookup_xid, acceptance_xid)::xid) < (SELECT deadline FROM orders WHERE id = $2)
+      `UPDATE inbox SET committed_at = coalesce(committed_at, pg_xact_commit_timestamp(acceptance_xid::xid)),
+      disposition = CASE WHEN coalesce(committed_at, pg_xact_commit_timestamp(acceptance_xid::xid)) IS NULL THEN 'MANUAL'
+        WHEN coalesce(committed_at, pg_xact_commit_timestamp(acceptance_xid::xid)) < (SELECT deadline FROM orders WHERE id = $2)
           AND (SELECT state FROM orders WHERE id = $2) = 'AWAITING'
           THEN 'SETTLED' ELSE 'REFUND' END
       WHERE receipt = $1 AND disposition IS NULL`,
@@ -136,8 +136,6 @@ try {
     '-p',
     '127.0.0.1::5432',
     image,
-    '-c',
-    'track_commit_timestamp=on',
   );
   started = true;
   const endpoint = docker('port', container, '5432/tcp').split('\n')[0];
@@ -154,6 +152,34 @@ try {
   }
   assert.ok(db, 'PostgreSQL did not become ready');
   clients.push(db);
+  const restart = async (tracking) => {
+    await db.query(`ALTER SYSTEM SET track_commit_timestamp = '${tracking}'`);
+    for (const client of clients.splice(0)) await client.end();
+    docker('restart', container);
+    const endpoint = docker('port', container, '5432/tcp').split('\n')[0];
+    const port = endpoint.slice(endpoint.lastIndexOf(':') + 1);
+    process.env.SP01_DATABASE_URL = `postgresql://postgres:${password}@127.0.0.1:${port}/${database}`;
+    db = undefined;
+    for (let i = 0; i < 100; i++) {
+      try {
+        db = await connect();
+        break;
+      } catch {
+        await sleep(200);
+      }
+    }
+    assert.ok(db, 'PostgreSQL did not become ready after restart');
+    clients.push(db);
+    assert.equal(
+      (
+        await db.query(
+          "SELECT current_setting('track_commit_timestamp') AS tracking",
+        )
+      ).rows[0].tracking,
+      tracking,
+    );
+  };
+  await restart('on');
   const settings = await db.query(
     "SELECT version(), current_setting('track_commit_timestamp') AS tracking, current_setting('synchronous_commit') AS synchronous_commit",
   );
@@ -162,7 +188,7 @@ try {
   console.log('PostgreSQL settings:', JSON.stringify(settings.rows[0]));
   await db.query(`CREATE TABLE orders (id text PRIMARY KEY, deadline timestamptz NOT NULL, state text NOT NULL DEFAULT 'AWAITING');
     CREATE TABLE inbox (receipt text PRIMARY KEY, order_id text NOT NULL REFERENCES orders,
-      acceptance_xid text NOT NULL, lookup_xid text, committed_at timestamptz, disposition text);
+      acceptance_xid text NOT NULL, committed_at timestamptz, disposition text);
     CREATE TABLE effects (receipt text NOT NULL, kind text NOT NULL, order_id text NOT NULL,
       PRIMARY KEY(receipt, kind));
     CREATE UNIQUE INDEX single_order_effect ON effects(order_id, kind) WHERE kind IN ('settle', 'release');`);
@@ -302,25 +328,73 @@ try {
     ).rows[0].recovered,
     true,
   );
-
-  await create('unknown', '-1 second');
-  await intake(db, 'unknown', 'unknown-receipt');
-  // Override only the lookup with an unavailable xid; preserve the actual acceptance xid.
+  // Both XIDs are real committed intake transactions with initially visible metadata.
+  for (const id of ['retained', 'lost']) {
+    await create(id, '1 minute');
+    await intake(db, id, `${id}-receipt`);
+    const observed = await db.query(
+      `SELECT pg_xact_commit_timestamp(acceptance_xid::xid) IS NOT NULL AS observable
+       FROM inbox WHERE receipt=$1`,
+      [`${id}-receipt`],
+    );
+    assert.equal(observed.rows[0].observable, true, id);
+    // A real timestamp plus one microsecond gives a strict-before deadline.
+    await db.query(
+      `UPDATE orders SET deadline = pg_xact_commit_timestamp(
+        (SELECT acceptance_xid::xid FROM inbox WHERE receipt=$1)) + interval '1 microsecond'
+       WHERE id=$2`,
+      [`${id}-receipt`, id],
+    );
+  }
   await db.query(
-    "UPDATE inbox SET lookup_xid='3' WHERE receipt='unknown-receipt'",
+    `UPDATE inbox SET committed_at = pg_xact_commit_timestamp(acceptance_xid::xid)
+     WHERE receipt='retained-receipt'`,
   );
+  assert.deepEqual(
+    (
+      await db.query(`SELECT committed_at = pg_xact_commit_timestamp(acceptance_xid::xid) AS matches,
+      committed_at < deadline AS before, disposition IS NULL AS pending
+      FROM inbox JOIN orders ON order_id=id WHERE id='retained'`)
+    ).rows[0],
+    { matches: true, before: true, pending: true },
+  );
+  await restart('off');
+  await restart('on');
+  const history = await db.query(
+    `SELECT receipt, pg_xact_commit_timestamp(acceptance_xid::xid) IS NULL AS missing,
+      committed_at IS NOT NULL AS materialized, disposition IS NULL AS pending
+     FROM inbox WHERE receipt IN ('retained-receipt', 'lost-receipt') ORDER BY receipt`,
+  );
+  assert.deepEqual(history.rows, [
+    {
+      receipt: 'lost-receipt',
+      missing: true,
+      materialized: false,
+      pending: true,
+    },
+    {
+      receipt: 'retained-receipt',
+      missing: true,
+      materialized: true,
+      pending: true,
+    },
+  ]);
+  for (let i = 0; i < 2; i++) {
+    await processOrder(db, 'retained', true);
+    await processOrder(db, 'lost', true);
+  }
+  await check('retained', 'PAID', ['SETTLED'], ['settle']);
+  await check('lost', 'EXPIRED', ['MANUAL'], ['release']);
   assert.equal(
     (
-      await db.query(
-        "SELECT pg_xact_commit_timestamp('3'::xid) IS NULL AS unavailable",
-      )
-    ).rows[0].unavailable,
+      await db.query(`SELECT committed_at < deadline AS before FROM inbox
+      JOIN orders ON order_id=id WHERE id='retained'`)
+    ).rows[0].before,
     true,
   );
-  await processOrder(db, 'unknown', true);
-  await processOrder(db, 'unknown', true);
-  await check('unknown', 'EXPIRED', ['MANUAL'], ['release']);
-  console.log('PASS SP-01 assertions');
+  console.log(
+    'PASS administrative history loss across tracking disable/re-enable and PostgreSQL restarts',
+  );
 } finally {
   for (const client of clients) await client.end().catch(() => {});
   if (started) {

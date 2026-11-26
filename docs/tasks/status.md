@@ -26,3 +26,7 @@ Review was read-only and ran independently with Terra high for standards and Lun
 ## M0 exit review · 26 November 2026
 
 The [current exit review](../evidence/g3-exit.md) maps SC-T01–08 and SP-01–06 to the owning issues, OMP handoffs, test evidence and remaining sign-off. Start the next handoff with that review, the relevant issue and the latest main commit. G3-E and M0 remain open.
+
+## M0 blocker follow-up · 26 November 2026
+
+The [blocker handoff scopes](m0-blockers.md), [verified evidence](../evidence/m0-blockers.md) and [exit checklist](../evidence/g3-exit.md#m0-checklist) cover #7, #9 and #10. Start follow-ups from the merged main commit. G3-E remains subject to the owner's final decision in issue #11.

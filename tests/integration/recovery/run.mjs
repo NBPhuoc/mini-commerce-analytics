@@ -1,230 +1,166 @@
-// SC-T07 feasibility fixture; never targets an application or developer database.
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 
-const suffix = randomBytes(8).toString('hex');
-const prefix = `sc-t07-${suffix}`;
-const source = `${prefix}-source`;
-const target = `${prefix}-target`;
-const sourceDb = `${prefix.replaceAll('-', '_')}_source`;
-const restoreA = `${prefix.replaceAll('-', '_')}_restore_a`;
-const restoreB = `${prefix.replaceAll('-', '_')}_restore_b`;
-const password = randomBytes(24).toString('hex');
-const image = `${pins.images.postgres.repository}@${pins.images.postgres.digest}`;
-const children = [source, target];
-const started = new Set();
+const cli = fileURLToPath(
+  new URL('../../../scripts/recovery/cli.mjs', import.meta.url),
+);
+const folder = await mkdtemp(join(tmpdir(), 'mec-g3-recovery-'));
+const archive = join(folder, 'fixture.json');
+const corrupt = join(folder, 'corrupt.json');
 
-function docker(...args) {
-  const result = spawnSync('docker', args, {
-    encoding: 'utf8',
-    input: args.includes('pg_restore') ? archive : undefined,
-    timeout: 120_000,
-    maxBuffer: 16 * 1024 * 1024,
-    env: { ...process.env, POSTGRES_PASSWORD: password },
-  });
-  if (result.error) throw result.error;
-  if (result.status !== 0)
-    throw new Error(`docker ${args[0]} failed: ${result.stderr}`);
-  return result.stdout;
-}
-
-let archive;
-function resetFixtureTarget(database, fixtureDatabase, destroy) {
-  if (
-    database !== fixtureDatabase ||
-    !database.startsWith(`${prefix.replaceAll('-', '_')}_restore_`) ||
-    ['postgres', 'template0', 'template1'].includes(database)
-  ) {
-    throw new Error(`refusing reset outside this fixture: ${database}`);
-  }
-  return destroy(database);
-}
-
-function psql(container, database, sql) {
-  return docker(
-    'exec',
-    '-i',
-    container,
-    'psql',
-    '-X',
-    '-v',
-    'ON_ERROR_STOP=1',
-    '-U',
-    'postgres',
-    '-d',
-    database,
-    '-At',
-    '-c',
-    sql,
-  ).trim();
-}
-
-function createDatabase(container, database) {
-  docker('exec', container, 'createdb', '-U', 'postgres', database);
-}
-
-function start(name) {
-  docker(
-    'run',
-    '-d',
-    '--name',
-    name,
-    '--platform',
-    pins.images.postgres.platform,
-    '--tmpfs',
-    '/var/lib/postgresql/data:rw,noexec,nosuid,size=512m',
-    '-e',
-    'POSTGRES_PASSWORD',
-    image,
+function cleanupInterruptedRun(owner) {
+  const listed = spawnSync(
+    'docker',
+    ['ps', '-aq', '--filter', 'label=mec.g3.recovery-test=' + owner],
+    { encoding: 'utf8', timeout: 15000, windowsHide: true },
   );
-  started.add(name);
+  assert.equal(
+    listed.status,
+    0,
+    'could not list containers from interrupted recovery fixture ' + owner,
+  );
+  for (const id of listed.stdout.trim().split(/\s+/).filter(Boolean)) {
+    assert.match(id, /^[0-9a-f]{12,64}$/u);
+    const inspected = spawnSync(
+      'docker',
+      [
+        'container',
+        'inspect',
+        '--format',
+        '{{.Name}} {{index .Config.Labels "mec.g3.recovery-test"}}',
+        id,
+      ],
+      { encoding: 'utf8', timeout: 15000, windowsHide: true },
+    );
+    assert.equal(inspected.status, 0);
+    const [name, label] = inspected.stdout.trim().split(' ');
+    assert.match(name, /^\/mec-g3-recovery-[0-9a-f]{32}-\d+$/u);
+    assert.equal(
+      label,
+      owner,
+      'refusing recovery fixture cleanup with a foreign label',
+    );
+    const removed = spawnSync('docker', ['rm', '-f', '-v', id], {
+      timeout: 30000,
+      windowsHide: true,
+    });
+    assert.equal(
+      removed.status,
+      0,
+      'could not remove interrupted recovery fixture ' + id,
+    );
+  }
 }
 
-function ready(name) {
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const result = spawnSync(
-      'docker',
-      ['exec', name, 'pg_isready', '-U', 'postgres'],
-      {
-        encoding: 'utf8',
-        timeout: 5_000,
-        maxBuffer: 1024 * 1024,
-      },
-    );
-    if (result.status === 0) return;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
-  }
-  throw new Error(`PostgreSQL did not become ready: ${name}`);
+function run(args, expected, marker) {
+  const owner = randomBytes(16).toString('hex');
+  const result = spawnSync(process.execPath, [cli, ...args], {
+    encoding: 'utf8',
+    timeout: 150000,
+    windowsHide: true,
+    env: { ...process.env, MEC_G3_RECOVERY_TEST_OWNER: owner },
+  });
+  if (result.error || !result.stdout?.includes('CLEANUP PASS'))
+    cleanupInterruptedRun(owner);
+  if (result.error) throw result.error;
+  assert.equal(result.status, expected, result.stderr);
+  assert.match(result.stdout + result.stderr, marker);
+  assert.match(result.stdout, /CLEANUP PASS/);
+  console.log((expected === 0 ? result.stdout : result.stderr).trim());
+}
+
+function exerciseInterruptedCleanup() {
+  const owner = randomBytes(16).toString('hex');
+  const runId = randomBytes(16).toString('hex');
+  const localImage = pins.images.postgres;
+  const made = spawnSync(
+    'docker',
+    [
+      'create',
+      '--platform',
+      localImage.platform,
+      '--name',
+      'mec-g3-recovery-' + runId + '-1',
+      '--label',
+      'mec.g3.recovery=' + runId,
+      '--label',
+      'mec.g3.recovery-test=' + owner,
+      localImage.repository + '@' + localImage.digest,
+    ],
+    { encoding: 'utf8', timeout: 30000, windowsHide: true },
+  );
+  assert.equal(made.status, 0, 'could not create interrupted cleanup fixture');
+  const id = made.stdout.trim();
+  assert.match(id, /^[0-9a-f]{64}$/u);
+  cleanupInterruptedRun(owner);
+  const gone = spawnSync('docker', ['container', 'inspect', id], {
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.notEqual(gone.status, 0);
+  assert.match(gone.stderr, /no such (container|object)/i);
+  console.log(
+    'PASS recovery supervision: removed the labelled container from the interrupted-run fixture',
+  );
 }
 
 try {
-  start(source);
-  start(target);
-  ready(source);
-  ready(target);
-  createDatabase(source, sourceDb);
-  psql(
-    source,
-    sourceDb,
-    `CREATE TABLE recovery_sample (id integer PRIMARY KEY, payload text NOT NULL); INSERT INTO recovery_sample VALUES (1, 'synthetic-sample-${suffix}');`,
+  run(['backup', '--archive', archive], 1, /explicit --fixture/);
+  run(['backup', '--fixture', '--archive', archive], 0, /PASS backup/);
+  // This subprocess has already removed its own source containers.
+  const first = await readFile(archive, 'utf8');
+  const changed = JSON.parse(first);
+  changed.payloads.object = Buffer.from('corrupt').toString('base64');
+  await writeFile(corrupt, JSON.stringify(changed), {
+    flag: 'wx',
+    mode: 0o600,
+  });
+  run(
+    ['restore', '--fixture', '--archive', corrupt],
+    1,
+    /object checksum mismatch/,
   );
-
-  archive = spawnSync(
-    'docker',
-    ['exec', source, 'pg_dump', '-U', 'postgres', '-Fc', '-d', sourceDb],
-    {
-      encoding: null,
-      timeout: 120_000,
-      maxBuffer: 16 * 1024 * 1024,
-    },
-  );
-  if (archive.error) throw archive.error;
+  run(['restore', '--fixture', '--archive', archive], 0, /PASS restore/);
+  run(['restore', '--fixture', '--archive', archive], 0, /PASS restore/);
   assert.equal(
-    archive.status,
-    0,
-    `pg_dump failed: ${archive.stderr?.toString()}`,
+    await readFile(archive, 'utf8'),
+    first,
+    'restore modified the source archive',
   );
-  archive = archive.stdout;
-  assert.ok(archive.length > 0, 'pg_dump emitted an empty archive');
-
-  for (const database of [restoreA, restoreB]) {
-    createDatabase(target, database);
-    docker(
-      'exec',
-      '-i',
+  const target = 'synthetic-recovery-target';
+  for (const flags of [
+    [],
+    ['--env', 'dev', '--target', target, '--confirm', target],
+    ['--env', 'test', '--target', 'postgres', '--confirm', 'postgres'],
+    ['--env', 'test', '--target', target, '--confirm', 'wrong'],
+  ])
+    run(['reset', '--fixture', ...flags], 1, /refusing reset/);
+  run(
+    [
+      'reset',
+      '--fixture',
+      '--env',
+      'test',
+      '--target',
       target,
-      'pg_restore',
-      '-U',
-      'postgres',
-      '-d',
-      database,
-      '--no-owner',
-      '--no-privileges',
-    );
-  }
-  const expected = `1|synthetic-sample-${suffix}`;
-  assert.equal(
-    psql(target, restoreA, "SELECT id || '|' || payload FROM recovery_sample"),
-    expected,
-  );
-  assert.equal(
-    psql(target, restoreB, "SELECT id || '|' || payload FROM recovery_sample"),
-    expected,
-  );
-  assert.equal(
-    psql(source, sourceDb, "SELECT id || '|' || payload FROM recovery_sample"),
-    expected,
-  );
-
-  psql(
-    target,
-    restoreA,
-    "UPDATE recovery_sample SET payload = 'target-only-change' WHERE id = 1",
-  );
-  assert.equal(
-    psql(target, restoreB, 'SELECT payload FROM recovery_sample'),
-    `synthetic-sample-${suffix}`,
-  );
-  assert.equal(
-    psql(source, sourceDb, 'SELECT payload FROM recovery_sample'),
-    `synthetic-sample-${suffix}`,
-  );
-
-  let destructiveCalls = 0;
-  assert.throws(
-    () =>
-      resetFixtureTarget('postgres', restoreA, () => {
-        destructiveCalls += 1;
-      }),
-    /refusing reset outside this fixture/,
-  );
-  assert.equal(
-    destructiveCalls,
+      '--confirm',
+      target,
+    ],
     0,
-    'unsafe reset invoked a destructive action',
+    /PASS reset/,
   );
-  assert.equal(
-    psql(target, 'postgres', 'SELECT 1'),
-    '1',
-    'unsafe reset altered the protected postgres database',
-  );
-  assert.equal(
-    psql(source, sourceDb, 'SELECT payload FROM recovery_sample'),
-    `synthetic-sample-${suffix}`,
-  );
+  exerciseInterruptedCleanup();
   console.log(
-    `PASS SC-T07: pinned ${pins.images.postgres.tag} PostgreSQL source + target; two isolated restores; unsafe reset refused before action; ${archive.length} archive bytes`,
+    'PASS SC-T07: independent backup and restore processes, two fresh targets, corruption and unsafe resets refused',
   );
 } finally {
-  for (const name of [...started].reverse()) {
-    assert.ok(
-      children.includes(name) && name.startsWith(prefix),
-      `refusing cleanup outside fixture: ${name}`,
-    );
-    const result = spawnSync('docker', ['rm', '-f', '-v', name], {
-      encoding: 'utf8',
-      timeout: 30_000,
-      maxBuffer: 1024 * 1024,
-    });
-    if (result.status !== 0)
-      throw new Error(
-        `cleanup of fixture container ${name} failed: ${result.stderr}`,
-      );
-  }
-  for (const name of children) {
-    const inspect = spawnSync('docker', ['inspect', name], {
-      encoding: 'utf8',
-      timeout: 10_000,
-    });
-    assert.notEqual(
-      inspect.status,
-      0,
-      `fixture container remains after cleanup: ${name}`,
-    );
-  }
-  console.log(
-    `CLEANUP PASS: removed only fixture-owned containers ${[...started].join(', ')}; no pre-existing container or volume was targeted; PostgreSQL data used tmpfs`,
-  );
+  await rm(corrupt, { force: true });
+  await rm(archive, { force: true });
+  await rmdir(folder);
 }

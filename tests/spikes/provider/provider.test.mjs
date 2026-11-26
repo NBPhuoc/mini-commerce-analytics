@@ -18,6 +18,9 @@ const requireApi = createRequire(
   new URL('../../../apps/merchant-api/package.json', import.meta.url),
 );
 const { Pool } = requireApi('pg');
+const { Queue } = createRequire(
+  new URL('../../../apps/merchant-worker/package.json', import.meta.url),
+)('bullmq');
 
 import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 const { images } = pins;
@@ -127,7 +130,7 @@ test(
     const pgName = `sp-provider-pg-${suffix}`,
       redisName = `sp-provider-redis-${suffix}`;
     const resources = [];
-    let admin, merchant, provider, server, child, childExit;
+    let admin, merchant, provider, server, child, childExit, queue;
     const pools = [];
     let providerDown = false,
       loseResponse = false;
@@ -493,6 +496,9 @@ test(
           { token: randomSecret(), merchant: 'merchant-a' },
           { token: randomSecret(), merchant: 'merchant-b' },
         ],
+        redisPort,
+        queueName: `sp-provider-${suffix}`,
+        runWorker: false,
         ref,
         event: eventId,
         transaction,
@@ -517,8 +523,13 @@ test(
         return { ...ready, base: `http://127.0.0.1:${ready.port}` };
       };
       const stopChild = async () => {
-        assert.equal(child.kill('SIGKILL'), true);
-        await childExit;
+        child.kill('SIGKILL');
+        await Promise.race([
+          childExit,
+          delay(5000, null, { ref: false }).then(() => {
+            throw new Error('fixture API did not exit');
+          }),
+        ]);
         child = undefined;
       };
       const control = (base, operation) =>
@@ -527,6 +538,14 @@ test(
           headers: { authorization: `Bearer ${childConfig.control}` },
         });
       const producer = await startChild();
+      queue = new Queue(childConfig.queueName, {
+        connection: {
+          host: '127.0.0.1',
+          port: redisPort,
+          maxRetriesPerRequest: 1,
+          connectTimeout: 2000,
+        },
+      });
       assert.equal((await control(producer.base, 'commit')).status, 200);
       const lookupChild = (base, worker, attempt = ref) =>
         fetchFixture(`${base}/internal/${attempt}`, {
@@ -559,6 +578,11 @@ test(
       assert.deepEqual(await scopedLookup.json(), {
         transaction_id: transaction,
       });
+      await waitFor('automatic enqueue', async () =>
+        Boolean(await queue.getJob(eventId)),
+      );
+      assert.equal((await queue.getJob(eventId)).id, eventId);
+      assert.equal(await (await queue.getJob(eventId)).getState(), 'waiting');
       await stopChild();
       assert.deepEqual(
         (
@@ -578,6 +602,9 @@ test(
         ).rows[0].n,
         0,
       );
+      // Explicit loss of the actual waiting Redis job, not the durable outbox.
+      await (await queue.getJob(eventId)).remove();
+      assert.equal(await queue.getJob(eventId), undefined);
 
       // One consistent pg_dump includes both schemas; restore with a distinct role
       // into a fresh database in this already isolated PostgreSQL container.
@@ -669,11 +696,34 @@ test(
         [{ ref, state: 'UNKNOWN' }],
       );
 
+      childConfig.runWorker = true;
       const consumer = await startChild();
       assert.notEqual(consumer.pid, producer.pid);
-      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), {
-        delivered: 1,
-      });
+      const deliveries = async () =>
+        (
+          await fetchFixture(`${consumer.base}/fixture/deliveries`, {
+            headers: { authorization: `Bearer ${childConfig.control}` },
+          })
+        ).json();
+      await waitFor('automatic callback after job loss', async () =>
+        (await deliveries()).some(
+          (item) => item.jobId === eventId && !item.duplicate,
+        ),
+      );
+      await waitFor(
+        'completed job cleanup',
+        async () => !(await queue.getJob(eventId)),
+      );
+      await waitFor(
+        'outbox acknowledgement',
+        async () =>
+          (
+            await provider.query(
+              'SELECT delivered FROM mock_payment.outbox WHERE event_id=$1',
+              [eventId],
+            )
+          ).rows[0].delivered,
+      );
       assert.deepEqual(
         (
           await provider.query(
@@ -706,12 +756,28 @@ test(
         'UPDATE mock_payment.outbox SET delivered=false WHERE event_id=$1',
         [eventId],
       );
-      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), {
-        delivered: 1,
-      });
-      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), {
-        delivered: 0,
-      });
+      await waitFor('automatic duplicate replay', async () =>
+        (await deliveries()).some(
+          (item) =>
+            item.jobId === eventId &&
+            item.eventId === eventId &&
+            item.duplicate,
+        ),
+      );
+      await waitFor(
+        'replayed job cleanup',
+        async () => !(await queue.getJob(eventId)),
+      );
+      await waitFor(
+        'replayed acknowledgement',
+        async () =>
+          (
+            await provider.query(
+              'SELECT delivered FROM mock_payment.outbox WHERE event_id=$1',
+              [eventId],
+            )
+          ).rows[0].delivered,
+      );
       assert.equal(
         (
           await merchant.query(
@@ -721,11 +787,21 @@ test(
         ).rows[0].n,
         1,
       );
+      const observed = await deliveries();
+      assert.ok(observed.length >= 2);
+      assert.ok(
+        observed.every(
+          (item) => item.jobId === eventId && item.eventId === eventId,
+        ),
+      );
+      assert.equal(observed.filter((item) => !item.duplicate).length, 1);
+      await stopChild();
     } finally {
       if (child) {
         child.kill('SIGKILL');
-        await childExit;
+        await Promise.race([childExit, delay(5000, null, { ref: false })]);
       }
+      if (queue) await queue.disconnect();
       if (server) await closeServer(server);
       for (const pool of pools) await pool.end();
       for (const name of resources.reverse()) {

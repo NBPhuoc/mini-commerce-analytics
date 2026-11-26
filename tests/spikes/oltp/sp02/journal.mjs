@@ -34,6 +34,8 @@ try {
     container,
     '--cpus=2',
     '--memory=1g',
+    '--tmpfs',
+    '/var/lib/postgresql/data:size=512m,mode=1777',
     '-e',
     'POSTGRES_PASSWORD',
     '-p',
@@ -101,6 +103,92 @@ try {
       if (ownsClient) client.release();
     }
   };
+  const mutateBulk = async (connection, changes, rollback = false) => {
+    const ownsClient = typeof connection.totalCount === 'number';
+    const client = ownsClient ? await connection.connect() : connection;
+    try {
+      await client.query('BEGIN');
+      for (const change of changes) {
+        if (change.op === 'tombstone') {
+          await client.query('DELETE FROM business_row WHERE id = $1', [
+            change.id,
+          ]);
+        } else {
+          await client.query(
+            `
+            INSERT INTO business_row(id, value, business_at) VALUES ($1, $2, $3)
+            ON CONFLICT (id) DO UPDATE SET value = EXCLUDED.value, business_at = EXCLUDED.business_at
+          `,
+            [change.id, change.value, change.businessAt],
+          );
+        }
+      }
+      const revision = Number(
+        (
+          await client.query(
+            'UPDATE revision_counter SET revision = revision + 1 WHERE singleton RETURNING revision',
+          )
+        ).rows[0].revision,
+      );
+      for (const change of changes) {
+        await client.query(
+          `
+          INSERT INTO change_journal(revision, entity, entity_key, version, op, business_at)
+          VALUES ($1, 'synthetic', $2, $3, $4, $5)
+        `,
+          [revision, change.id, change.version, change.op, change.businessAt],
+        );
+      }
+      await client.query(rollback ? 'ROLLBACK' : 'COMMIT');
+      return revision;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      if (ownsClient) client.release();
+    }
+  };
+
+  const beforeBulkRollback = Number(
+    (await pool.query('SELECT revision FROM revision_counter')).rows[0]
+      .revision,
+  );
+  await mutateBulk(
+    pool,
+    [
+      {
+        id: 'rolled-back-bulk',
+        value: 99,
+        version: 1,
+        op: 'upsert',
+        businessAt: '2026-02-01T12:00:00Z',
+      },
+    ],
+    true,
+  );
+  assert.equal(
+    Number(
+      (await pool.query('SELECT revision FROM revision_counter')).rows[0]
+        .revision,
+    ),
+    beforeBulkRollback,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*) FROM business_row WHERE id = 'rolled-back-bulk'",
+      )
+    ).rows[0].count,
+    '0',
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*) FROM change_journal WHERE entity_key = 'rolled-back-bulk'",
+      )
+    ).rows[0].count,
+    '0',
+  );
 
   // Rollback leaves neither the business mutation nor a consumed tail revision.
   const rolledBack = await pool.connect();
@@ -202,8 +290,42 @@ try {
         )
       ).rows[0].count,
     );
+  const previous = Number(
+    (await pool.query('SELECT revision FROM revision_counter')).rows[0]
+      .revision,
+  );
+  const bulkChanges = [
+    {
+      id: 'bulk-a',
+      value: 11,
+      version: 1,
+      op: 'upsert',
+      businessAt: '2026-02-02T00:00:00Z',
+    },
+    {
+      id: 'bulk-b',
+      value: 13,
+      version: 1,
+      op: 'upsert',
+      businessAt: '2026-02-02T00:00:00Z',
+    },
+    {
+      id: 'old-order',
+      value: 5,
+      version: 3,
+      op: 'upsert',
+      businessAt: '2020-01-01T00:00:00Z',
+    },
+    {
+      id: 'same-time-a',
+      version: 2,
+      op: 'tombstone',
+      businessAt: '2026-02-01T12:00:00Z',
+    },
+  ];
+  const bulkRevision = await mutateBulk(pool, bulkChanges);
   const snapshot = await pool.connect();
-  await snapshot.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  await snapshot.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
   const cutoff = Number(
     (
       await snapshot.query(
@@ -211,14 +333,8 @@ try {
       )
     ).rows[0].cutoff,
   );
-  const cutoffRows = Number(
-    (
-      await snapshot.query(
-        'SELECT count(*) FROM change_journal WHERE revision <= $1',
-        [cutoff],
-      )
-    ).rows[0].count,
-  );
+  assert.ok(bulkRevision > previous);
+  assert.ok(bulkRevision <= cutoff);
   const sourceCount = Number(
     (await snapshot.query('SELECT count(*) FROM business_row')).rows[0].count,
   );
@@ -227,21 +343,129 @@ try {
       .rows[0].coalesce,
   );
   const replay = await snapshot.query(
-    'SELECT revision, entity, entity_key, version FROM change_journal WHERE revision > $1 AND revision <= $2 ORDER BY revision, entity, entity_key',
-    [0, cutoff],
+    `
+    SELECT revision, entity, entity_key, version
+    FROM change_journal
+    WHERE revision > $1 AND revision <= $2
+    ORDER BY revision, entity, entity_key, version
+  `,
+    [previous, cutoff],
+  );
+  const changed = await snapshot.query(
+    `
+    SELECT c.entity_key, latest.op, b.value, b.business_at
+    FROM (
+      SELECT DISTINCT entity_key
+      FROM change_journal
+      WHERE entity = 'synthetic' AND revision > $1 AND revision <= $2
+    ) c
+    JOIN LATERAL (
+      SELECT op
+      FROM change_journal
+      WHERE entity = 'synthetic' AND entity_key = c.entity_key
+        AND revision > $1 AND revision <= $2
+      ORDER BY revision DESC, version DESC
+      LIMIT 1
+    ) latest ON true
+    LEFT JOIN business_row b ON b.id = c.entity_key
+    ORDER BY c.entity_key
+  `,
+    [previous, cutoff],
+  );
+  const changedKeys = changed.rows.map((row) => row.entity_key);
+  assert.deepEqual(changedKeys, bulkChanges.map((change) => change.id).sort());
+  assert.equal(replay.rowCount, bulkChanges.length);
+  assert.equal(
+    new Set(replay.rows.map((row) => row.entity_key)).size,
+    bulkChanges.length,
+  );
+  const tombstone = changed.rows.find(
+    (row) => row.entity_key === 'same-time-a',
+  );
+  assert.equal(tombstone.op, 'tombstone');
+  assert.equal(tombstone.value, null);
+  const deltaRows = changed.rows.filter((row) => row.value !== null);
+  const independent = await snapshot.query(
+    `
+    SELECT count(*) AS rows, coalesce(sum(value), 0) AS value_sum
+    FROM business_row
+    WHERE id = ANY($1::text[])
+  `,
+    [changedKeys],
+  );
+  assert.equal(Number(independent.rows[0].rows), deltaRows.length);
+  assert.equal(
+    Number(independent.rows[0].value_sum),
+    deltaRows.reduce((sum, row) => sum + row.value, 0),
+  );
+  assert.equal(deltaRows.length, 3);
+  assert.equal(Number(independent.rows[0].value_sum), 29);
+
+  await snapshot.query(
+    'CREATE TEMP TABLE rebuild_candidate (id text PRIMARY KEY, value integer NOT NULL, business_at timestamptz NOT NULL) ON COMMIT DROP',
+  );
+  const rebuild = async () => {
+    await snapshot.query('DELETE FROM rebuild_candidate');
+    await snapshot.query(
+      `
+      INSERT INTO rebuild_candidate(id, value, business_at)
+      SELECT b.id, b.value, b.business_at
+      FROM business_row b
+      JOIN (
+        SELECT DISTINCT entity_key
+        FROM change_journal
+        WHERE entity = 'synthetic' AND revision > $1 AND revision <= $2
+      ) changed ON changed.entity_key = b.id
+      ORDER BY b.id
+    `,
+      [previous, cutoff],
+    );
+    return (
+      await snapshot.query(
+        'SELECT id, value, business_at FROM rebuild_candidate ORDER BY id',
+      )
+    ).rows;
+  };
+  const firstRebuild = await rebuild();
+  const secondRebuild = await rebuild();
+  assert.deepEqual(secondRebuild, firstRebuild);
+  assert.equal(secondRebuild.length, 3);
+
+  // A real concurrent old-row update commits after this snapshot's cutoff.
+  const concurrentOldRevision = await mutate(
+    pool,
+    'old-order',
+    6,
+    '2020-01-01T00:00:00Z',
+  );
+  assert.ok(concurrentOldRevision > cutoff);
+  assert.equal(
+    Number(
+      (await snapshot.query('SELECT max(revision) FROM change_journal')).rows[0]
+        .max,
+    ),
+    cutoff,
   );
   assert.equal(
-    new Set(
-      replay.rows.map(
-        (row) =>
-          `${row.revision}/${row.entity}/${row.entity_key}/${row.version}`,
-      ),
-    ).size,
-    replay.rowCount,
+    Number(
+      (
+        await snapshot.query(
+          "SELECT value FROM business_row WHERE id = 'old-order'",
+        )
+      ).rows[0].value,
+    ),
+    5,
   );
-  assert.equal(await countJournal(snapshot, 0, cutoff), cutoffRows);
-
-  // Commit a later business transaction after snapshot establishment; the established cutoff excludes it.
+  assert.equal(
+    Number(
+      (
+        await pool.query(
+          "SELECT value FROM business_row WHERE id = 'old-order'",
+        )
+      ).rows[0].value,
+    ),
+    6,
+  );
   const afterSnapshot = await mutate(
     pool,
     'after-cutoff',
@@ -251,10 +475,23 @@ try {
   assert.ok(afterSnapshot > cutoff);
   assert.equal(
     Number(
-      (await snapshot.query('SELECT max(revision) FROM change_journal')).rows[0]
-        .max,
+      (
+        await snapshot.query(
+          "SELECT count(*) FROM business_row WHERE id = 'after-cutoff'",
+        )
+      ).rows[0].count,
     ),
-    cutoff,
+    0,
+  );
+  assert.equal(
+    Number(
+      (
+        await snapshot.query(
+          "SELECT count(*) FROM change_journal WHERE entity_key = 'after-cutoff'",
+        )
+      ).rows[0].count,
+    ),
+    0,
   );
   assert.equal(
     Number(
@@ -269,26 +506,15 @@ try {
     ),
     sourceSum,
   );
-  // Reconcile a journal-key extraction with the independently queried source snapshot.
-  const independentlyReconciled = await snapshot.query(
-    `
-    WITH changed AS (SELECT DISTINCT entity_key FROM change_journal WHERE revision <= $1)
-    SELECT count(*) AS rows, coalesce(sum(b.value), 0) AS value_sum
-    FROM changed c JOIN business_row b ON b.id = c.entity_key
-  `,
-    [cutoff],
-  );
-  assert.equal(Number(independentlyReconciled.rows[0].rows), sourceCount);
-  assert.equal(Number(independentlyReconciled.rows[0].value_sum), sourceSum);
+  assert.equal(await countJournal(snapshot, previous, cutoff), replay.rowCount);
   assert.equal(
     replay.rows.filter((row) => row.entity_key === 'old-order').length,
-    2,
+    1,
   );
-  assert.equal(replay.rowCount, cutoffRows);
   await snapshot.query('COMMIT');
   snapshot.release();
   console.log(
-    `PASS correctness: rollback, commit-ordered revisions ${r1}<${r2}, identical timestamps, late update ${oldRevision}->${updatedOldRevision}, RR cutoff=${cutoff}, replay=${replay.rowCount}, independent rows=${sourceCount} sum=${sourceSum}, excluded revision=${afterSnapshot}`,
+    `PASS correctness: rollback incl. bulk transaction, commit-ordered revisions ${r1}<${r2}, identical timestamps, late update ${oldRevision}->${updatedOldRevision}, bulk revision=${bulkRevision} range=(${previous},${cutoff}] journal_rows=${replay.rowCount} distinct_keys=${changedKeys.length} live_rows=${deltaRows.length} sum=${independent.rows[0].value_sum} tombstone=same-time-a deterministic_rebuild=2x${secondRebuild.length} concurrent_old_update=${concurrentOldRevision} later_write=${afterSnapshot} excluded`,
   );
 
   // Compare an uncontended single-writer baseline with the serialized tail under competition.
