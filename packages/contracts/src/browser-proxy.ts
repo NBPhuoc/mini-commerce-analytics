@@ -36,18 +36,41 @@ const RESOURCE_ROUTES: [RegExp, string[]][] = [
   [new RegExp(`^/api/v1/cart/merge/${ID}/resolution$`), ['PUT']],
   [new RegExp(`^/api/v1/orders/operations/${ID}$`), ['GET']],
   [new RegExp(`^/api/v1/orders/${ID}$`), ['GET']],
-  [new RegExp(`^/api/v1/orders/${ID}/cancel$`), ['POST']],
+  [
+    new RegExp(`^/api/v1/orders/${ID}/(?:cancel|cancellation-requests)$`),
+    ['POST'],
+  ],
   [new RegExp(`^/api/v1/orders/${ID}/payment-attempts$`), ['POST']],
   [new RegExp(`^/api/v1/orders/${ID}/payment-status$`), ['GET']],
   [new RegExp(`^/api/v1/admin/orders/${ID}$`), ['GET']],
   [
     new RegExp(
-      `^/api/v1/admin/orders/${ID}/actions/(?:cancel|confirm|prepare|pack|handover|deliver)$`,
+      `^/api/v1/admin/orders/${ID}/actions/(?:cancel|confirm|prepare|pack|handover|deliver|fail|retry|inspect|close)$`,
     ),
+    ['POST'],
+  ],
+  [new RegExp(`^/api/v1/admin/orders/${ID}/return$`), ['GET']],
+  [
+    new RegExp(
+      `^/api/v1/admin/orders/${ID}/cancellation-requests/${ID}/(?:approve|reject)$`,
+    ),
+    ['POST'],
+  ],
+  [
+    new RegExp(`^/api/v1/admin/refunds/${ID}/actions/(?:approve|retry)$`),
     ['POST'],
   ],
 ];
 const STATIC_ROUTES: Record<string, string> = {
+  '/api/v1/admin/orders/cancellation-requests/pending': 'GET',
+  '/api/v1/admin/refunds': 'GET',
+  '/api/v1/analytics/status': 'GET',
+  '/api/v1/analytics/overview': 'GET',
+  '/api/v1/analytics/orders': 'GET',
+  '/api/v1/analytics/products': 'GET',
+  '/api/v1/analytics/customers': 'GET',
+  '/api/v1/analytics/inventory': 'GET',
+  '/api/v1/analytics/export': 'GET',
   '/api/v1/auth/register': 'POST',
   '/api/v1/auth/login': 'POST',
   '/api/v1/auth/refresh': 'POST',
@@ -80,6 +103,7 @@ const REQUEST_HEADERS = ['accept', 'authorization', 'cookie'];
 const RESPONSE_HEADERS = [
   'cache-control',
   'content-type',
+  'content-disposition',
   'retry-after',
   'referrer-policy',
 ];

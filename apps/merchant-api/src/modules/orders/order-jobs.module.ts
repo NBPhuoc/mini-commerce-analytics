@@ -14,6 +14,7 @@ import { MERCHANT_POOL } from '../identity/identity-db.js';
 import { identityError, unavailable } from '../identity/identity-error.js';
 import { MockPaymentGatewayModule } from '../mock-payment-gateway/mock-payment-gateway.module.js';
 import { MockPaymentGatewayService } from '../mock-payment-gateway/mock-payment-gateway.service.js';
+import { RefundsModule, RefundsService } from '../refunds/refunds.module.js';
 import { CaptureService } from '../settlement/capture.service.js';
 import { SettlementModule } from '../settlement/settlement.module.js';
 import {
@@ -31,6 +32,7 @@ class OrderJobsController {
     private readonly lifecycle: OrderLifecycleService,
     private readonly captures: CaptureService,
     private readonly provider: MockPaymentGatewayService,
+    private readonly refunds: RefundsService,
   ) {}
 
   private authorize(header: string | undefined): Pool {
@@ -122,7 +124,17 @@ class OrderJobsController {
       )
         recorded++;
     }
-    return { examined: attempts.rowCount, materialized, recorded };
+    const refundAttempts = await pool.query<{ id: string }>(
+      "SELECT id FROM merchant.refund_attempts WHERE status IN ('CREATED','PENDING','VERIFYING') ORDER BY updated_at,id LIMIT 50",
+    );
+    for (const attempt of refundAttempts.rows)
+      await this.refunds.recover(attempt.id);
+    return {
+      examined: attempts.rowCount,
+      materialized,
+      recorded,
+      refundsExamined: refundAttempts.rowCount,
+    };
   }
 }
 
@@ -132,6 +144,7 @@ class OrderJobsController {
     OrderLifecycleModule,
     SettlementModule,
     MockPaymentGatewayModule,
+    RefundsModule,
   ],
   controllers: [OrderJobsController],
 })

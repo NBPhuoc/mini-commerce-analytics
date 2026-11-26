@@ -317,5 +317,5 @@ try {
 } finally {
   if (app) await app.close();
   if (admin) await admin.end();
-  if (started) docker('rm', '-f', container);
+  if (started) docker('rm', '-f', '-v', container);
 }

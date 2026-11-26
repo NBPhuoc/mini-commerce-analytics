@@ -33,6 +33,7 @@ const env = {
   ...process.env,
   APP_PROFILE: full ? 'full' : 'core',
   MEC_S3_VOLUME: volume,
+  MEC_TEST_MEMORY_STORAGE: process.env.MEC_TEST_MEMORY_STORAGE ?? '1',
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
   MEC_DEMO_MOCK_SESSION_WRITER: randomBytes(32).toString('hex'),
   MEC_DEMO_MOCK_TRANSACTION_READER: randomBytes(32).toString('hex'),
@@ -86,12 +87,24 @@ try {
   aspire('run', '--detach', '--isolated', '--no-build', '--format', 'Json');
   const deadline = Date.now() + (full ? 300_000 : 180_000);
   let resources;
+  let readiness = '';
   while (Date.now() < deadline) {
     resources = new Map(
       JSON.parse(aspire('describe', '--format', 'Json')).resources.map(
         (resource) => [resource.displayName, resource],
       ),
     );
+    for (const name of [
+      ...services,
+      ...jobs,
+      ...(full ? ['dagster-code', 'dagster-daemon'] : []),
+    ]) {
+      const state = resources.get(name)?.state;
+      assert(
+        !['FailedToStart', 'Exited'].includes(state),
+        name + ' could not start. Inspect its Aspire resource log.',
+      );
+    }
     if (
       services.every(
         (name) =>
@@ -101,10 +114,18 @@ try {
       jobs.every((name) => resources.get(name)?.state === 'Finished')
     )
       break;
+    readiness = [...resources.values()]
+      .map((resource) =>
+        [resource.displayName, resource.state, resource.healthStatus].join(' '),
+      )
+      .join(', ');
     resources = undefined;
     await delay(500);
   }
-  assert(resources, 'Aspire Core services did not become healthy');
+  assert(
+    resources,
+    'Aspire acceptance resources did not become healthy. ' + readiness,
+  );
   const origin = (name) => {
     const value = resources
       .get(name)

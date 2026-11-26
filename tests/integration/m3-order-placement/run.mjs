@@ -281,5 +281,5 @@ try {
   if (quoteApp) await quoteApp.close();
   if (orderApp) await orderApp.close();
   if (admin) await admin.end();
-  if (started) docker('rm', '-f', container);
+  if (started) docker('rm', '-f', '-v', container);
 }

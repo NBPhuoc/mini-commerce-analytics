@@ -358,5 +358,5 @@ try {
   if (orderApp) await orderApp.close();
   if (paymentApp) await paymentApp.close();
   if (admin) await admin.end();
-  if (started) docker('rm', '-f', container);
+  if (started) docker('rm', '-f', '-v', container);
 }

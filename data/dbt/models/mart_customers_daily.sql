@@ -15,6 +15,7 @@ with registrations as (
     select business_date from registrations union select business_date from repeats
 )
 select d.business_date, coalesce(r.new_customers, 0)::bigint as new_customers,
-       coalesce(p.repeat_customers, 0)::bigint as repeat_customers
+       coalesce(p.repeat_customers, 0)::bigint as repeat_customers,
+       true as history_complete
 from dates d left join registrations r using (business_date)
 left join repeats p using (business_date)

@@ -15,6 +15,8 @@ import { MERCHANT_POOL } from '../identity/identity-db.js';
 import { identityError, unavailable } from '../identity/identity-error.js';
 import { MockPaymentGatewayModule } from '../mock-payment-gateway/mock-payment-gateway.module.js';
 import { MockPaymentGatewayService } from '../mock-payment-gateway/mock-payment-gateway.service.js';
+import { ProviderRefundService } from '../mock-payment-gateway/provider-refund.service.js';
+import { RefundsModule, RefundsService } from '../refunds/refunds.module.js';
 import { verifyWebhookSignature } from '../mock-payment-gateway/mock-payment-signature.js';
 import { CaptureService, type CaptureEvidence } from './capture.service.js';
 
@@ -39,6 +41,7 @@ const eventFields = new Set([
   'transactionId',
   'receiptId',
   'refundId',
+  'merchantRefundRef',
   'amount',
   'currency',
   'providerEventAt',
@@ -107,6 +110,7 @@ function readEvent(raw: Buffer) {
     type: string;
     version: string;
     refundId?: string;
+    merchantRefundRef?: string;
   };
   if (
     !eventTypes.has(event.type) ||
@@ -127,6 +131,8 @@ class SettlementWebhookController {
   constructor(
     private readonly provider: MockPaymentGatewayService,
     private readonly captures: CaptureService,
+    private readonly refunds: RefundsService,
+    private readonly providerRefunds: ProviderRefundService,
   ) {}
 
   @Post('webhooks')
@@ -149,9 +155,45 @@ class SettlementWebhookController {
     )
       invalidEvidence(403);
     const event = readEvent(raw);
-    if (event.type.startsWith('REFUND_')) throw unavailable();
-
     try {
+      if (event.type.startsWith('REFUND_')) {
+        if (
+          !event.refundId ||
+          !uuid.test(event.refundId) ||
+          !event.merchantRefundRef ||
+          !uuid.test(event.merchantRefundRef)
+        )
+          invalidEvidence(400);
+        const read = process.env.MOCK_WORKER_REFUND_READ_TOKEN;
+        if (
+          !read ||
+          !this.providerRefunds.authorizeWorker(
+            'Bearer ' + read,
+            'payment.refund.read',
+          )
+        )
+          throw unavailable();
+        const proof = await this.providerRefunds.getRefundEvidence(
+          event.refundId,
+          event.merchantId,
+        );
+        if (
+          !proof ||
+          proof.orderRef !== event.orderRef ||
+          proof.attemptRef !== event.attemptRef ||
+          proof.transactionId !== event.transactionId ||
+          proof.receiptId !== event.receiptId ||
+          proof.merchantRefundRef !== event.merchantRefundRef ||
+          proof.amount !== event.amount ||
+          proof.currency !== event.currency ||
+          (event.type !== 'REFUND_PENDING' &&
+            (event.type !== 'REFUND_' + proof.state ||
+              event.providerEventAt !== proof.providerEventAt))
+        )
+          invalidEvidence(400);
+        await this.refunds.acceptVerifiedEvidence(proof);
+        return;
+      }
       const transaction = await this.provider.getTransaction(
         event.transactionId,
         event.merchantId,
@@ -197,7 +239,7 @@ class SettlementWebhookController {
 }
 
 @Module({
-  imports: [IdentityModule, MockPaymentGatewayModule],
+  imports: [IdentityModule, MockPaymentGatewayModule, RefundsModule],
   controllers: [SettlementWebhookController],
   providers: [
     {

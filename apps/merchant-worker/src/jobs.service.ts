@@ -1,4 +1,8 @@
-import { Injectable, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  OnApplicationShutdown,
+  OnModuleInit,
+} from '@nestjs/common';
 import { createConnection } from 'node:net';
 import { createInterface } from 'node:readline';
 import pg from 'pg';
@@ -62,11 +66,10 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private readonly smtpFrom = process.env.SMTP_FROM ?? 'demo@example.test';
   private readonly storefrontOrigin = process.env.STOREFRONT_ORIGIN ?? '';
   private readonly pollingMs = interval('MERCHANT_JOB_POLL_MS', 15_000);
-  private readonly apiPollingMs = interval('MERCHANT_API_JOBS_POLL_MS', 60_000);
   private timer: NodeJS.Timeout | undefined;
-  private apiTimer: NodeJS.Timeout | undefined;
+  private readonly apiTimers: NodeJS.Timeout[] = [];
   private polling = false;
-  private apiPolling = false;
+  private readonly apiPolling = new Set<string>();
 
   constructor() {
     const databaseUrl = process.env.MERCHANT_DATABASE_URL;
@@ -86,13 +89,23 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
       this.timer.unref();
       void this.pollOutbox();
     }
-    if (
-      isLoopbackHttpUrl(this.apiBase) &&
-      this.jobsToken.length >= 16
-    ) {
-      this.apiTimer = setInterval(() => void this.pollApiJobs(), this.apiPollingMs);
-      this.apiTimer.unref();
-      void this.pollApiJobs();
+    if (isLoopbackHttpUrl(this.apiBase) && this.jobsToken.length >= 32) {
+      const apiJobs = [
+        [
+          '/internal/v1/orders/jobs/expiry',
+          interval('MERCHANT_EXPIRY_POLL_MS', 10_000),
+        ],
+        [
+          '/internal/v1/payments/jobs/reconcile',
+          interval('MERCHANT_RECONCILIATION_POLL_MS', 30_000),
+        ],
+      ] as const;
+      for (const [path, milliseconds] of apiJobs) {
+        this.apiTimers.push(
+          setInterval(() => void this.pollApiJob(path), milliseconds).unref(),
+        );
+        void this.pollApiJob(path);
+      }
     }
   }
 
@@ -143,13 +156,15 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
             );
           }
         } catch {
-          await this.pool.query(
-            `UPDATE merchant.business_event_deliveries
+          await this.pool
+            .query(
+              `UPDATE merchant.business_event_deliveries
              SET available_at = statement_timestamp() + interval '30 seconds',
                  lease_id = NULL, lease_until = NULL, updated_at = statement_timestamp()
              WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2`,
-            [event.event_id, event.lease_id],
-          ).catch(() => {});
+              [event.event_id, event.lease_id],
+            )
+            .catch(() => {});
         }
       }
     } catch {
@@ -187,12 +202,16 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
          RETURNING id`,
         [event.event_id, account.account_id],
       );
-      const notification = inserted.rows[0] ?? (await client.query<{ id: string }>(
-        `SELECT id FROM merchant.notifications
+      const notification =
+        inserted.rows[0] ??
+        (
+          await client.query<{ id: string }>(
+            `SELECT id FROM merchant.notifications
          WHERE event_id = $1 AND recipient_id = $2 AND channel = 'EMAIL'
          FOR UPDATE`,
-        [event.event_id, account.account_id],
-      )).rows[0];
+            [event.event_id, account.account_id],
+          )
+        ).rows[0];
       if (!notification) throw new Error('notification identity missing');
       const latest = await client.query<{
         attempt_number: number;
@@ -240,33 +259,31 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     );
     return status !== 'FAILED';
   }
-  private async pollApiJobs(): Promise<void> {
-    if (this.apiPolling) return;
-    this.apiPolling = true;
+  private async pollApiJob(path: string): Promise<void> {
+    if (this.apiPolling.has(path)) return;
+    this.apiPolling.add(path);
     try {
-      for (const path of [
-        '/internal/v1/orders/jobs/expiry',
-        '/internal/v1/payments/jobs/reconcile',
-      ]) {
-        await fetch(new URL(path, this.apiBase), {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${this.jobsToken}`,
-            'content-type': 'application/json',
-          },
-          body: '{}',
-          signal: AbortSignal.timeout(8000),
-          redirect: 'error',
-        }).catch(() => {});
-      }
+      const response = await fetch(new URL(path, this.apiBase), {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + this.jobsToken,
+          'content-type': 'application/json',
+        },
+        body: '{}',
+        signal: AbortSignal.timeout(8000),
+        redirect: 'error',
+      });
+      await response.body?.cancel();
+    } catch {
+      // The next poll resumes from the database.
     } finally {
-      this.apiPolling = false;
+      this.apiPolling.delete(path);
     }
   }
 
   async onApplicationShutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
-    if (this.apiTimer) clearInterval(this.apiTimer);
+    for (const timer of this.apiTimers) clearInterval(timer);
     await this.pool?.end();
   }
 }
@@ -281,7 +298,9 @@ function interval(name: string, fallback: number): number {
 function safeOrigin(value: string): string | undefined {
   try {
     const url = new URL(value);
-    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
+    return ['http:', 'https:'].includes(url.protocol) &&
+      !url.username &&
+      !url.password
       ? url.origin
       : undefined;
   } catch {
@@ -296,10 +315,13 @@ async function sendMailpit(
 ): Promise<SendStatus> {
   if (
     !['localhost', '127.0.0.1', '::1'].includes(host) ||
-    !Number.isInteger(port) || port < 1 || port > 65535 ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535 ||
     !/^[^\s<>@]+@[^\s<>@]+$/.test(mail.recipient) ||
     !/^[^\s<>@]+@[^\s<>@]+$/.test(mail.from)
-  ) return 'FAILED';
+  )
+    return 'FAILED';
 
   const socket = createConnection({ host, port });
   socket.setTimeout(5000);
@@ -342,7 +364,10 @@ async function sendMailpit(
       'Content-Type: text/plain; charset=UTF-8',
       'Content-Transfer-Encoding: 8bit',
       '',
-      ...mail.text.replace(/\r/g, '').split('\n').map((line) => line.startsWith('.') ? `.${line}` : line),
+      ...mail.text
+        .replace(/\r/g, '')
+        .split('\n')
+        .map((line) => (line.startsWith('.') ? `.${line}` : line)),
       '.',
       '',
     ].join('\r\n');

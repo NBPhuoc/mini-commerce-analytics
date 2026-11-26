@@ -27,13 +27,32 @@ if (
 const recoveryArgs = recoveryRunId
   ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
   : [];
+const inMemoryTestStorage = process.env.MEC_TEST_MEMORY_STORAGE === '1';
+if (
+  inMemoryTestStorage &&
+  (recoveryRunId ||
+    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m5-full)-[0-9a-f]{24}$/u.test(
+      process.env.MEC_S3_VOLUME ?? '',
+    ))
+) {
+  throw new Error(
+    'In-memory storage is limited to isolated acceptance suites.',
+  );
+}
+const postgresArgs = inMemoryTestStorage
+  ? ['--tmpfs', '/var/lib/postgresql/data']
+  : [];
 const builder = await createBuilder();
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const image = (name: string, pin: (typeof lock.images)['postgres']) =>
+const image = (
+  name: string,
+  pin: (typeof lock.images)['postgres'],
+  runtimeArgs: string[] = [],
+) =>
   builder
     .addContainer(name, { image: pin.repository, tag: pin.tag })
     .withImageSHA256(pin.digest.replace(/^sha256:/, ''))
-    .withContainerRuntimeArgs(recoveryArgs);
+    .withContainerRuntimeArgs([...recoveryArgs, ...runtimeArgs]);
 const secret = (name: string) =>
   builder.addParameter(name, {
     value: randomBytes(24).toString('hex'),
@@ -41,7 +60,11 @@ const secret = (name: string) =>
   });
 
 const pgPassword = await secret('local-postgres-password');
-const postgres = await image('oltp-postgres', lock.images.postgres)
+const postgres = await image(
+  'oltp-postgres',
+  lock.images.postgres,
+  postgresArgs,
+)
   .withEnvironment('POSTGRES_PASSWORD', pgPassword)
   .withEnvironment('POSTGRES_DB', 'mec')
   .withArgs(['-c', 'track_commit_timestamp=on'])
@@ -117,16 +140,23 @@ const storageAppSecret = await builder.addParameter('rustfs-app-secret-key', {
   secret: true,
 });
 const storageBucket = 'mec-media';
-const storage = await image('object-storage', lock.images.rustfs)
+const storage = await image(
+  'object-storage',
+  lock.images.rustfs,
+  inMemoryTestStorage
+    ? ['--tmpfs', '/data:mode=1777', '--tmpfs', '/logs:mode=1777']
+    : [],
+)
   .withEnvironment('RUSTFS_ACCESS_KEY', storageRootKey)
   .withEnvironment('RUSTFS_SECRET_KEY', storageRootSecret)
   .withEnvironment('RUSTFS_CONSOLE_ENABLE', 'false')
   .withEnvironment('RUSTFS_ADDRESS', ':9000')
   .withEnvironment('RUSTFS_REGION', 'us-east-1')
-  .withVolume('/data', { name: storageVolume })
   .withArgs(['/data'])
   .withHttpEndpoint({ name: 's3', targetPort: 9000 })
   .withHttpHealthCheck({ path: '/health/ready', endpointName: 's3' });
+if (!inMemoryTestStorage)
+  await storage.withVolume('/data', { name: storageVolume });
 const storageEndpoint = storage.getEndpoint('s3');
 await builder
   .addExecutable('object-storage-init', 'node', root, [
@@ -268,7 +298,7 @@ await admin
 
 await merchantWorker
   .withEnvironment('APP_ENV', 'development')
-  .withEnvironment('MERCHANT_ORDER_JOBS_BASE_URL', apiEndpoint)
+  .withEnvironment('MERCHANT_API_INTERNAL_URL', apiEndpoint)
   .withEnvironment('MERCHANT_ORDER_JOBS_TOKEN', orderJobsToken)
   .withEnvironment(
     'MERCHANT_DATABASE_URL',
@@ -295,6 +325,7 @@ if (profile === 'full') {
     refExpr`postgresql://merchant_extractor:${merchantExtractor}@${source}/mec`,
     migrate,
     recoveryRunId,
+    postgresArgs,
   );
   await merchantApi.withEnvironment('ANALYTICS_BI_DATABASE_URL', biConnection);
 }

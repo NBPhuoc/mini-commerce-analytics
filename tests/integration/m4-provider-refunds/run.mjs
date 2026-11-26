@@ -281,5 +281,5 @@ try {
   await app?.close();
   await admin?.end();
   if (receiver) await new Promise((resolve) => receiver.close(resolve));
-  if (started) docker('rm', '-f', container);
+  if (started) docker('rm', '-f', '-v', container);
 }

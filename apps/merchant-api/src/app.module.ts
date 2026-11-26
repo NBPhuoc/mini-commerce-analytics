@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { HealthController } from './health.controller.js';
 import { HealthService } from './health.service.js';
+import { AnalyticsModule } from './modules/analytics/analytics.module.js';
+import { RefundsModule } from './modules/refunds/refunds.module.js';
 import { AccessAdminModule } from './modules/access-admin/access-admin.module.js';
 import { CatalogAdminModule } from './modules/catalog-admin/catalog-admin.module.js';
 import { CatalogDiscoveryModule } from './modules/catalog-discovery/catalog-discovery.module.js';
@@ -24,6 +26,8 @@ import { SettlementModule } from './modules/settlement/settlement.module.js';
   imports: [
     CustomerModule,
     AccessAdminModule,
+    AnalyticsModule,
+    RefundsModule,
     CatalogAdminModule,
     CatalogDiscoveryModule,
     CatalogMediaModule,

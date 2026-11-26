@@ -30,11 +30,15 @@ tags:
   - name: Checkout
     description: Authoritative quote and idempotent order creation; payment is not initiated here.
   - name: Orders
-    description: Customer-owned order history and unpaid cancellation.
+    description: Customer-owned order history, payment and cancellation.
   - name: Admin orders
     description: Order reads scoped by explicit current order permissions.
   - name: Admin settings
     description: Versioned shipping configuration managed by Admin.
+  - name: Admin refunds
+    description: Admin-only full refunds with independent provider verification.
+  - name: Analytics
+    description: Publication-pinned aggregates for Analyst and Admin.
 paths:
   /health/live:
     get:
@@ -1332,8 +1336,8 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
   /api/v1/orders/{orderId}/cancel:
     post:
-      operationId: cancelOwnUnpaidOrder
-      summary: Cancel an owned unpaid order before fulfillment.
+      operationId: cancelOwnOrder
+      summary: Cancel an owned order before confirmation.
       tags: [Orders]
       security: [{ bearerAuth: [] }]
       parameters:
@@ -1513,6 +1517,10 @@ paths:
           shipment.pack,
           shipment.handover,
           shipment.deliver,
+          shipment.fail,
+          shipment.retry,
+          return.inspect,
+          return.close,
         ]
       parameters:
         - $ref: '#/components/parameters/OrderId'
@@ -1522,7 +1530,19 @@ paths:
           schema:
             {
               type: string,
-              enum: [cancel, confirm, prepare, pack, handover, deliver],
+              enum:
+                [
+                  cancel,
+                  confirm,
+                  prepare,
+                  pack,
+                  handover,
+                  deliver,
+                  fail,
+                  retry,
+                  inspect,
+                  close,
+                ],
             }
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1540,7 +1560,7 @@ paths:
                     type: string,
                     minLength: 1,
                     maxLength: 500,
-                    description: Required for cancellation.,
+                    description: 'Required for cancellation, failure reporting, and return close.',
                   }
                 trackingRef:
                   {
@@ -1549,6 +1569,13 @@ paths:
                     maxLength: 120,
                     description: Accepted only for handover.,
                   }
+                lines:
+                  type: array
+                  description: Required only for return inspection.
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    { $ref: '#/components/schemas/ReturnInspectionInputLine' }
       responses:
         '200':
           description: Updated order.
@@ -1559,6 +1586,401 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/orders/{orderId}/cancellation-requests:
+    post:
+      operationId: requestOwnOrderCancellation
+      summary: Request cancellation of an owned confirmed order.
+      tags: [Orders]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequiredReasonCommand' }
+      responses:
+        '200':
+          description: Accepted cancellation request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CancellationRequest' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/orders/cancellation-requests/pending:
+    get:
+      operationId: listPendingOrderCancellations
+      summary: List pending cancellation requests.
+      tags: [Admin orders]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [cancellation.approve, cancellation.reject]
+      responses:
+        '200':
+          description: Admin decision queue.
+          content:
+            application/json:
+              schema:
+                {
+                  type: array,
+                  items:
+                    { $ref: '#/components/schemas/PendingCancellationRequest' },
+                }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/admin/orders/{orderId}/cancellation-requests/{requestId}/{decision}:
+    post:
+      operationId: decideOrderCancellation
+      summary: Approve or reject a pending cancellation.
+      tags: [Admin orders]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [cancellation.approve, cancellation.reject]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: decision
+          in: path
+          required: true
+          schema: { type: string, enum: [approve, reject] }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequiredReasonCommand' }
+      responses:
+        '200':
+          description: Decision and resulting order version.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CancellationRequest' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/orders/{orderId}/return:
+    get:
+      operationId: getOrderReturn
+      summary: Read the shipment and per-line return inspection.
+      tags: [Admin orders]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [order.readOps]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Scoped return inspection detail.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderReturn' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/refunds:
+    get:
+      operationId: listRefundObligations
+      summary: List refund obligations available to an Admin.
+      tags: [Admin refunds]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [refund.approve, refund.retry]
+      responses:
+        '200':
+          description: Current refund obligations.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RefundObligations' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/admin/refunds/{refundId}/actions/{command}:
+    post:
+      operationId: performAdminRefundAction
+      summary: Approve or retry a full refund against the original receipt.
+      tags: [Admin refunds]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [refund.approve, refund.retry]
+      parameters:
+        - name: refundId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: command
+          in: path
+          required: true
+          schema: { type: string, enum: [approve, retry] }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequiredReasonCommand' }
+      responses:
+        '200':
+          description: Durable command result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RefundOperation' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/analytics/status:
+    get:
+      operationId: getAnalyticsStatus
+      summary: Read the published analytics status.
+      tags: [Analytics]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [analytics.read]
+      responses:
+        '200':
+          description: Aggregates bound to the current publication.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsStatus' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/analytics/overview:
+    get:
+      operationId: getAnalyticsOverview
+      summary: Read the published analytics overview.
+      tags: [Analytics]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [analytics.read]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Inclusive Vietnam business date.,
+            }
+        - name: to
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Exclusive Vietnam business date.,
+            }
+      responses:
+        '200':
+          description: Aggregates bound to the current publication.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsData' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/analytics/orders:
+    get:
+      operationId: getAnalyticsOrders
+      summary: Read the published analytics orders.
+      tags: [Analytics]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [analytics.read]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Inclusive Vietnam business date.,
+            }
+        - name: to
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Exclusive Vietnam business date.,
+            }
+      responses:
+        '200':
+          description: Aggregates bound to the current publication.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsData' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/analytics/products:
+    get:
+      operationId: getAnalyticsProducts
+      summary: Read the published analytics products.
+      tags: [Analytics]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [analytics.read]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Inclusive Vietnam business date.,
+            }
+        - name: to
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Exclusive Vietnam business date.,
+            }
+        - name: skuId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: categoryId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Aggregates bound to the current publication.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsData' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/analytics/customers:
+    get:
+      operationId: getAnalyticsCustomers
+      summary: Read the published analytics customers.
+      tags: [Analytics]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [analytics.read]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Inclusive Vietnam business date.,
+            }
+        - name: to
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Exclusive Vietnam business date.,
+            }
+      responses:
+        '200':
+          description: Aggregates bound to the current publication.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsData' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/analytics/inventory:
+    get:
+      operationId: getAnalyticsInventory
+      summary: Read the published analytics inventory.
+      tags: [Analytics]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [analytics.read]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Inclusive Vietnam business date.,
+            }
+        - name: to
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Exclusive Vietnam business date.,
+            }
+      responses:
+        '200':
+          description: Aggregates bound to the current publication.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsData' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/analytics/export:
+    get:
+      operationId: getAnalyticsExport
+      summary: Read the published analytics export.
+      tags: [Analytics]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [analytics.export]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Inclusive Vietnam business date.,
+            }
+        - name: to
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              format: date,
+              description: Exclusive Vietnam business date.,
+            }
+        - name: dataset
+          in: query
+          required: true
+          schema:
+            {
+              type: string,
+              enum: [cash, cancellation, products, customers, inventory],
+            }
+        - name: skuId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: categoryId
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Aggregates bound to the current publication.
+          content:
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 components:
   securitySchemes:
     bearerAuth:
@@ -1669,6 +2091,166 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
   schemas:
+    RequiredReasonCommand:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, reason]
+      properties:
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    CancellationRequest:
+      type: object
+      required: [id, orderId, status, orderVersion]
+      properties:
+        id: { type: string, format: uuid }
+        orderId: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED] }
+        orderVersion: { $ref: '#/components/schemas/Version' }
+    PendingCancellationRequest:
+      type: object
+      required: [id, orderId, orderVersion, reason, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        orderId: { type: string, format: uuid }
+        orderVersion: { $ref: '#/components/schemas/Version' }
+        reason: { type: string, maxLength: 500 }
+        createdAt: { type: string, format: date-time }
+    ReturnInspectionInputLine:
+      type: object
+      additionalProperties: false
+      required: [orderLineId, sellableQuantity, unsellableQuantity, reason]
+      properties:
+        orderLineId: { type: string, format: uuid }
+        sellableQuantity: { type: integer, minimum: 0, maximum: 99 }
+        unsellableQuantity: { type: integer, minimum: 0, maximum: 99 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    OrderReturn:
+      type: object
+      required: [orderId, status, version, shipment, lines, inspections]
+      properties:
+        orderId: { type: string, format: uuid }
+        status: { type: string }
+        version: { $ref: '#/components/schemas/Version' }
+        shipment:
+          type: [object, 'null']
+          required: [id, status, handedOverAt, deliveredAt]
+          properties:
+            id: { type: string, format: uuid }
+            status: { type: string }
+            handedOverAt: { type: [string, 'null'], format: date-time }
+            deliveredAt: { type: [string, 'null'], format: date-time }
+        lines:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                orderLineId,
+                skuId,
+                skuCode,
+                productName,
+                quantity,
+                sellableQuantity,
+                unsellableQuantity,
+              ]
+            properties:
+              orderLineId: { type: string, format: uuid }
+              skuId: { type: string, format: uuid }
+              skuCode: { type: string }
+              productName: { type: string }
+              quantity: { type: integer }
+              sellableQuantity: { type: integer }
+              unsellableQuantity: { type: integer }
+        inspections:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                id,
+                inspectedAt,
+                orderLineId,
+                sellableQuantity,
+                unsellableQuantity,
+                reason,
+              ]
+            properties:
+              id: { type: string, format: uuid }
+              inspectedAt: { type: string, format: date-time }
+              orderLineId: { type: string, format: uuid }
+              sellableQuantity: { type: integer }
+              unsellableQuantity: { type: integer }
+              reason: { type: string }
+    RefundObligations:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                id,
+                orderId,
+                receiptId,
+                amount,
+                currency,
+                status,
+                reasonCode,
+                version,
+                createdAt,
+                updatedAt,
+              ]
+            properties:
+              id: { type: string, format: uuid }
+              orderId: { type: string, format: uuid }
+              receiptId: { type: string, format: uuid }
+              amount: { type: string, pattern: '^[1-9][0-9]*$' }
+              currency: { const: VND }
+              status:
+                {
+                  type: string,
+                  enum: [REQUIRED, PROCESSING, VERIFYING, CONFIRMED, FAILED],
+                }
+              reasonCode: { type: string }
+              version: { $ref: '#/components/schemas/Version' }
+              createdAt: { type: string, format: date-time }
+              updatedAt: { type: string, format: date-time }
+    RefundOperation:
+      type: object
+      required: [id, status, version, attemptId]
+      properties:
+        id: { type: string, format: uuid }
+        status: { const: PROCESSING }
+        version: { $ref: '#/components/schemas/Version' }
+        attemptId: { type: string, format: uuid }
+    AnalyticsStatus:
+      type: object
+      required: [state, publication]
+      properties:
+        state: { type: string, enum: [current, stale, no-data] }
+        publication:
+          type: [object, 'null']
+          required: [version, cutoffRevision, lastSuccessAt, stale]
+          properties:
+            version: { type: string }
+            cutoffRevision: { type: string, pattern: '^[0-9]+$' }
+            lastSuccessAt: { type: string, format: date-time }
+            stale: { type: boolean }
+    AnalyticsData:
+      allOf:
+        - $ref: '#/components/schemas/AnalyticsStatus'
+        - type: object
+          required: [dataState, items]
+          properties:
+            dataState: { type: string, enum: [available, no-data] }
+            items:
+              type: array
+              items:
+                type: object
+                additionalProperties:
+                  type: [string, boolean, 'null']
     HealthOk:
       type: object
       additionalProperties: false

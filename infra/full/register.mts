@@ -17,6 +17,7 @@ export async function registerFull(
   sourceConnection: ReferenceExpression,
   sourceReady: ExecutableResource,
   recoveryRunId?: string,
+  postgresArgs: string[] = [],
 ) {
   const recoveryArgs = recoveryRunId
     ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
@@ -52,7 +53,7 @@ export async function registerFull(
     .withImageSHA256(lock.images.postgres.digest.replace(/^sha256:/, ''))
     .withEnvironment('POSTGRES_PASSWORD', adminPassword)
     .withEnvironment('POSTGRES_DB', database)
-    .withContainerRuntimeArgs(recoveryArgs)
+    .withContainerRuntimeArgs([...recoveryArgs, ...postgresArgs])
     .withEndpoint({ name: 'postgres', targetPort: 5432 });
   const endpoint = pg.getEndpoint('postgres');
   const port = await endpoint.property(EndpointProperty.Port);
