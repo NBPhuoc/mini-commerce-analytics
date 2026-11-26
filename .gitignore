@@ -16,3 +16,4 @@ data/dbt/dbt_packages/
 playwright-report/
 test-results/
 backups/
+data/dbt/profiles/.user.yml
