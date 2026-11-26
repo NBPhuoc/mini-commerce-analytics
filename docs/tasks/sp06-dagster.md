@@ -1,0 +1,5 @@
+# G3-E · Reusable locked Dagster runtime artifact
+
+Issue [#4](https://github.com/NBPhuoc/mini-commerce-analytics/issues/4). Exclusive write scope `data/**`.
+
+Implement data/Dockerfile (repository root build context), configuration under data/, real locked Python 3.12.16/uv 0.13.10 environment, and code/web/daemon startup instructions. Separate PostgreSQL Dagster run metadata with ANALYTICS_DATABASE_URL and SOURCE_READONLY_DATABASE_URL; DAGSTER_HOME provided; include workspace config for gRPC service dagster-code and minimal existing synthetic definition, no business pipeline scope. Coordinate via fixed contract: working directory /workspace/data with package on PYTHONPATH; code port 4000, web 3000; arguments for Aspire to run same image in code, daemon and web. Pin base/uv image digests or reproducible verified image boot. Validate uv lock and toolchain using local Docker if possible. Edit only data/** and supply exact commands, startup contract and image requirements. No root/lock outside data.

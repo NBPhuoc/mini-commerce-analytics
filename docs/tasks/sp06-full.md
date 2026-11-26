@@ -1,0 +1,5 @@
+# G3-E · Aspire full analytics resource graph
+
+Issue [#4](https://github.com/NBPhuoc/mini-commerce-analytics/issues/4). Exclusive write scope `infra/full/**`.
+
+Implement infra/full/register.mts exporting registerFull(builder, root, sourceConnection) for apphost to await only for full. Read SC02/A05. Use generated SDK import ../apphost/.aspire/modules/aspire.mjs and infra/versions.lock.json existing PG pin; tell lead Metabase pin to add; coordinate Dagster runtime contract from brief: data/Dockerfile with Docker root repo context, Python workdir /workspace/data, env DAGSTER_HOME, ANALYTICS_DATABASE_URL and SOURCE_READONLY_DATABASE_URL. Aspire should register separate analytics-postgres instance, one-shot schema/roles/metadata init, Metabase protected localhost, and shared Dagster code/daemon/web topology if feasible. Use isolated secrets, no public shares/ports, real health, no existing data writes, no cross-worktree edits. Aspire 13.6.5 binary installed under %LOCALAPPDATA%\mec-g3-tools\aspire. Root integration owns AppHost and lock. Add any SQL/run scripts only infra/full/**. Test independent portions; report integration limitations.

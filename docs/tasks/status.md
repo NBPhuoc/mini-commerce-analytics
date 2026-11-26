@@ -12,13 +12,13 @@ The [Notion baseline](../baseline/index.md) requires G3-E evidence and M0 approv
 
 Review was read-only and ran independently with Terra high for standards and Luna medium for spec. The integration owner corrected findings serially after writers exited. Git diff verified 82 distinct changed paths across the five writer branches, with zero overlap. The root lockfile was regenerated once for the combined workspace. Start dependent work from the integrated commit and update this file after the next handoff.
 
-- [#4 · G3-03](https://github.com/NBPhuoc/mini-commerce-analytics/issues/4) tracks the complete Aspire profiles and the archived MinIO CE dependency. Upstream's [CVE-2026-39414 advisory](https://github.com/minio/minio/security/advisories/GHSA-h749-fxx7-pwpg) lists a fix for AIStor. A replacement or differently maintained source needs a decision through the baseline's ADR/CR process.
+- [#4 · G3-03](https://github.com/NBPhuoc/mini-commerce-analytics/issues/4) tracks Aspire core/full and the replacement of MinIO CE with RustFS 1.0.7. The project owner accepted [ADR-17](../adr/0017-rustfs-local-object-storage.md) on 26 November 2026.
 - [#7 · G3-05](https://github.com/NBPhuoc/mini-commerce-analytics/issues/7) tracks SP-01–04. [#9 · G3-06B](https://github.com/NBPhuoc/mini-commerce-analytics/issues/9) tracks the warehouse, BI publication and SP-05.
 - [#10 · G3-07](https://github.com/NBPhuoc/mini-commerce-analytics/issues/10) tracks remaining telemetry, UI E2E, backup/restore, clean setup timing, security and integration proof.
 - [#11 · G3-08](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11) tracks G3-E sign-off after SC-T01–08 and SP-01–06. FR, AT, NFR, E, T, PG and AX business coverage remains planned in the [traceability matrix](../traceability.csv).
 
 ## G3-E spike follow-up · 26/11/2026
 
-- Issue #4 has [ADR-17 in PR #19](https://github.com/NBPhuoc/mini-commerce-analytics/pull/19) waiting for the project owner's decision. The draft contains the RustFS candidate and open SP-06 checks. The G3-E deployment still uses the existing preview.
+- Issue #4 has exclusive OMP write scopes for [object storage](sp06-storage.md), [the full graph](sp06-full.md), [Dagster](sp06-dagster.md) and [OTLP](sp06-otel.md). The lead integrated AppHost and the pnpm lock serially. [SP-06](../evidence/sp06.md) records results and remaining gates.
 - Issue #7 covers [deadline](sp01-deadline.md), [journal](sp02-journal.md) and [provider/outbox](sp03-04-provider.md). Issue #9 covers [warehouse SQL](sp05-publication.md) and the [Metabase runtime](sp05-metabase.md). Each OMP writer received one directory in a separate worktree. The integration owner completed the journal and protected Metabase probes after their OMP sessions reached their time limits.
 - The integration status, exact commands and remaining checks are in the [spike evidence](../evidence/g3-spikes.md). G3-E and M0 remain open.
