@@ -195,6 +195,11 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     let mail: NotificationData | undefined;
     try {
       await client.query('BEGIN');
+      // Serialize attempts on the outbox row and keep notification identities immutable.
+      await client.query(
+        'SELECT event_id FROM merchant.business_event_deliveries WHERE event_id = $1 FOR UPDATE',
+        [event.event_id],
+      );
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO merchant.notifications (event_id, recipient_id, channel)
          VALUES ($1, $2, 'EMAIL')
@@ -207,8 +212,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
         (
           await client.query<{ id: string }>(
             `SELECT id FROM merchant.notifications
-         WHERE event_id = $1 AND recipient_id = $2 AND channel = 'EMAIL'
-         FOR UPDATE`,
+         WHERE event_id = $1 AND recipient_id = $2 AND channel = 'EMAIL'`,
             [event.event_id, account.account_id],
           )
         ).rows[0];

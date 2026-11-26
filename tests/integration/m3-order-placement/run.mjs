@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 import pg from '../../../apps/merchant-api/node_modules/pg/lib/index.js';
+import { verifyAmbiguousNotification } from './notification.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const passwords = Object.fromEntries(
@@ -48,6 +49,8 @@ try {
     '-d',
     '--name',
     container,
+    '--tmpfs',
+    '/var/lib/postgresql/data',
     '-e',
     'POSTGRES_PASSWORD',
     '-p',
@@ -277,6 +280,7 @@ try {
   assert.equal(deadlineMatch.rows[0].matches, true);
   assert.equal(saved.rows[0].result_body, null);
   console.log('M3 order placement PostgreSQL acceptance passed');
+  await verifyAmbiguousNotification(admin, created.id);
 } finally {
   if (quoteApp) await quoteApp.close();
   if (orderApp) await orderApp.close();
