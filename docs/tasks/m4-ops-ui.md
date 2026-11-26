@@ -1,5 +1,7 @@
 # M4 storefront and Admin UI handoff
 
+Branch: `feat/m4-15-ops-exception-ui`. Implementation commit: `27823ae` (`M4-15: Add exception and refund operations UI`).
+
 Scope: Storefront cancellation actions and Admin cancellation, delivery-exception and full-refund operations. Baseline: CR-001; FR-08/09/10/11, S08–S12, ADR-16. UI calls the existing merchant routes and sends the current order/refund version; Admin commands require reasons and use the API client's UUID idempotency key. Return inspection quantities are bounded by current per-line remaining quantities. No proxy/OpenAPI changes; lead must expose the cancellation, return, exception and refund routes through the browser allowlist/contracts.
 
 ## Proof and limitations
