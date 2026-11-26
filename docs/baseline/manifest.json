@@ -1,0 +1,337 @@
+{
+  "schemaVersion": 1,
+  "baseline": "CR-001",
+  "baselineDate": "2026-11-26",
+  "pages": [
+    {
+      "id": "index",
+      "url": "https://app.notion.com/p/424eca0ebecb8195b0dbd3488f5b0b6d",
+      "title": "📚 Mini E-commerce & Analytics Platform — Project Documentation",
+      "version": "CR-001",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:05:34.961Z",
+      "path": "docs/baseline/index.md",
+      "sha256": "65dcaa57ff3931d7ef4d84de9de92a34e5ba312ee5fa56e289c3f45e10608c1c"
+    },
+    {
+      "id": "vision",
+      "url": "https://app.notion.com/p/424eca0ebecb817392e2e158c9e7daec",
+      "title": "🧭 01 · Vision — Mini E-commerce & Analytics Platform",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:03:56.565Z",
+      "path": "docs/baseline/vision.md",
+      "sha256": "25233f1c9fd2b61807e80a14dc369b29ef0bafd12a3acc511aa8bf60eb40a088"
+    },
+    {
+      "id": "prd",
+      "url": "https://app.notion.com/p/424eca0ebecb81159a05c735e55addc1",
+      "title": "📋 02 · PRD — Mini E-commerce & Analytics Platform",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:07:31.000Z",
+      "path": "docs/baseline/prd.md",
+      "sha256": "8c8a1fd750c66ca8bad0e18f38917dab6c632d81efcbf709c9496251e952533a"
+    },
+    {
+      "id": "roadmap",
+      "url": "https://app.notion.com/p/424eca0ebecb812a9a77d42c36509dbc",
+      "title": "🗺️ 03 · Roadmap — Mini E-commerce & Analytics Platform",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:04:00.423Z",
+      "path": "docs/baseline/roadmap.md",
+      "sha256": "e0dbbe726a068ea58acb13c29c2f2d95b63ec299720647ae64aa6e61d31e5e6d"
+    },
+    {
+      "id": "spec/index",
+      "url": "https://app.notion.com/p/424eca0ebecb8135bc2bc3d5f1da5f59",
+      "title": "📐 04 · Specification — Mini E-commerce & Analytics Platform",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:03:58.368Z",
+      "path": "docs/baseline/spec/index.md",
+      "sha256": "db4decd2e932cbf7e8be49b2c2e696c88e16a948da3b8e33be217f787502df2b"
+    },
+    {
+      "id": "architecture/index",
+      "url": "https://app.notion.com/p/424eca0ebecb81df9819cf764ead1ee1",
+      "title": "🏗️ 05 · Architecture — Mini E-commerce & Analytics Platform",
+      "version": "1.2",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:05:36.764Z",
+      "path": "docs/baseline/architecture/index.md",
+      "sha256": "4d2a87b2881fbd49d0b217ea4bee96e15cfcbbc526df9b9c5aa81336499afc64"
+    },
+    {
+      "id": "scaffolding/index",
+      "url": "https://app.notion.com/p/424eca0ebecb8120a431f31f7ba89323",
+      "title": "🛠️ 06 · Scaffolding — Mini E-commerce & Analytics Platform",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:05:38.640Z",
+      "path": "docs/baseline/scaffolding/index.md",
+      "sha256": "0e3a49268347557ec843d9319c7fe3d5153a3698e6e7876c1ec9e16ca59379d8"
+    },
+    {
+      "id": "S01",
+      "url": "https://app.notion.com/p/424eca0ebecb810db1cfeb1580993b2d",
+      "title": "🛒 S01 · Storefront & Functional Specification",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:08:09.850Z",
+      "path": "docs/baseline/spec/s01.md",
+      "sha256": "aea4d7094b4d50374fba1b4a3c7cf90d90cab6b75bd3be38f79fbcfb4b435c5e"
+    },
+    {
+      "id": "S02",
+      "url": "https://app.notion.com/p/424eca0ebecb816ea5d0e842dd333498",
+      "title": "📦 S02 · Commerce State Machines & Business Rules",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:08:11.909Z",
+      "path": "docs/baseline/spec/s02.md",
+      "sha256": "c11cefbaac4f8d4a2a644622d7d1384f7b6617b85168a6e4f0e5458c13d90ad8"
+    },
+    {
+      "id": "S03",
+      "url": "https://app.notion.com/p/424eca0ebecb81a787b5f82eead0e3e6",
+      "title": "🔐 S03 · Admin, Authorization, Audit & Notifications",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:08:15.215Z",
+      "path": "docs/baseline/spec/s03.md",
+      "sha256": "9c9352e7dcee5ad9a595a66f1a088037ac7db1c8946483873573a8fe6b73da0a"
+    },
+    {
+      "id": "S04",
+      "url": "https://app.notion.com/p/424eca0ebecb81838f2ccaf8edb6480e",
+      "title": "🧩 S04 · Logical Data & Interaction Contracts",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:08:13.455Z",
+      "path": "docs/baseline/spec/s04.md",
+      "sha256": "89452f97a2299f151638f54ecfd6cc4a103c5d47bbf1b357607d93fe0d0b3b69"
+    },
+    {
+      "id": "S05",
+      "url": "https://app.notion.com/p/424eca0ebecb81fe961bd0b35e750c1e",
+      "title": "📊 S05 · Data Engineering & Analytics Specification",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:08:17.105Z",
+      "path": "docs/baseline/spec/s05.md",
+      "sha256": "49b518e794470e03f23c4c480a0533a8022548153c9dedb525444881e3134aee"
+    },
+    {
+      "id": "S06",
+      "url": "https://app.notion.com/p/424eca0ebecb81778aa1f659763af5ac",
+      "title": "✅ S06 · Acceptance Tests, NFR & Traceability",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:08:19.049Z",
+      "path": "docs/baseline/spec/s06.md",
+      "sha256": "ee9bbf614a55aecdca5c3c425e98aba09bd310a23b0bfec1cb2f4a19519b2f28"
+    },
+    {
+      "id": "S07",
+      "url": "https://app.notion.com/p/424eca0ebecb81749822f36036737397",
+      "title": "🗂️ S07 · Decision Register & Specification Governance",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:08:07.803Z",
+      "path": "docs/baseline/spec/s07.md",
+      "sha256": "01ec02574614b1b2ec1fc80d322adb11cf9d36223173300218f66a5a04c0310a"
+    },
+    {
+      "id": "S08",
+      "url": "https://app.notion.com/p/424eca0ebecb81eca009e825e8108e16",
+      "title": "💳 S08 · Mock Payment Gateway Specification",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:07:33.222Z",
+      "path": "docs/baseline/spec/s08.md",
+      "sha256": "cddec9363e92e9faacbaad85d239867f7f17ab36f78c6376605cd85510d3b0c3"
+    },
+    {
+      "id": "S09",
+      "url": "https://app.notion.com/p/424eca0ebecb81e9ad9be3152effc79f",
+      "title": "🔗 S09 · Domain Invariants & Cross-State Transition Matrix",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:07:35.167Z",
+      "path": "docs/baseline/spec/s09.md",
+      "sha256": "f0d098e061d0dc04b9ed7f2a9097005c7d55d52db82b77106d3051795e8af0cb"
+    },
+    {
+      "id": "S10",
+      "url": "https://app.notion.com/p/424eca0ebecb81fb928de1444b81a371",
+      "title": "📏 S10 · Validation & Business Error Dictionary",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:02:05.091Z",
+      "path": "docs/baseline/spec/s10.md",
+      "sha256": "54777b4de39401430aea1d3d190df4c278ec89422fb527704544920c738d0cc3"
+    },
+    {
+      "id": "S11",
+      "url": "https://app.notion.com/p/424eca0ebecb81a4812fcfa853f2d4ab",
+      "title": "📨 S11 · Domain Event & Notification Catalog",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:02:52.853Z",
+      "path": "docs/baseline/spec/s11.md",
+      "sha256": "9c8f957c9b1f42521fc778b1eb87987d913df3e2d46bc46b994b7921e9c9b8e8"
+    },
+    {
+      "id": "S12",
+      "url": "https://app.notion.com/p/424eca0ebecb81959866c679147b4086",
+      "title": "🧪 S12 · Detailed Acceptance Scenarios & Traceability",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:02:52.853Z",
+      "path": "docs/baseline/spec/s12.md",
+      "sha256": "35f1cb5f96b0f4700704ad121193051f104a9616ddfc86dfec6e45440b2f6734"
+    },
+    {
+      "id": "A01",
+      "url": "https://app.notion.com/p/424eca0ebecb81b4acb2c092f94048f8",
+      "title": "🧱 A01 · System Context, Containers & Modules",
+      "version": "1.2",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:04:23.822Z",
+      "path": "docs/baseline/architecture/a01.md",
+      "sha256": "dfa37d349cd2d91c187d7b06a99c8ef997063b06a050c19f5343905bda170b6a"
+    },
+    {
+      "id": "A02",
+      "url": "https://app.notion.com/p/424eca0ebecb81f4b964e2259c6bfff7",
+      "title": "🗃️ A02 · OLTP Data & Transaction Design",
+      "version": "1.2",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:04:22.179Z",
+      "path": "docs/baseline/architecture/a02.md",
+      "sha256": "83f5a1071d5045e7075d1b7064b474053121502b560a5b41fd5a443b55e1b6b4"
+    },
+    {
+      "id": "A03",
+      "url": "https://app.notion.com/p/424eca0ebecb818193bec52992a511f2",
+      "title": "🔌 A03 · REST API, Frontend & Integration Contracts",
+      "version": "1.2",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:04:25.465Z",
+      "path": "docs/baseline/architecture/a03.md",
+      "sha256": "2a051762695c7088774bb7f2da7a4593a51bb61178608bf683dbd75491318d0d"
+    },
+    {
+      "id": "A04",
+      "url": "https://app.notion.com/p/424eca0ebecb81f0aaf7d6cf089de74c",
+      "title": "💳 A04 · Mock Payment Gateway & Reliable Background Jobs",
+      "version": "1.2",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:04:27.731Z",
+      "path": "docs/baseline/architecture/a04.md",
+      "sha256": "c14caca34bd1b53eef2b949906e6fdc633939f8c27f827e88f7ec40760b7bad3"
+    },
+    {
+      "id": "A05",
+      "url": "https://app.notion.com/p/424eca0ebecb81a5b6afd6c241afb4fe",
+      "title": "📊 A05 · Data Platform & BI Architecture",
+      "version": "1.2",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:04:41.255Z",
+      "path": "docs/baseline/architecture/a05.md",
+      "sha256": "a8962dee680ffe2a7e1134ecc3bd3bd32cd163186675f156b486721ffb14bbce"
+    },
+    {
+      "id": "A06",
+      "url": "https://app.notion.com/p/424eca0ebecb815a93b7da9d6a70d537",
+      "title": "🛡️ A06 · Security, Deployment & Operations",
+      "version": "1.2",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:04:39.633Z",
+      "path": "docs/baseline/architecture/a06.md",
+      "sha256": "a9f1c7db1a2584d0c04b91892d456027c7898fab945452c066fd60eef8034583"
+    },
+    {
+      "id": "A07",
+      "url": "https://app.notion.com/p/424eca0ebecb81b08583c705a085372d",
+      "title": "✅ A07 · Test Architecture & Technical Traceability",
+      "version": "1.2",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:04:44.455Z",
+      "path": "docs/baseline/architecture/a07.md",
+      "sha256": "4121644d0560c42b017776c6824f14a8421b4d4fbb65a43dbb94949f8ab038d6"
+    },
+    {
+      "id": "A08",
+      "url": "https://app.notion.com/p/424eca0ebecb81ed986dc21cbaf9d650",
+      "title": "🗂️ A08 · ADR Register & Scaffolding Handoff",
+      "version": "1.2",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:04:42.992Z",
+      "path": "docs/baseline/architecture/a08.md",
+      "sha256": "c101355df10e6586e54f8797432294003399c877434c9b5b3b5444c16210a8ad"
+    },
+    {
+      "id": "SC01",
+      "url": "https://app.notion.com/p/424eca0ebecb815abc4ef071639667f9",
+      "title": "📁 SC01 · Monorepo Structure, Boundaries & Coding Standards",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:05:10.773Z",
+      "path": "docs/baseline/scaffolding/sc01.md",
+      "sha256": "9ed6befe769765626f13331f498daed5853a416fd1eeb0a55a718b37d136e7e9"
+    },
+    {
+      "id": "SC02",
+      "url": "https://app.notion.com/p/424eca0ebecb818385f4f5823188de97",
+      "title": "⚙️ SC02 · Toolchain, Aspire AppHost & Local Environment",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:05:16.532Z",
+      "path": "docs/baseline/scaffolding/sc02.md",
+      "sha256": "595479bd59acc638eae3e703977b656ff0ff6557222068fa2e2852199483f239"
+    },
+    {
+      "id": "SC03",
+      "url": "https://app.notion.com/p/424eca0ebecb814bb206f41fc7c739f9",
+      "title": "🗄️ SC03 · API Contracts, Database Migrations & Commerce Scaffolding",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:05:09.049Z",
+      "path": "docs/baseline/scaffolding/sc03.md",
+      "sha256": "4772cde9c863d114a0009e7f652d4a42b71f4b310bbeed6e432d7094aeb1a6d2"
+    },
+    {
+      "id": "SC04",
+      "url": "https://app.notion.com/p/424eca0ebecb81108397eec5c889af94",
+      "title": "📊 SC04 · Data Engineering, Warehouse & BI Bootstrap",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:05:12.314Z",
+      "path": "docs/baseline/scaffolding/sc04.md",
+      "sha256": "714a48c1f5738f1c78a1f820aa6ad3cf5b8faa971f784eb552debb8bd9f6da8a"
+    },
+    {
+      "id": "SC05",
+      "url": "https://app.notion.com/p/424eca0ebecb8144968fe0a24c241735",
+      "title": "🧪 SC05 · Test Harness, CI, Observability & Operations",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:08:20.876Z",
+      "path": "docs/baseline/scaffolding/sc05.md",
+      "sha256": "21b5fb102267a569c1cab1e4c01042703fe4723cfe667c8bac659cfcb2cbcb20"
+    },
+    {
+      "id": "SC06",
+      "url": "https://app.notion.com/p/424eca0ebecb811098b7e1854b46eb0b",
+      "title": "🤖 SC06 · Agent Context, Bootstrap Backlog & G3 Exit Gates",
+      "version": "1.1",
+      "baselineDate": "2026-11-26",
+      "lastEditedAt": "2026-11-26T11:05:18.223Z",
+      "path": "docs/baseline/scaffolding/sc06.md",
+      "sha256": "744fc41c7e055cf4a9b46211456bbf776b158914e1ab9bc137e70b1707d93820"
+    }
+  ]
+}

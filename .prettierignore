@@ -1,0 +1,6 @@
+docs/baseline/
+pnpm-lock.yaml
+**/generated/
+**/dist/
+**/.next/
+**/.aspire/
