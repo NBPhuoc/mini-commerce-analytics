@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import pins from '../../../infra/versions.lock.json' with { type: 'json' };
+import pg from '../../../apps/merchant-api/node_modules/pg/lib/index.js';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const passwords = Object.fromEntries(['postgres', 'merchant_migrator', 'merchant_runtime', 'merchant_extractor', 'mock_migrator', 'mock_runtime'].map((x) => [x, randomBytes(24).toString('hex')]));
+const container = `mec-m3-placement-${randomBytes(8).toString('hex')}`;
+function docker(...args) {
+  const result = spawnSync('docker', args, { cwd: root, encoding: 'utf8', env: { ...process.env, POSTGRES_PASSWORD: passwords.postgres } });
+  if (result.status !== 0) throw new Error(`docker ${args[0]} failed: ${result.stderr}`);
+  return result.stdout.trim();
+}
+function run(file, env) {
+  const result = spawnSync(process.execPath, [file], { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
+  if (result.status !== 0) throw new Error(`${file} failed: ${result.stderr}`);
+}
+const url = (role, port) => `postgresql://${role}:${passwords[role]}@127.0.0.1:${port}/postgres`;
+let started = false, admin, quoteApp, orderApp;
+try {
+  const image = pins.images.postgres;
+  docker('run', '-d', '--name', container, '-e', 'POSTGRES_PASSWORD', '-p', '127.0.0.1::5432', `${image.repository}:${image.tag}@${image.digest}`);
+  started = true;
+  const port = docker('port', container, '5432/tcp').split(':').at(-1);
+  for (let i = 0; i < 60; i++) {
+    admin = new pg.Client({ connectionString: url('postgres', port) });
+    try { await admin.connect(); break; } catch { await new Promise((resolve) => setTimeout(resolve, 500)); }
+  }
+  const env = { APP_ENV: 'test', BOOTSTRAP_ADMIN_DATABASE_URL: url('postgres', port), MERCHANT_MIGRATOR_PASSWORD: passwords.merchant_migrator, MERCHANT_RUNTIME_PASSWORD: passwords.merchant_runtime, MERCHANT_EXTRACTOR_PASSWORD: passwords.merchant_extractor, MOCK_MIGRATOR_PASSWORD: passwords.mock_migrator, MOCK_RUNTIME_PASSWORD: passwords.mock_runtime };
+  run('infra/postgres/oltp/bootstrap.mjs', env);
+  run('scripts/migrate.mjs', { ...env, MERCHANT_MIGRATOR_DATABASE_URL: url('merchant_migrator', port), MOCK_MIGRATOR_DATABASE_URL: url('mock_migrator', port) });
+  process.env.APP_ENV = 'test'; process.env.MERCHANT_DATABASE_URL = url('merchant_runtime', port);
+  process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_ISSUER = 'm3-placement'; process.env.JWT_AUDIENCE = 'm3-placement';
+  const { NestFactory } = await import('../../../apps/merchant-api/node_modules/@nestjs/core/index.js');
+  const { CheckoutModule } = await import('../../../apps/merchant-api/dist/modules/checkout/checkout.module.js');
+  const { OrderPlacementModule } = await import('../../../apps/merchant-api/dist/modules/orders/order-placement.module.js');
+  const { signAccessToken } = await import('../../../apps/merchant-api/dist/modules/identity/identity-token.js');
+  const category = randomUUID(), product = randomUUID(), sku = randomUUID();
+  await admin.query("INSERT INTO merchant.store_settings (locality,shipping_fee_vnd) VALUES ('TP.HCM',10)");
+  await admin.query("INSERT INTO merchant.categories (id,name,status) VALUES ($1,'Category','ACTIVE')", [category]);
+  await admin.query("INSERT INTO merchant.products (id,category_id,name,description,status) VALUES ($1,$2,'Product','','ACTIVE')", [product, category]);
+  await admin.query("INSERT INTO merchant.skus (id,product_id,code,attributes,price_vnd,status) VALUES ($1,$2,'SKU-1','{}',100,'ACTIVE')", [sku, product]);
+  await admin.query('INSERT INTO merchant.inventory_balances (sku_id,physical,reserved) VALUES ($1,1,0)', [sku]);
+  async function customer(index) {
+    const account = randomUUID(), address = randomUUID(), cart = randomUUID();
+    await admin.query("INSERT INTO merchant.accounts (id,email_normalized,password_hash,display_name) VALUES ($1,$2,'synthetic','Synthetic')", [account, `placement${index}@example.invalid`]);
+    await admin.query("INSERT INTO merchant.account_roles (account_id,role_code) VALUES ($1,'CUSTOMER')", [account]);
+    const session = (await admin.query("INSERT INTO merchant.sessions (account_id,expires_at) VALUES ($1,clock_timestamp()+interval '1 day') RETURNING id", [account])).rows[0].id;
+    await admin.query("INSERT INTO merchant.addresses (id,account_id,recipient,phone,locality,detail) VALUES ($1,$2,'Synthetic','12345678','TP.HCM','Synthetic')", [address, account]);
+    await admin.query('INSERT INTO merchant.carts (id,account_id) VALUES ($1,$2)', [cart, account]);
+    await admin.query('INSERT INTO merchant.cart_lines (cart_id,sku_id,slot,quantity,observed_price_vnd) VALUES ($1,$2,1,1,100)', [cart, sku]);
+    return { account, address, cart, session, token: signAccessToken(account, session) };
+  }
+  const customers = await Promise.all([customer(1), customer(2)]);
+  quoteApp = await NestFactory.create(CheckoutModule, { logger: false }); await quoteApp.listen(0, '127.0.0.1');
+  orderApp = await NestFactory.create(OrderPlacementModule, { logger: false }); await orderApp.listen(0, '127.0.0.1');
+  const quoteUrl = `http://127.0.0.1:${quoteApp.getHttpServer().address().port}/api/v1/checkout/quotes`;
+  const orderUrl = `http://127.0.0.1:${orderApp.getHttpServer().address().port}/api/v1/orders`;
+  async function request(url, customer, body, key) {
+    const response = await fetch(url, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${customer.token}`, ...(body ? { 'content-type': 'application/json', 'idempotency-key': key } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    return { status: response.status, body: await response.json() };
+  }
+  const quotes = await Promise.all(customers.map((c) => request(quoteUrl, c, { cartVersion: '1', addressId: c.address, addressVersion: '1', orderNote: 'synthetic note' }, randomUUID())));
+  for (const quote of quotes) assert.equal(quote.status, 201, JSON.stringify(quote.body));
+  const keys = [randomUUID(), randomUUID()];
+  const bodies = quotes.map(({ body }) => ({ quoteId: body.id, quoteVersion: '1', confirmFingerprint: body.fingerprint }));
+  const results = await Promise.all(customers.map((c, i) => request(orderUrl, c, bodies[i], keys[i])));
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
+  const winner = results.findIndex((r) => r.status === 201), loser = 1 - winner;
+  const created = results[winner].body;
+  assert.equal(created.total, '110'); assert.equal(created.status, 'AWAITING_PAYMENT');
+  assert.equal(Date.parse(created.paymentDeadline) - Date.parse(created.createdAt), 900000);
+  const replay = await request(orderUrl, customers[winner], { ...bodies[winner], paymentMethod: 'ONLINE_MOCK' }, keys[winner]);
+  assert.equal(replay.status, 200); assert.deepEqual(replay.body, created);
+  const lookup = await request(`${orderUrl}/operations/${keys[winner]}`, customers[winner]);
+  assert.deepEqual(lookup.body, { status: 'COMPLETED', order: created });
+  assert.equal((await request(`${orderUrl}/operations/${keys[winner]}`, customers[loser])).status, 404);
+  const conflict = await request(orderUrl, customers[winner], { ...bodies[winner], confirmFingerprint: '0'.repeat(64) }, keys[winner]);
+  assert.equal(conflict.body.code, 'IDEMPOTENCY_CONFLICT');
+  assert.equal((await request(orderUrl, customers[loser], bodies[loser], keys[loser])).body.code, results[loser].body.code);
+  const state = await admin.query(`SELECT (SELECT reserved FROM merchant.inventory_balances WHERE sku_id=$1) AS reserved,
+    (SELECT count(*)::int FROM merchant.orders) AS orders, (SELECT count(*)::int FROM merchant.reservations) AS reservations,
+    (SELECT count(*)::int FROM merchant.stock_movements) AS movements, (SELECT count(*)::int FROM merchant.payment_obligations) AS obligations,
+    (SELECT count(*)::int FROM merchant.business_events WHERE event_type='OrderPlaced') AS events,
+    (SELECT count(*)::int FROM merchant.business_event_deliveries) AS deliveries,
+    (SELECT count(*)::int FROM merchant.cart_lines WHERE cart_id=$2) AS winner_lines,
+    (SELECT count(*)::int FROM merchant.cart_lines WHERE cart_id=$3) AS loser_lines`, [sku, customers[winner].cart, customers[loser].cart]);
+  assert.deepEqual(state.rows[0], { reserved: 1, orders: 1, reservations: 1, movements: 1, obligations: 1, events: 1, deliveries: 1, winner_lines: 0, loser_lines: 1 });
+  const journal = await admin.query("SELECT entity FROM merchant.change_journal WHERE revision=(SELECT max(revision) FROM merchant.change_journal) ORDER BY entity");
+  assert.deepEqual(journal.rows.map((r) => r.entity), ['inventory_balance', 'order', 'order_line', 'stock_movement']);
+  const saved = await admin.query("SELECT result_body FROM merchant.operation_keys WHERE actor_id=$1 AND action='checkout.place' AND key=$2", [customers[winner].account, keys[winner]]);
+  const deadlineMatch = await admin.query('SELECT r.expires_at = o.payment_deadline AS matches FROM merchant.reservations r JOIN merchant.order_lines l ON l.id=r.order_line_id JOIN merchant.orders o ON o.id=l.order_id');
+  assert.equal(deadlineMatch.rows[0].matches, true);
+  assert.equal(saved.rows[0].result_body, null);
+  console.log('M3 order placement PostgreSQL acceptance passed');
+} finally {
+  if (quoteApp) await quoteApp.close(); if (orderApp) await orderApp.close(); if (admin) await admin.end();
+  if (started) docker('rm', '-f', container);
+}
