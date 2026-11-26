@@ -51,11 +51,11 @@ FR-05,FR-05.D,S12,ADR-04,T08,M3,integration,,planned,,
 FR-05,FR-05.D,S12,ADR-04,T09,M3,integration,,planned,,
 FR-05,FR-05.D,S12,ADR-04,T48,M3,integration,,planned,,
 FR-06,FR-06.A,S12,ADR-04,T07,M3–4,integration,,planned,,
-FR-06,FR-06.A,S12,ADR-04,T49,M3–4,integration,,planned,,
+FR-06,FR-06.A,S12,ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 FR-06,FR-06.B,S12,ADR-04,T07,M3–4,integration,,planned,,
 FR-06,FR-06.B,S12,ADR-04,T48,M3–4,integration,,planned,,
 FR-06,FR-06.C,S12,ADR-04,T03,M3–4,integration,,planned,,
-FR-06,FR-06.C,S12,ADR-04,T49,M3–4,integration,,planned,,
+FR-06,FR-06.C,S12,ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 FR-06,FR-06.D,S12,ADR-04,T10,M3–4,integration,tests/integration/m3-live/cart-quote.mjs,pass,docs/evidence/m3.md,
 FR-06,FR-06.D,S12,ADR-04,T32,M3–4,integration,,planned,,
 FR-06,FR-06.D,S12,ADR-04,PG-24,M3–4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
@@ -63,8 +63,8 @@ FR-06,FR-06.E,S12,ADR-04,T08,M3–4,integration,,planned,,
 FR-06,FR-06.E,S12,ADR-04,T09,M3–4,integration,,planned,,
 FR-06,FR-06.F,S12,ADR-04,T10,M3–4,integration,tests/e2e/m3/checkout.mjs,pass,docs/evidence/m3.md,
 FR-06,FR-06.F,S12,ADR-04,T32,M3–4,integration,,planned,,
-FR-06,FR-06.F,S12,ADR-04,T55,M3–4,integration,,planned,,
-FR-06,FR-06.G,S12,ADR-04,T49,M3–4,integration,,planned,,
+FR-06,FR-06.F,S12,ADR-04,T55,M3–4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
+FR-06,FR-06.G,S12,ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 FR-06,FR-06.G,S12,ADR-04,PG-27,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
 FR-07,FR-07.A,S12,ADR-04,T09,M2–4,integration,,planned,,
 FR-07,FR-07.A,S12,ADR-04,AX-01,M2–4,integration,,planned,,
@@ -102,7 +102,7 @@ FR-08,FR-08.F,S12,ADR-04,T54,M3–4,integration,,planned,,
 FR-08,FR-08.F,S12,ADR-04,PG-15,M3–4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Packed prepaid order was cancelled before handover; one full refund obligation with one release and zero consumption.
 FR-08,FR-08.F,S12,ADR-04,PG-17,M3–4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,A real provider pending refund produced zero confirmations until verified query and then exactly one full ledger entry.
 FR-09,FR-09.A,S12,ADR-16,T19,M4,integration,,planned,,
-FR-09,FR-09.A,S12,ADR-16,T49,M4,integration,,planned,,
+FR-09,FR-09.A,S12,ADR-16,T49,M4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 FR-09,FR-09.A,S12,ADR-16,PG-27,M4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
 FR-09,FR-09.A,S12,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-09,FR-09.B,S12,ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
@@ -114,7 +114,7 @@ FR-09,FR-09.C,S12,ADR-16,T14,M4,integration,,planned,,
 FR-09,FR-09.C,S12,ADR-16,PG-08,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Parallel signed callbacks both returned 204 with one ingress receipt settlement and SENT notification and exact stock and reservation.
 FR-09,FR-09.C,S12,ADR-16,PG-09,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Actual dispatcher signed and delivered the original stale failure again after verified capture. Confirmed payment stock and refund snapshots stayed identical.
 FR-09,FR-09.C,S12,ADR-16,PG-31,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Scoped lookup returned the same immutable provider receipt. A contradictory signed claim was quarantined with one audit and unchanged money and stock.
-FR-09,FR-09.D,S12,ADR-16,T55,M4,integration,,planned,,
+FR-09,FR-09.D,S12,ADR-16,T55,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
 FR-09,FR-09.D,S12,ADR-16,PG-03,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted decline retained original deadline and hold with zero receipts and a new attempt before expiry.
 FR-09,FR-09.D,S12,ADR-16,PG-04,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted cancel affected the attempt only and successfully allowed a new attempt with original deadline.
 FR-09,FR-09.D,S12,ADR-16,PG-05,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Actual pending provider transaction prevented a fresh attempt. Decline enabled retry and unverified provider success held the merchant unpaid.
@@ -138,7 +138,7 @@ FR-09,FR-09.G,S12,ADR-16,PG-15,M4,integration,tests/integration/m4-paid-cancella
 FR-09,FR-09.G,S12,ADR-16,PG-16,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-09,FR-09.H,S12,ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-09,FR-09.H,S12,ADR-16,T54,M4,integration,,planned,,
-FR-09,FR-09.H,S12,ADR-16,T55,M4,integration,,planned,,
+FR-09,FR-09.H,S12,ADR-16,T55,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
 FR-09,FR-09.H,S12,ADR-16,PG-31,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Scoped lookup returned the same immutable provider receipt. A contradictory signed claim was quarantined with one audit and unchanged money and stock.
 FR-09,FR-09.H,S12,ADR-16,PG-32,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Replay of mismatched capture produced one receipt and full refund while late capture after expiry/cancellation never occupied released stock again.
 FR-09,FR-09.I,S12,ADR-16,T15,M4,integration,,planned,,
@@ -248,7 +248,7 @@ FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T31,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T32,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T47,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T48,M3–4,integration,,planned,,
-FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T49,M3–4,integration,,planned,,
+FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,PG-24,M3–4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,PG-27,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
 FR-07,,"S06/SPEC-07,28",ADR-04,T09,M2–4,integration,,planned,,
@@ -279,7 +279,7 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T19,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T50,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T54,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T55,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T55,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-03,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted decline retained original deadline and hold with zero receipts and a new attempt before expiry.
@@ -471,13 +471,13 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06/S12,,T46,M1–6,integration,,planned,,
 ,,S06/S12,,T47,M1–6,integration,,planned,,
 ,,S06/S12,,T48,M1–6,integration,,planned,,
-,,S06/S12,,T49,M1–6,integration,,planned,,
+,,S06/S12,,T49,M1–6,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 ,,S06/S12,,T50,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
 ,,S06/S12,,T51,M1–6,integration,,planned,,
 ,,S06/S12,,T52,M1–6,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 ,,S06/S12,,T53,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 ,,S06/S12,,T54,M1–6,integration,,planned,,
-,,S06/S12,,T55,M1–6,integration,,planned,,
+,,S06/S12,,T55,M1–6,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
 ,,S06/S12,,T56,M1–6,integration,,planned,,
 ,,S06/S12,,T57,M1–6,integration,,planned,,
 ,,S06/S12,,T58,M1–6,integration,,planned,,
