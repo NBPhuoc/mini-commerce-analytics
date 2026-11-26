@@ -35,7 +35,24 @@ try {
     assert.equal((await bi()).status, 503);
     return bi;
   });
-  assert.equal((await read()).status, 200);
+  ctx.docker(
+    [
+      'exec',
+      ctx.containers.dagsterCode,
+      'dagster',
+      'job',
+      'execute',
+      '-m',
+      'mec_elt.definitions',
+      '-j',
+      'operational_pipeline_job',
+    ],
+    { timeout: 100_000 },
+  );
+  const current = await read();
+  assert.equal(current.status, 200);
+  assert.equal(current.data.state, 'current');
+  assert(BigInt(current.data.publication.cutoffRevision) > 0n);
   console.log(
     'PASS T46 real BI database outage left catalog, checkout, verified payment and paid fulfillment available',
   );
