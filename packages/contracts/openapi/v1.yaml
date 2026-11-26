@@ -19,6 +19,12 @@ tags:
     description: Admin-only account status and explicit role grants.
   - name: Audit
     description: Immutable, privacy-filtered administrative audit.
+  - name: Catalog
+    description: Public active category and product discovery.
+  - name: Admin catalog
+    description: Catalog writes require catalog.manage, granted explicitly to Operator and Admin.
+  - name: Admin inventory
+    description: Inventory reads and adjustments require inventory.read and inventory.adjust grants respectively.
 paths:
   /health/live:
     get:
@@ -558,6 +564,547 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/categories:
+    get:
+      operationId: listPublicCategories
+      summary: List active categories for public discovery.
+      tags: [Catalog]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Active categories only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CategoryPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+  /api/v1/products:
+    get:
+      operationId: searchPublicProducts
+      summary: Search active products with intersecting filters evaluated on one SKU.
+      description: Draft products are never disclosed. Price and availability filters qualify the same active SKU. Stable sort uses product ID as final tie-break; price sort uses minimum active SKU price. Default page size 20, maximum 100.
+      tags: [Catalog]
+      security: []
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string, maxLength: 200 }
+        - in: query
+          name: categoryId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: minPrice
+          schema: { $ref: '#/components/schemas/VndAmount' }
+        - in: query
+          name: maxPrice
+          schema: { $ref: '#/components/schemas/VndAmount' }
+        - in: query
+          name: available
+          schema: { type: boolean }
+        - in: query
+          name: sort
+          schema:
+            {
+              type: string,
+              enum: [newest, priceAsc, priceDesc],
+              default: newest,
+            }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Stable page of public product cards and matching variants.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+  /api/v1/products/{productId}:
+    get:
+      operationId: getPublicProduct
+      summary: Read active product detail or a safe unavailable response for an inactive product.
+      description: Draft products return generic NOT_FOUND and reveal no details. Inactive and archived products return only their ID, INACTIVE availability state, and unavailable message; no draft fields, variants or images.
+      tags: [Catalog]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Active detail or safe unavailable projection.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicProductDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/admin/categories:
+    get:
+      operationId: listAdminCategories
+      summary: List categories for catalog management.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - in: query
+          name: status
+          schema: { $ref: '#/components/schemas/CategoryStatus' }
+      responses:
+        '200':
+          description: Category page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CategoryPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createAdminCategory
+      summary: Create a category.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryInput' }
+      responses:
+        '201':
+          description: Category created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/categories/{categoryId}:
+    parameters:
+      - $ref: '#/components/parameters/CategoryId'
+    patch:
+      operationId: updateAdminCategory
+      summary: Update category name.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryInput' }
+      responses:
+        '200':
+          description: Category updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/categories/{categoryId}/activation:
+    put:
+      operationId: setAdminCategoryActivation
+      summary: Activate or deactivate a category.
+      description: Deactivation conflicts while active products reference this category. Referenced categories are never hard-deleted.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CategoryId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryActivation' }
+      responses:
+        '200':
+          description: Category status changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/products:
+    get:
+      operationId: listAdminProducts
+      summary: Search and page catalog products for administration.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string, maxLength: 200 }
+        - in: query
+          name: categoryId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { $ref: '#/components/schemas/ProductStatus' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Admin product page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProductPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createAdminProduct
+      summary: Create a product draft.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductInput' }
+      responses:
+        '201':
+          description: Draft created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProduct' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/products/{productId}:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    get:
+      operationId: getAdminProduct
+      summary: Read product and management metadata.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Product management detail.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProduct' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateAdminProduct
+      summary: Update product name, description, or category.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductInput' }
+      responses:
+        '200':
+          description: Product updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProduct' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/products/{productId}/activation:
+    put:
+      operationId: setAdminProductActivation
+      summary: Activate or deactivate a product.
+      description: Activation requires an active category, at least one valid active SKU, and at least one valid image. Deactivation makes every SKU unavailable without changing order snapshots or reservations.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductActivation' }
+      responses:
+        '200':
+          description: Product status changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProduct' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/products/{productId}/archive:
+    post:
+      operationId: archiveAdminProduct
+      summary: Archive a product without deleting referenced history.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionedReason' }
+      responses:
+        '200':
+          description: Product archived.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminProduct' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/products/{productId}/skus:
+    post:
+      operationId: createAdminSku
+      summary: Add a uniquely coded SKU and canonical variant to a product.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SkuInput' }
+      responses:
+        '201':
+          description: SKU created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sku' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/skus/{skuId}:
+    parameters:
+      - $ref: '#/components/parameters/SkuId'
+    patch:
+      operationId: updateAdminSku
+      summary: Update SKU code, attributes, price, or status.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SkuInput' }
+      responses:
+        '200':
+          description: SKU updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sku' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/skus/{skuId}/archive:
+    post:
+      operationId: archiveAdminSku
+      summary: Archive a SKU without deleting order or movement history.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SkuId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionedReason' }
+      responses:
+        '200':
+          description: SKU archived.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sku' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/products/{productId}/images:
+    post:
+      operationId: uploadAdminProductImage
+      summary: Upload a validated image to the private catalog bucket.
+      description: API validates actual JPEG/PNG/WebP magic bytes, maximum 5 MiB and eight images per product. Failed replacement retains the prior valid image. Object storage is private RustFS; never accept object keys or storage URLs from clients.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file, position]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  maxLength: 5242880
+                  description: JPEG, PNG, or WebP; maximum 5 MiB; content is magic-byte validated.
+                position: { type: integer, minimum: 0, maximum: 7 }
+      responses:
+        '201':
+          description: Image stored privately and associated with product.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductImage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/products/{productId}/images/{imageId}:
+    delete:
+      operationId: deleteAdminProductImage
+      summary: Remove an image association from a product.
+      description: Does not expose object storage access. Referenced historical product snapshots remain unchanged.
+      tags: [Admin catalog]
+      x-required-permissions: [catalog.manage]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+        - $ref: '#/components/parameters/ImageId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204': { description: Image association removed. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/catalog/images/{imageId}:
+    get:
+      operationId: getPublicCatalogImage
+      summary: Read an allowlisted image for an active public product.
+      description: Resolves only the image ID associated with an active product and streams its stored object through the API; no bucket listing, caller-supplied key, or unrestricted signed URL.
+      tags: [Catalog]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ImageId'
+      responses:
+        '200':
+          description: Image bytes with stored allowlisted image media type.
+          headers:
+            Cache-Control: { schema: { type: string } }
+            X-Content-Type-Options: { schema: { type: string, const: nosniff } }
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/admin/inventory:
+    get:
+      operationId: listAdminInventory
+      summary: List SKU physical, reserved, available, and low-stock balances.
+      description: Available quantity is physical minus reserved. Low-stock is available less than or equal to the SKU threshold.
+      tags: [Admin inventory]
+      x-required-permissions: [inventory.read]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string, maxLength: 200 }
+        - in: query
+          name: lowStock
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Inventory page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/admin/inventory/{skuId}/movements:
+    get:
+      operationId: listAdminInventoryMovements
+      summary: Read immutable movements for one SKU.
+      tags: [Admin inventory]
+      x-required-permissions: [inventory.read]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SkuId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Append-only movement history.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MovementPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/admin/inventory/{skuId}/adjustments:
+    post:
+      operationId: adjustAdminInventory
+      summary: Make an idempotent, audited inventory adjustment.
+      description: Requires explicit inventory.adjust permission (Operator or Admin), reason and expected version. A negative adjustment cannot cross reserved quantity. Physical/reserved balances remain nonnegative signed 32-bit values and movement history is immutable.
+      tags: [Admin inventory]
+      x-required-permissions: [inventory.adjust]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/SkuId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InventoryAdjustment' }
+      responses:
+        '200':
+          description: Adjustment applied; replay returns the original result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryAdjustmentResult' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Stale version, idempotency payload mismatch, or insufficient available stock.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
 components:
   securitySchemes:
     bearerAuth:
@@ -572,6 +1119,34 @@ components:
       required: true
       schema: { type: string, minLength: 32 }
       description: Copy the current frontend CSRF cookie into this header. The server also checks Origin.
+    Page:
+      in: query
+      name: page
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      in: query
+      name: pageSize
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    CategoryId:
+      in: path
+      name: categoryId
+      required: true
+      schema: { type: string, format: uuid }
+    ProductId:
+      in: path
+      name: productId
+      required: true
+      schema: { type: string, format: uuid }
+    SkuId:
+      in: path
+      name: skuId
+      required: true
+      schema: { type: string, format: uuid }
+    ImageId:
+      in: path
+      name: imageId
+      required: true
+      schema: { type: string, format: uuid }
     IdempotencyKey:
       in: header
       name: Idempotency-Key
@@ -843,6 +1418,339 @@ components:
         page: { type: integer, minimum: 1 }
         pageSize: { type: integer, minimum: 1, maximum: 100 }
         total: { type: integer, minimum: 0 }
+    VndAmount:
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,8}|1000000000)$'
+      description: Exact integer Vietnamese đồng in canonical decimal-string form; never JSON floating point.
+    Version:
+      type: string
+      pattern: '^(0|[1-9][0-9]*)$'
+      description: Monotonic entity version as a decimal string.
+    CategoryStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE]
+    ProductStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, INACTIVE, ARCHIVED]
+    SkuStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE, ARCHIVED]
+    Category:
+      type: object
+      additionalProperties: false
+      required: [id, name, status, version, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        status: { $ref: '#/components/schemas/CategoryStatus' }
+        version: { $ref: '#/components/schemas/Version' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CategoryInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+    CategoryActivation:
+      type: object
+      additionalProperties: false
+      required: [status, expectedVersion]
+      properties:
+        status: { $ref: '#/components/schemas/CategoryStatus' }
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+    CategoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Category' } }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    ProductInput:
+      type: object
+      additionalProperties: false
+      required: [name, categoryId]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+        categoryId: { type: string, format: uuid }
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+    ProductActivation:
+      type: object
+      additionalProperties: false
+      required: [status, expectedVersion]
+      properties:
+        status: { type: string, enum: [ACTIVE, INACTIVE] }
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+    VersionedReason:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, reason]
+      properties:
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    SkuAttribute:
+      type: object
+      additionalProperties: false
+      required: [name, value]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        value: { type: string, minLength: 1, maxLength: 64 }
+    SkuInput:
+      type: object
+      additionalProperties: false
+      required: [code, attributes, price, status]
+      properties:
+        code: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        attributes:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/SkuAttribute' }
+        price: { $ref: '#/components/schemas/VndAmount' }
+        status: { $ref: '#/components/schemas/SkuStatus' }
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+    Sku:
+      type: object
+      additionalProperties: false
+      required: [id, productId, code, attributes, price, status, version]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        code: { type: string }
+        attributes:
+          { type: array, items: { $ref: '#/components/schemas/SkuAttribute' } }
+        price: { $ref: '#/components/schemas/VndAmount' }
+        status: { $ref: '#/components/schemas/SkuStatus' }
+        version: { $ref: '#/components/schemas/Version' }
+    ProductImage:
+      type: object
+      additionalProperties: false
+      required: [id, productId, mediaType, position, url]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        mediaType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        position: { type: integer, minimum: 0, maximum: 7 }
+        url: { type: string, format: uri-reference }
+    AdminProduct:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          name,
+          description,
+          categoryId,
+          status,
+          skus,
+          images,
+          version,
+          createdAt,
+          updatedAt,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+        categoryId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ProductStatus' }
+        skus: { type: array, items: { $ref: '#/components/schemas/Sku' } }
+        images:
+          {
+            type: array,
+            maxItems: 8,
+            items: { $ref: '#/components/schemas/ProductImage' },
+          }
+        version: { $ref: '#/components/schemas/Version' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AdminProductPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          { type: array, items: { $ref: '#/components/schemas/AdminProduct' } }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    PublicSku:
+      type: object
+      additionalProperties: false
+      required: [id, code, attributes, price, availability, availableQuantity]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        attributes:
+          { type: array, items: { $ref: '#/components/schemas/SkuAttribute' } }
+        price: { $ref: '#/components/schemas/VndAmount' }
+        availability:
+          { type: string, enum: [AVAILABLE, OUT_OF_STOCK, INACTIVE] }
+        availableQuantity: { type: integer, minimum: 0 }
+    ProductCard:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          name,
+          categoryId,
+          minimumPrice,
+          maximumPrice,
+          skus,
+          images,
+          createdAt,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        categoryId: { type: string, format: uuid }
+        minimumPrice: { $ref: '#/components/schemas/VndAmount' }
+        maximumPrice: { $ref: '#/components/schemas/VndAmount' }
+        skus:
+          type: array
+          description: Active qualifying SKUs when filters are applied; otherwise active SKUs.
+          items: { $ref: '#/components/schemas/PublicSku' }
+        images:
+          { type: array, items: { $ref: '#/components/schemas/ProductImage' } }
+        createdAt: { type: string, format: date-time }
+    ProductPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          { type: array, items: { $ref: '#/components/schemas/ProductCard' } }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    PublicProductDetail:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [availability, id]
+          properties:
+            availability: { type: string, const: INACTIVE }
+            id: { type: string, format: uuid }
+            message: { type: string }
+        - type: object
+          additionalProperties: false
+          required:
+            [availability, id, name, description, categoryId, skus, images]
+          properties:
+            availability: { type: string, const: ACTIVE }
+            id: { type: string, format: uuid }
+            name: { type: string }
+            description: { type: string }
+            categoryId: { type: string, format: uuid }
+            skus:
+              { type: array, items: { $ref: '#/components/schemas/PublicSku' } }
+            images:
+              {
+                type: array,
+                items: { $ref: '#/components/schemas/ProductImage' },
+              }
+    InventoryBalance:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          skuId,
+          skuCode,
+          productId,
+          physical,
+          reserved,
+          available,
+          lowStockThreshold,
+          lowStock,
+          version,
+        ]
+      properties:
+        skuId: { type: string, format: uuid }
+        skuCode: { type: string }
+        productId: { type: string, format: uuid }
+        physical: { type: integer, minimum: 0, maximum: 2147483647 }
+        reserved: { type: integer, minimum: 0, maximum: 2147483647 }
+        available: { type: integer, minimum: 0, maximum: 2147483647 }
+        lowStockThreshold: { type: integer, minimum: 0, maximum: 2147483647 }
+        lowStock: { type: boolean }
+        version: { $ref: '#/components/schemas/Version' }
+    InventoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          {
+            type: array,
+            items: { $ref: '#/components/schemas/InventoryBalance' },
+          }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    MovementReason:
+      type: string
+      enum: [INITIAL_STOCK, RECEIPT, CORRECTION, DAMAGE, LOSS, RETURN_SELLABLE]
+    StockMovement:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          skuId,
+          deltaPhysical,
+          deltaReserved,
+          reasonCode,
+          reason,
+          actorId,
+          occurredAt,
+          balanceAfter,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        skuId: { type: string, format: uuid }
+        deltaPhysical: { type: integer }
+        deltaReserved: { type: integer }
+        reasonCode: { $ref: '#/components/schemas/MovementReason' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        actorId: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        balanceAfter: { $ref: '#/components/schemas/InventoryBalance' }
+    MovementPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items:
+          { type: array, items: { $ref: '#/components/schemas/StockMovement' } }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    InventoryAdjustment:
+      type: object
+      additionalProperties: false
+      required: [deltaPhysical, reasonCode, reason, expectedVersion]
+      properties:
+        deltaPhysical:
+          {
+            type: integer,
+            not: { const: 0 },
+            minimum: -2147483647,
+            maximum: 2147483647,
+          }
+        reasonCode: { $ref: '#/components/schemas/MovementReason' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+    InventoryAdjustmentResult:
+      type: object
+      additionalProperties: false
+      required: [balance, movement]
+      properties:
+        balance: { $ref: '#/components/schemas/InventoryBalance' }
+        movement: { $ref: '#/components/schemas/StockMovement' }
     FieldError:
       type: object
       additionalProperties: false
@@ -867,6 +1775,10 @@ components:
               CONFLICT,
               RATE_LIMITED,
               UNAVAILABLE,
+              INVALID_TRANSITION,
+              INSUFFICIENT_AVAILABLE,
+              IDEMPOTENCY_CONFLICT,
+              NOT_AVAILABLE,
             ]
         message:
           type: string
