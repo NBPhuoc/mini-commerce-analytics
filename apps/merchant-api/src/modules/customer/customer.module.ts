@@ -82,6 +82,7 @@ function presentAddress(row: typeof addresses.$inferSelect) {
     locality: row.locality,
     detail: row.detail,
     isDefault: row.isDefault,
+    version: row.version.toString(),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

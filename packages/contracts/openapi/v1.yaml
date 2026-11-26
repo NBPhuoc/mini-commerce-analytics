@@ -1289,7 +1289,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-  /api/v1/checkout/operations/{key}:
+  /api/v1/orders/operations/{key}:
     get:
       operationId: getOwnOrderOperation
       summary: Resolve an owned checkout operation after an ambiguous response.
@@ -1642,6 +1642,7 @@ components:
           locality,
           detail,
           isDefault,
+          version,
           createdAt,
           updatedAt,
         ]
@@ -1652,6 +1653,7 @@ components:
         detail: { type: string, minLength: 1, maxLength: 500 }
         id: { type: string, format: uuid }
         isDefault: { type: boolean }
+        version: { $ref: '#/components/schemas/Version' }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     AddressList:
@@ -1754,6 +1756,14 @@ components:
       type: string
       pattern: '^(0|[1-9][0-9]{0,8}|1000000000)$'
       description: Exact integer Vietnamese đồng in canonical decimal-string form; never JSON floating point.
+    OrderAmount:
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,12})$'
+      description: Canonical integer VND merchandise subtotal or line total.
+    PositiveOrderAmount:
+      type: string
+      pattern: '^[1-9][0-9]{0,12}$'
+      description: Strictly positive canonical integer VND order total.
     Version:
       type: string
       pattern: '^(0|[1-9][0-9]*)$'
@@ -1764,14 +1774,19 @@ components:
     CartLine:
       type: object
       additionalProperties: false
-      required: [skuId, skuCode, productName, quantity, currentUnitPrice, warnings]
+      required:
+        [skuId, skuCode, productName, quantity, currentUnitPrice, warnings]
       properties:
         skuId: { type: string, format: uuid }
         skuCode: { type: string }
         productName: { type: string }
         quantity: { type: integer, minimum: 1, maximum: 99 }
         currentUnitPrice: { $ref: '#/components/schemas/VndAmount' }
-        warnings: { type: array, items: { $ref: '#/components/schemas/CartLineWarning' } }
+        warnings:
+          {
+            type: array,
+            items: { $ref: '#/components/schemas/CartLineWarning' },
+          }
     Cart:
       type: object
       additionalProperties: false
@@ -1780,7 +1795,12 @@ components:
         id: { type: string, format: uuid }
         ownership: { type: string, enum: [GUEST, CUSTOMER] }
         version: { $ref: '#/components/schemas/Version' }
-        lines: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/CartLine' } }
+        lines:
+          {
+            type: array,
+            maxItems: 50,
+            items: { $ref: '#/components/schemas/CartLine' },
+          }
         unresolvedMerge: { type: boolean }
         updatedAt: { type: string, format: date-time }
     CartLineMutation:
@@ -1797,7 +1817,11 @@ components:
       required: [skuId, reason, guestQuantity, customerQuantity]
       properties:
         skuId: { type: string, format: uuid }
-        reason: { type: string, enum: [QUANTITY_LIMIT, LINE_LIMIT, UNAVAILABLE, PRICE_CHANGED] }
+        reason:
+          {
+            type: string,
+            enum: [QUANTITY_LIMIT, LINE_LIMIT, UNAVAILABLE, PRICE_CHANGED],
+          }
         guestQuantity: { type: integer, minimum: 0, maximum: 99 }
         customerQuantity: { type: integer, minimum: 0, maximum: 99 }
     CartMergeResult:
@@ -1807,7 +1831,11 @@ components:
       properties:
         mergeId: { type: string, format: uuid }
         cart: { $ref: '#/components/schemas/Cart' }
-        conflicts: { type: array, items: { $ref: '#/components/schemas/CartMergeConflict' } }
+        conflicts:
+          {
+            type: array,
+            items: { $ref: '#/components/schemas/CartMergeConflict' },
+          }
         resolved: { type: boolean }
     CartMergeResolution:
       type: object
@@ -1823,7 +1851,12 @@ components:
             required: [skuId, action]
             properties:
               skuId: { type: string, format: uuid }
-              action: { type: string, enum: [KEEP_CUSTOMER, KEEP_GUEST, SET_QUANTITY, DISCARD_GUEST] }
+              action:
+                {
+                  type: string,
+                  enum:
+                    [KEEP_CUSTOMER, KEEP_GUEST, SET_QUANTITY, DISCARD_GUEST],
+                }
               quantity: { type: integer, minimum: 1, maximum: 99 }
     CheckoutQuoteRequest:
       type: object
@@ -1833,6 +1866,7 @@ components:
         cartVersion: { $ref: '#/components/schemas/Version' }
         addressId: { type: string, format: uuid }
         addressVersion: { $ref: '#/components/schemas/Version' }
+        paymentMethod: { type: string, const: ONLINE_MOCK }
         orderNote: { type: string, maxLength: 500 }
     QuoteLine:
       type: object
@@ -1844,11 +1878,27 @@ components:
         productName: { type: string }
         quantity: { type: integer, minimum: 1, maximum: 99 }
         unitPrice: { $ref: '#/components/schemas/VndAmount' }
-        lineTotal: { $ref: '#/components/schemas/VndAmount' }
+        lineTotal: { $ref: '#/components/schemas/OrderAmount' }
     CheckoutQuote:
       type: object
       additionalProperties: false
-      required: [id, version, cartVersion, addressVersion, configVersion, fingerprint, lines, subtotal, shippingFee, total, paymentMethod, address, issuedAt, expiresAt]
+      required:
+        [
+          id,
+          version,
+          cartVersion,
+          addressVersion,
+          configVersion,
+          fingerprint,
+          lines,
+          subtotal,
+          shippingFee,
+          total,
+          paymentMethod,
+          address,
+          issuedAt,
+          expiresAt,
+        ]
       properties:
         id: { type: string, format: uuid }
         version: { $ref: '#/components/schemas/Version' }
@@ -1856,10 +1906,16 @@ components:
         addressVersion: { $ref: '#/components/schemas/Version' }
         configVersion: { $ref: '#/components/schemas/Version' }
         fingerprint: { type: string, pattern: '^[a-f0-9]{64}$' }
-        lines: { type: array, minItems: 1, maxItems: 50, items: { $ref: '#/components/schemas/QuoteLine' } }
-        subtotal: { $ref: '#/components/schemas/VndAmount' }
+        lines:
+          {
+            type: array,
+            minItems: 1,
+            maxItems: 50,
+            items: { $ref: '#/components/schemas/QuoteLine' },
+          }
+        subtotal: { $ref: '#/components/schemas/OrderAmount' }
         shippingFee: { $ref: '#/components/schemas/VndAmount' }
-        total: { type: string, pattern: '^[1-9][0-9]{0,9}$', description: Strictly positive server-derived total. }
+        total: { $ref: '#/components/schemas/PositiveOrderAmount' }
         paymentMethod: { type: string, const: ONLINE_MOCK }
         orderNote: { type: string, maxLength: 500 }
         address:
@@ -1881,6 +1937,7 @@ components:
         quoteId: { type: string, format: uuid }
         quoteVersion: { $ref: '#/components/schemas/Version' }
         confirmFingerprint: { type: string, pattern: '^[a-f0-9]{64}$' }
+        paymentMethod: { type: string, const: ONLINE_MOCK }
     OrderLine:
       type: object
       additionalProperties: false
@@ -1891,25 +1948,50 @@ components:
         productName: { type: string }
         quantity: { type: integer, minimum: 1, maximum: 99 }
         unitPrice: { $ref: '#/components/schemas/VndAmount' }
-        lineTotal: { $ref: '#/components/schemas/VndAmount' }
+        lineTotal: { $ref: '#/components/schemas/OrderAmount' }
     Order:
       type: object
       additionalProperties: false
-      required: [id, orderCode, status, paymentMethod, paymentStatus, lines, subtotal, shippingFee, total, address, createdAt, paymentDeadline, version]
+      required:
+        [
+          id,
+          orderCode,
+          status,
+          paymentMethod,
+          paymentStatus,
+          lines,
+          subtotal,
+          shippingFee,
+          total,
+          address,
+          createdAt,
+          paymentDeadline,
+          version,
+        ]
       properties:
         id: { type: string, format: uuid }
         orderCode: { type: string }
-        status: { type: string, description: Canonical order lifecycle status; initially AWAITING_PAYMENT. }
+        status:
+          {
+            type: string,
+            description: Canonical order lifecycle status; initially AWAITING_PAYMENT.,
+          }
         paymentMethod: { type: string, const: ONLINE_MOCK }
         paymentStatus: { type: string, enum: [UNPAID, SETTLED] }
-        lines: { type: array, items: { $ref: '#/components/schemas/OrderLine' } }
-        subtotal: { $ref: '#/components/schemas/VndAmount' }
+        lines:
+          { type: array, items: { $ref: '#/components/schemas/OrderLine' } }
+        subtotal: { $ref: '#/components/schemas/OrderAmount' }
         shippingFee: { $ref: '#/components/schemas/VndAmount' }
-        total: { type: string, pattern: '^[1-9][0-9]{0,9}$' }
+        total: { $ref: '#/components/schemas/PositiveOrderAmount' }
         orderNote: { type: string, maxLength: 500 }
         address: { $ref: '#/components/schemas/OrderAddress' }
         createdAt: { type: string, format: date-time }
-        paymentDeadline: { type: string, format: date-time, description: 'Immutable original deadline: createdAt plus 15 minutes.' }
+        paymentDeadline:
+          {
+            type: string,
+            format: date-time,
+            description: 'Immutable original deadline: createdAt plus 15 minutes.',
+          }
         version: { $ref: '#/components/schemas/Version' }
     OrderAddress:
       type: object

@@ -815,7 +815,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/checkout/operations/{key}": {
+    "/api/v1/orders/operations/{key}": {
         parameters: {
             query?: never;
             header?: never;
@@ -992,6 +992,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             isDefault: boolean;
+            version: components["schemas"]["Version"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1057,6 +1058,10 @@ export interface components {
         };
         /** @description Exact integer Vietnamese đồng in canonical decimal-string form; never JSON floating point. */
         VndAmount: string;
+        /** @description Canonical integer VND merchandise subtotal or line total. */
+        OrderAmount: string;
+        /** @description Strictly positive canonical integer VND order total. */
+        PositiveOrderAmount: string;
         /** @description Monotonic entity version as a decimal string. */
         Version: string;
         /** @enum {string} */
@@ -1117,6 +1122,8 @@ export interface components {
             /** Format: uuid */
             addressId: string;
             addressVersion: components["schemas"]["Version"];
+            /** @constant */
+            paymentMethod?: "ONLINE_MOCK";
             orderNote?: string;
         };
         QuoteLine: {
@@ -1126,7 +1133,7 @@ export interface components {
             productName: string;
             quantity: number;
             unitPrice: components["schemas"]["VndAmount"];
-            lineTotal: components["schemas"]["VndAmount"];
+            lineTotal: components["schemas"]["OrderAmount"];
         };
         CheckoutQuote: {
             /** Format: uuid */
@@ -1137,10 +1144,9 @@ export interface components {
             configVersion: components["schemas"]["Version"];
             fingerprint: string;
             lines: components["schemas"]["QuoteLine"][];
-            subtotal: components["schemas"]["VndAmount"];
+            subtotal: components["schemas"]["OrderAmount"];
             shippingFee: components["schemas"]["VndAmount"];
-            /** @description Strictly positive server-derived total. */
-            total: string;
+            total: components["schemas"]["PositiveOrderAmount"];
             /** @constant */
             paymentMethod: "ONLINE_MOCK";
             orderNote?: string;
@@ -1160,6 +1166,8 @@ export interface components {
             quoteId: string;
             quoteVersion: components["schemas"]["Version"];
             confirmFingerprint: string;
+            /** @constant */
+            paymentMethod?: "ONLINE_MOCK";
         };
         OrderLine: {
             /** Format: uuid */
@@ -1168,7 +1176,7 @@ export interface components {
             productName: string;
             quantity: number;
             unitPrice: components["schemas"]["VndAmount"];
-            lineTotal: components["schemas"]["VndAmount"];
+            lineTotal: components["schemas"]["OrderAmount"];
         };
         Order: {
             /** Format: uuid */
@@ -1181,9 +1189,9 @@ export interface components {
             /** @enum {string} */
             paymentStatus: "UNPAID" | "SETTLED";
             lines: components["schemas"]["OrderLine"][];
-            subtotal: components["schemas"]["VndAmount"];
+            subtotal: components["schemas"]["OrderAmount"];
             shippingFee: components["schemas"]["VndAmount"];
-            total: string;
+            total: components["schemas"]["PositiveOrderAmount"];
             orderNote?: string;
             address: components["schemas"]["OrderAddress"];
             /** Format: date-time */
