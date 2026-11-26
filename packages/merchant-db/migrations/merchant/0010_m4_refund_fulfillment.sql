@@ -55,6 +55,9 @@ DECLARE r merchant.receipts%ROWTYPE; state text; settled uuid;
 BEGIN
   IF TG_OP = 'UPDATE' THEN
     IF OLD.status = 'CONFIRMED' AND NEW.status <> 'CONFIRMED' THEN RAISE EXCEPTION 'confirmed refund is terminal'; END IF;
+    IF NEW.status = 'CONFIRMED' AND NOT EXISTS (SELECT 1 FROM merchant.confirmed_refunds c WHERE c.refund_id=NEW.id) THEN
+      RAISE EXCEPTION 'confirmed status requires immutable refund evidence';
+    END IF;
     RETURN NEW;
   END IF;
   SELECT * INTO r FROM merchant.receipts WHERE id = NEW.receipt_id;

@@ -133,6 +133,7 @@ export async function verifyM3Order(runtime, extractor, { accountId, skuId, prod
   await runtime.query(refundSql, [refund, lateReceipt, 120, 'LATE']);
   await reject(refundSql, [randomUUID(), lateReceipt, 120, 'LATE'], '23505');
   await runtime.query("UPDATE merchant.refund_obligations SET status='APPROVED',approved_by=$2,approved_at=now(),approval_reason='Synthetic' WHERE id=$1", [refund, accountId]);
+  await reject("UPDATE merchant.refund_obligations SET status='CONFIRMED' WHERE id=$1", [refund], 'P0001');
   const refundAttemptSql = 'INSERT INTO merchant.refund_attempts(id,refund_id,attempt_ref,idempotency_key) VALUES ($1,$2,$3,$4)';
   await runtime.query(refundAttemptSql, [refundAttempt, refund, randomUUID(), randomUUID()]);
   await runtime.query("UPDATE merchant.refund_attempts SET status='VERIFYING' WHERE id=$1", [refundAttempt]);
@@ -141,6 +142,7 @@ export async function verifyM3Order(runtime, extractor, { accountId, skuId, prod
   const confirmedSql = `INSERT INTO merchant.confirmed_refunds(id,refund_id,attempt_id,provider_refund_ref,amount_vnd,provider_effective_at,confirmed_at) VALUES ($1,$2,$3,'refund-1',$4,now(),now())`;
   await reject(confirmedSql, [confirmation, refund, refundAttempt, 119], 'P0001');
   await runtime.query(confirmedSql, [confirmation, refund, refundAttempt, 120]);
+  await runtime.query("UPDATE merchant.refund_obligations SET status='CONFIRMED' WHERE id=$1", [refund]);
   await reject('UPDATE merchant.confirmed_refunds SET amount_vnd=1 WHERE id=$1', [confirmation], '42501');
   await reject("UPDATE merchant.refund_attempts SET status='FAILED' WHERE id=$1", [refundAttempt], 'P0001');
   const shipment = randomUUID(), request = randomUUID();
@@ -149,6 +151,17 @@ export async function verifyM3Order(runtime, extractor, { accountId, skuId, prod
   await reject("INSERT INTO merchant.cancellation_requests(order_id,requested_by,request_reason) VALUES ($1,$2,'Synthetic')", [order2, accountId], '23505');
   await runtime.query("UPDATE merchant.cancellation_requests SET status='REJECTED',decided_by=$2,decision_reason='Synthetic',decided_at=now() WHERE id=$1", [request, accountId]);
   await reject("UPDATE merchant.cancellation_requests SET status='PENDING',decided_by=NULL,decision_reason=NULL,decided_at=NULL WHERE id=$1", [request], 'P0001');
+  const returnedLine = randomUUID(), inspection = randomUUID();
+  await runtime.query(`INSERT INTO merchant.order_lines
+    (id,order_id,sku_id,product_id,category_id,product_name,category_name,sku_code,attributes,quantity,unit_price_vnd,line_total_vnd)
+    VALUES ($1,$2,$3,$4,$5,'Synthetic','Synthetic','SKU_1','{"size":"m"}',1,100,100)`, [returnedLine, order2, skuId, productId, categoryId]);
+  await runtime.query("INSERT INTO merchant.reservations(order_line_id,quantity,status,expires_at) VALUES ($1,1,'CONSUMED',now())", [returnedLine]);
+  await runtime.query("UPDATE merchant.shipments SET status='FAILED',handed_over_at=now() WHERE id=$1", [shipment]);
+  await runtime.query("INSERT INTO merchant.return_inspections(id,shipment_id,effect_ref,actor_id,inspected_at) VALUES ($1,$2,$3,$4,now())", [inspection, shipment, randomUUID(), accountId]);
+  const inspectSql = "INSERT INTO merchant.return_inspection_lines(inspection_id,order_line_id,sellable_quantity,unsellable_quantity,reason) VALUES ($1,$2,$3,$4,'Synthetic')";
+  await reject(inspectSql, [inspection, returnedLine, 2, 0], 'P0001');
+  await runtime.query(inspectSql, [inspection, returnedLine, 1, 0]);
+  await reject(inspectSql, [inspection, returnedLine, 0, 1], 'P0001');
   await runtime.query('SELECT merchant.record_changes($1::jsonb)', [JSON.stringify([{entity:'refund',entity_key:confirmation,version:1,op:'upsert'},{entity:'shipment',entity_key:shipment,version:1,op:'upsert'}])]);
   const projectedRefund = (await extractor.query('SELECT * FROM merchant.refund_projection WHERE id=$1', [confirmation])).rows[0];
   assert.equal(projectedRefund.receipt_id, lateReceipt);

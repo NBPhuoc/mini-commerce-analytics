@@ -382,10 +382,10 @@ serializes on shipment and limits cumulative inspection to the consumed
 reservation quantity. For each positive sellable quantity, lock the balance and
 insert one stock movement with `effect_type='RETURN'`, `effect_ref` equal to
 inspection line ID, delta physical `+sellable_quantity`, delta reserved 0;
-unsellable has no stock effect. Failed delivery itself has no stock effect.
-Only mark RETURN_RECEIVED when every order line is fully accounted; only
-Admin may close it and create the settlement refund. Validate effect code
-against the stock movement constraint before integration.
+unsellable has no stock effect. The existing stock movement check accepts
+`RETURN`. Failed delivery itself has no stock effect. Only mark RETURN_RECEIVED
+when every order line is fully accounted; only Admin may close it and create
+the settlement refund.
 
 `cancellation_requests`: `id`, `order_id`, `requested_by`, `request_reason`,
 `status` (`PENDING`, `APPROVED`, `REJECTED`, `SUPERSEDED`), `decided_by`,
