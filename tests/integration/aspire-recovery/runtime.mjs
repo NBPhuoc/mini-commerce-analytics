@@ -6,6 +6,7 @@ import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createGate } from './gate.mjs';
+import { withQuiescedSource } from './quiescence.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const apphost = 'infra/apphost/apphost.mts';
@@ -350,6 +351,187 @@ export function createRun({ customerHmacKey, pendingReplay = false } = {}) {
           );
           authorize(args[index]);
           return docker(args, options);
+        },
+        async captureWithWritersStopped(action) {
+          const processes = ['merchant-worker', 'merchant-api'];
+          const services = [
+            'dagsterDaemon',
+            'dagsterWeb',
+            'dagsterCode',
+            'metabase',
+          ];
+          const resourcesToStop = [...processes, ...services];
+          const verifyOwnership = () => {
+            verifySession(sessions());
+            const current = describe();
+            for (const [key, name] of Object.entries(profile)) {
+              assert.equal(
+                ownedContainer(current.get(name)?.name ?? '', id).Id,
+                containers[key],
+                'recovery container changed',
+              );
+            }
+            assert.deepEqual(
+              ownedIds().sort(),
+              Object.values(containers).sort(),
+              'unexpected recovery containers',
+            );
+            for (const name of jobs)
+              assert.equal(
+                current.get(name)?.state,
+                'Finished',
+                'bootstrap job not finished',
+              );
+            return current;
+          };
+          const stopped = (state) =>
+            ['Stopped', 'Exited', 'Finished'].includes(state);
+          const verifyStopped = () => {
+            const current = verifyOwnership();
+            for (const name of processes)
+              assert(
+                stopped(current.get(name)?.state),
+                name + ' is not stopped',
+              );
+            for (const key of services)
+              assert(
+                !inspect(containers[key]).State.Running,
+                key + ' is not stopped',
+              );
+            for (const key of ['oltp', 'analytics', 'storage'])
+              assert(
+                inspect(containers[key]).State.Running,
+                key + ' is not running',
+              );
+          };
+          const noClients = () => {
+            for (const key of ['oltp', 'analytics']) {
+              authorize(containers[key]);
+              const count = docker(
+                [
+                  'exec',
+                  '-i',
+                  containers[key],
+                  'psql',
+                  '-U',
+                  'postgres',
+                  '-d',
+                  'postgres',
+                  '-At',
+                  '-v',
+                  'ON_ERROR_STOP=1',
+                ],
+                {
+                  input:
+                    "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid();",
+                },
+              );
+              if (count !== '0') return false;
+            }
+            return true;
+          };
+          return withQuiescedSource(
+            {
+              resources: resourcesToStop,
+              async verifyReady() {
+                const current = verifyOwnership();
+                for (const name of health) {
+                  const resource = current.get(name);
+                  assert(
+                    resource?.state === 'Running' &&
+                      (!resource.healthStatus ||
+                        resource.healthStatus === 'Healthy'),
+                    name + ' is not ready',
+                  );
+                }
+                for (const [key, name] of Object.entries(profile))
+                  assert(
+                    inspect(containers[key]).State.Running,
+                    name + ' is not running',
+                  );
+              },
+              async stop(resource) {
+                verifyOwnership();
+                if (processes.includes(resource)) {
+                  aspire(['resource', resource, 'stop'], env);
+                  await until(
+                    resource + ' stopped',
+                    () => stopped(describe().get(resource)?.state),
+                    30,
+                  );
+                } else {
+                  authorize(containers[resource]);
+                  docker(['stop', '-t', '12', containers[resource]]);
+                  assert(
+                    !inspect(containers[resource]).State.Running,
+                    resource + ' did not stop',
+                  );
+                }
+              },
+              verifyStopped,
+              async verifyNoClients({ immediate = false } = {}) {
+                if (immediate)
+                  assert(noClients(), 'unexpected source database client');
+                else
+                  await until('source database clients drained', noClients, 30);
+              },
+              async start(resource) {
+                verifyOwnership();
+                if (processes.includes(resource)) {
+                  if (stopped(describe().get(resource)?.state))
+                    aspire(['resource', resource, 'start'], env);
+                } else {
+                  authorize(containers[resource]);
+                  if (!inspect(containers[resource]).State.Running)
+                    docker(['start', containers[resource]]);
+                }
+              },
+              async verifyResumed() {
+                await until(
+                  'source services resumed',
+                  async () => {
+                    const current = verifyOwnership();
+                    if (
+                      !health.every((name) => {
+                        const r = current.get(name);
+                        return (
+                          r?.state === 'Running' &&
+                          (!r.healthStatus || r.healthStatus === 'Healthy')
+                        );
+                      }) ||
+                      !Object.values(containers).every(
+                        (containerId) => inspect(containerId).State.Running,
+                      ) ||
+                      urlFor(current, 'merchant-api') !== urls.api
+                    )
+                      return false;
+                    for (const url of [
+                      urls.api + '/health/ready',
+                      urlFor(current, 'merchant-worker') + '/health/ready',
+                      urls.dagster + '/server_info',
+                      urls.metabase + '/api/health',
+                    ]) {
+                      try {
+                        if (
+                          !(
+                            await fetch(url, {
+                              signal: AbortSignal.timeout(2500),
+                            })
+                          ).ok
+                        )
+                          return false;
+                      } catch {
+                        return false;
+                      }
+                    }
+                    return true;
+                  },
+                  120,
+                );
+              },
+            },
+            action,
+          );
         },
         async restartApi() {
           assert(

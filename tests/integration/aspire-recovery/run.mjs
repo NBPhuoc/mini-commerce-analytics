@@ -66,28 +66,33 @@ async function drill(path, business) {
       pending = await seedPendingPayment(from);
     }
     const recoveryPoint = business ? new Date() : undefined;
-    const expectedBusiness = business
-      ? await businessSnapshot(from)
-      : undefined;
-    if (business) await verifyPendingPayment(from, pending);
-    const postgres = await backupPostgres(from);
-    const object = await backupStorage(from, marker);
-    const productMedia = business
-      ? await backupProductMedia(from, fixtureMedia)
-      : undefined;
-    await verifyStorage(from, marker, object);
-    await writeArchive(path, {
-      marker,
-      serviceEvidence,
-      files: { ...postgres, object },
-      ...(productMedia ? { productMedia } : {}),
-    });
-    const checked = await readArchive(path);
-    assert.equal(checked.marker, marker);
-    assert.deepEqual(checked.serviceEvidence, serviceEvidence);
-    if (productMedia) assert.deepEqual(checked.productMedia, productMedia);
+    const { expectedBusiness } = await from.captureWithWritersStopped(
+      async () => {
+        const expectedBusiness = business
+          ? await businessSnapshot(from)
+          : undefined;
+        if (business) await verifyPendingPayment(from, pending);
+        const postgres = await backupPostgres(from);
+        const object = await backupStorage(from, marker);
+        const productMedia = business
+          ? await backupProductMedia(from, fixtureMedia)
+          : undefined;
+        await verifyStorage(from, marker, object);
+        await writeArchive(path, {
+          marker,
+          serviceEvidence,
+          files: { ...postgres, object },
+          ...(productMedia ? { productMedia } : {}),
+        });
+        const checked = await readArchive(path);
+        assert.equal(checked.marker, marker);
+        assert.deepEqual(checked.serviceEvidence, serviceEvidence);
+        if (productMedia) assert.deepEqual(checked.productMedia, productMedia);
+        return { expectedBusiness };
+      },
+    );
     console.log(
-      'Captured four PostgreSQL databases and exact private RustFS fixture objects while Aspire full was running',
+      'Captured and verified source archive with fixture writers stopped and resumed',
     );
 
     const incident = business ? new Date() : undefined;
