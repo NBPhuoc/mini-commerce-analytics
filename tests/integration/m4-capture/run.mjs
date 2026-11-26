@@ -170,11 +170,104 @@ try {
   );
   const duplicate = await service.accept(first, { kind: 'QUERY' });
   assert.equal(duplicate.receiptId, a.receiptId);
-  assert.equal(
-    (await service.accept({ ...first, amount: '99' }, { kind: 'QUERY' }))
-      .reason,
-    'RECEIPT_CONFLICT',
+  // PG-31: retain a real settled receipt and a nonempty stock ledger while
+  // the same provider receipt is queried with contradictory evidence.
+  const conflictCategory = randomUUID(),
+    conflictProduct = randomUUID(),
+    conflictSku = randomUUID(),
+    conflictLine = randomUUID(),
+    conflictReservation = randomUUID();
+  await admin.query(
+    "INSERT INTO merchant.categories(id,name,status) VALUES ($1,'Receipt conflict','ACTIVE')",
+    [conflictCategory],
   );
+  await admin.query(
+    "INSERT INTO merchant.products(id,category_id,name,description,status) VALUES ($1,$2,'Synthetic','','ACTIVE')",
+    [conflictProduct, conflictCategory],
+  );
+  await admin.query(
+    "INSERT INTO merchant.skus(id,product_id,code,attributes,price_vnd,status) VALUES ($1,$2,'RECEIPT-CONFLICT','{}',100,'ACTIVE')",
+    [conflictSku, conflictProduct],
+  );
+  await admin.query(
+    'INSERT INTO merchant.inventory_balances(sku_id,physical,reserved) VALUES ($1,10,1)',
+    [conflictSku],
+  );
+  await admin.query(
+    "INSERT INTO merchant.order_lines(id,order_id,sku_id,product_id,category_id,product_name,category_name,sku_code,attributes,quantity,unit_price_vnd,line_total_vnd) VALUES ($1,$2,$3,$4,$5,'Synthetic','Receipt conflict','RECEIPT-CONFLICT','{}',1,100,100)",
+    [conflictLine, first.orderRef, conflictSku, conflictProduct, conflictCategory],
+  );
+  await admin.query(
+    "INSERT INTO merchant.reservations(id,order_line_id,quantity,status,expires_at) SELECT $1,$2,1,'ACTIVE',payment_deadline FROM merchant.orders WHERE id=$3",
+    [conflictReservation, conflictLine, first.orderRef],
+  );
+  await admin.query(
+    "INSERT INTO merchant.stock_movements(sku_id,effect_type,effect_ref,delta_physical,delta_reserved,physical_after,reserved_after,balance_version,actor_id,reason,correlation_id) VALUES ($1,'RESERVE',$2,0,1,10,1,1,$3,'Synthetic reservation',$4)",
+    [conflictSku, conflictReservation, owner, randomUUID()],
+  );
+  async function conflictLedger() {
+    return (await admin.query(
+      `SELECT
+        (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM merchant.receipts r
+         JOIN merchant.payment_obligations p ON p.id=r.obligation_id WHERE p.order_id=$1) AS receipts,
+        (SELECT to_jsonb(p) FROM merchant.payment_obligations p WHERE p.order_id=$1) AS obligation,
+        (SELECT to_jsonb(o) FROM merchant.orders o WHERE o.id=$1) AS ordering,
+        (SELECT jsonb_agg(to_jsonb(f) ORDER BY f.id) FROM merchant.refund_obligations f
+         JOIN merchant.receipts r ON r.id=f.receipt_id JOIN merchant.payment_obligations p ON p.id=r.obligation_id
+         WHERE p.order_id=$1) AS refunds,
+        (SELECT to_jsonb(b) FROM merchant.inventory_balances b WHERE b.sku_id=$2) AS balance,
+        (SELECT to_jsonb(rs) FROM merchant.reservations rs WHERE rs.id=$3) AS reservation,
+        (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM merchant.stock_movements m WHERE m.sku_id=$2) AS movements`,
+      [first.orderRef, conflictSku, conflictReservation],
+    )).rows[0];
+  }
+  const beforeConflict = await conflictLedger();
+  assert.equal(beforeConflict.receipts.length, 2);
+  assert.equal(beforeConflict.receipts.find((r) => r.id === a.receiptId).disposition, 'SETTLEMENT');
+  assert.equal(beforeConflict.obligation.settling_receipt_id, a.receiptId);
+  assert.equal(beforeConflict.movements.length, 1);
+  const contradictory = { ...first, amount: '99' };
+  for (let retry = 0; retry < 2; retry++) {
+    const result = await service.accept(contradictory, { kind: 'QUERY' });
+    assert.equal(result.kind, 'QUARANTINED');
+    assert.equal(result.reason, 'RECEIPT_CONFLICT');
+    // PG-31: the complete original receipt, settlement, refunds and stock
+    // state remain unchanged, including after the repeated query.
+    assert.deepEqual(await conflictLedger(), beforeConflict);
+    const quarantine = await admin.query(
+      `SELECT id,source,provider_event_ref,provider_receipt_ref,fingerprint,reason
+       FROM merchant.payment_evidence_quarantine
+       WHERE provider_receipt_ref=$1 AND reason='RECEIPT_CONFLICT'`,
+      [first.receiptId],
+    );
+    assert.equal(quarantine.rowCount, 1);
+    const q = quarantine.rows[0];
+    assert.equal(q.source, 'QUERY');
+    assert.equal(q.provider_event_ref, null);
+    assert.match(q.fingerprint, /^[0-9a-f]{64}$/u);
+    // PG-31: exactly one audit is linked to the durable quarantine and
+    // contains only the reason, service identity and correlation identifier.
+    const audit = await admin.query(
+      `SELECT actor_id,service_id,action,entity_type,entity_id,outcome,reason,
+              before_state,after_state,correlation_id
+       FROM merchant.audit_events WHERE entity_type='payment_evidence_quarantine' AND entity_id=$1`,
+      [q.id],
+    );
+    assert.equal(audit.rowCount, 1);
+    assert.deepEqual({ ...audit.rows[0], correlation_id: null }, {
+      actor_id: null,
+      service_id: 'payment-capture',
+      action: 'payment.quarantine',
+      entity_type: 'payment_evidence_quarantine',
+      entity_id: q.id,
+      outcome: 'REJECTED',
+      reason: 'RECEIPT_CONFLICT',
+      before_state: null,
+      after_state: null,
+      correlation_id: null,
+    });
+    assert.match(audit.rows[0].correlation_id, /^[0-9a-f-]{36}$/u);
+  }
   const boundary = await fixture();
   const ingress = randomUUID();
   await admin.query(
