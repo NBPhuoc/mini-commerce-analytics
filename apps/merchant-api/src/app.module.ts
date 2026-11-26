@@ -9,6 +9,7 @@ import { CatalogProductsModule } from './modules/catalog-products/catalog-produc
 import { CatalogSkusModule } from './modules/catalog-skus/catalog-skus.module.js';
 import { CustomerModule } from './modules/customer/customer.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
+import { SettingsModule } from './modules/settings/settings.module.js';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { InventoryModule } from './modules/inventory/inventory.module.js';
     CatalogProductsModule,
     CatalogSkusModule,
     InventoryModule,
+    SettingsModule,
   ],
   controllers: [HealthController],
   providers: [HealthService],

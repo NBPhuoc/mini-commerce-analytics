@@ -868,6 +868,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read current single-store shipping settings as Admin. */
+        get: operations["getStoreSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Replace current shipping settings with an audited Admin command. */
+        patch: operations["updateStoreSettings"];
+        trace?: never;
+    };
     "/api/v1/admin/orders": {
         parameters: {
             query?: never;
@@ -1219,6 +1237,14 @@ export interface components {
             /** @enum {string} */
             status: "COMPLETED" | "PENDING";
             order?: components["schemas"]["Order"];
+        };
+        StoreSettings: {
+            locality: string;
+            shippingFee: components["schemas"]["VndAmount"];
+            freeShippingThreshold: components["schemas"]["OrderAmount"] | null;
+            version: components["schemas"]["Version"];
+            /** Format: date-time */
+            updatedAt: string;
         };
         /** @enum {string} */
         CategoryStatus: "ACTIVE" | "INACTIVE";
@@ -3103,6 +3129,64 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getStoreSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current store configuration. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateStoreSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    locality: string;
+                    shippingFee: components["schemas"]["VndAmount"];
+                    freeShippingThreshold: components["schemas"]["OrderAmount"] | null;
+                    expectedVersion: components["schemas"]["Version"];
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated configuration for subsequent quotes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreSettings"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
         };
     };

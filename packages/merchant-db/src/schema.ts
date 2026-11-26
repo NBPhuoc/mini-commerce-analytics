@@ -464,7 +464,10 @@ export const carts = merchant.table(
   (t) => [
     uniqueIndex('carts_account_uidx').on(t.accountId),
     uniqueIndex('carts_guest_token_uidx').on(t.guestTokenHash),
-    check('carts_owner_check', sql`(${t.accountId} IS NOT NULL AND ${t.guestTokenHash} IS NULL AND ${t.expiresAt} IS NULL AND ${t.consumedAt} IS NULL) OR (${t.accountId} IS NULL AND ${t.guestTokenHash} IS NOT NULL AND ${t.guestTokenHash} ~ '^[0-9a-f]{64}$' AND ${t.expiresAt} IS NOT NULL AND ${t.expiresAt} > ${t.createdAt} AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt}))`),
+    check(
+      'carts_owner_check',
+      sql`(${t.accountId} IS NOT NULL AND ${t.guestTokenHash} IS NULL AND ${t.expiresAt} IS NULL AND ${t.consumedAt} IS NULL) OR (${t.accountId} IS NULL AND ${t.guestTokenHash} IS NOT NULL AND ${t.guestTokenHash} ~ '^[0-9a-f]{64}$' AND ${t.expiresAt} IS NOT NULL AND ${t.expiresAt} > ${t.createdAt} AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt}))`,
+    ),
     check('carts_version_check', sql`${t.version} > 0`),
   ],
 );
@@ -472,11 +475,17 @@ export const carts = merchant.table(
 export const cartLines = merchant.table(
   'cart_lines',
   {
-    cartId: uuid('cart_id').notNull().references(() => carts.id),
-    skuId: uuid('sku_id').notNull().references(() => skus.id),
+    cartId: uuid('cart_id')
+      .notNull()
+      .references(() => carts.id),
+    skuId: uuid('sku_id')
+      .notNull()
+      .references(() => skus.id),
     slot: integer('slot').notNull(),
     quantity: integer('quantity').notNull(),
-    observedPriceVnd: bigint('observed_price_vnd', { mode: 'bigint' }).notNull(),
+    observedPriceVnd: bigint('observed_price_vnd', {
+      mode: 'bigint',
+    }).notNull(),
     createdAt: instant('created_at').notNull().defaultNow(),
     updatedAt: instant('updated_at').notNull().defaultNow(),
   },
@@ -485,7 +494,10 @@ export const cartLines = merchant.table(
     uniqueIndex('cart_lines_cart_slot_uidx').on(t.cartId, t.slot),
     check('cart_lines_slot_check', sql`${t.slot} BETWEEN 1 AND 50`),
     check('cart_lines_quantity_check', sql`${t.quantity} BETWEEN 1 AND 99`),
-    check('cart_lines_price_check', sql`${t.observedPriceVnd} BETWEEN 0 AND 1000000000`),
+    check(
+      'cart_lines_price_check',
+      sql`${t.observedPriceVnd} BETWEEN 0 AND 1000000000`,
+    ),
   ],
 );
 
@@ -493,25 +505,38 @@ export const cartMerges = merchant.table(
   'cart_merges',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    guestCartId: uuid('guest_cart_id').notNull().references(() => carts.id),
+    guestCartId: uuid('guest_cart_id')
+      .notNull()
+      .references(() => carts.id),
     guestVersion: bigint('guest_version', { mode: 'bigint' }).notNull(),
-    accountId: uuid('account_id').notNull().references(() => accounts.id),
-    customerCartId: uuid('customer_cart_id').notNull().references(() => carts.id),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id),
+    customerCartId: uuid('customer_cart_id')
+      .notNull()
+      .references(() => carts.id),
     createdAt: instant('created_at').notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex('cart_merges_guest_uidx').on(t.guestCartId),
     index('cart_merges_customer_idx').on(t.accountId, t.customerCartId),
     check('cart_merges_version_check', sql`${t.guestVersion} > 0`),
-    check('cart_merges_distinct_carts_check', sql`${t.guestCartId} <> ${t.customerCartId}`),
+    check(
+      'cart_merges_distinct_carts_check',
+      sql`${t.guestCartId} <> ${t.customerCartId}`,
+    ),
   ],
 );
 
 export const cartMergeConflicts = merchant.table(
   'cart_merge_conflicts',
   {
-    mergeId: uuid('merge_id').notNull().references(() => cartMerges.id),
-    skuId: uuid('sku_id').notNull().references(() => skus.id),
+    mergeId: uuid('merge_id')
+      .notNull()
+      .references(() => cartMerges.id),
+    skuId: uuid('sku_id')
+      .notNull()
+      .references(() => skus.id),
     guestQuantity: integer('guest_quantity').notNull(),
     customerQuantity: integer('customer_quantity').notNull(),
     guestPriceVnd: bigint('guest_price_vnd', { mode: 'bigint' }).notNull(),
@@ -526,148 +551,263 @@ export const cartMergeConflicts = merchant.table(
   },
   (t) => [
     primaryKey({ columns: [t.mergeId, t.skuId] }),
-    check('cart_merge_conflicts_quantities_check', sql`${t.guestQuantity} BETWEEN 1 AND 99 AND ${t.customerQuantity} BETWEEN 0 AND 99`),
-    check('cart_merge_conflicts_prices_check', sql`${t.guestPriceVnd} BETWEEN 0 AND 1000000000 AND ${t.currentPriceVnd} BETWEEN 0 AND 1000000000 AND ((${t.customerQuantity} = 0 AND ${t.customerPriceVnd} IS NULL) OR (${t.customerQuantity} > 0 AND ${t.customerPriceVnd} IS NOT NULL AND ${t.customerPriceVnd} BETWEEN 0 AND 1000000000))`),
-    check('cart_merge_conflicts_reason_check', sql`${t.lineLimit} OR ${t.quantityLimit} OR ${t.unavailable} OR ${t.priceChanged}`),
-    check('cart_merge_conflicts_resolution_check', sql`(${t.resolution} IS NULL AND ${t.resolvedAt} IS NULL) OR (${t.resolution} IS NOT NULL AND ${t.resolution} IN ('RESOLVED', 'DISCARDED') AND ${t.resolvedAt} IS NOT NULL)`),
+    check(
+      'cart_merge_conflicts_quantities_check',
+      sql`${t.guestQuantity} BETWEEN 1 AND 99 AND ${t.customerQuantity} BETWEEN 0 AND 99`,
+    ),
+    check(
+      'cart_merge_conflicts_prices_check',
+      sql`${t.guestPriceVnd} BETWEEN 0 AND 1000000000 AND ${t.currentPriceVnd} BETWEEN 0 AND 1000000000 AND ((${t.customerQuantity} = 0 AND ${t.customerPriceVnd} IS NULL) OR (${t.customerQuantity} > 0 AND ${t.customerPriceVnd} IS NOT NULL AND ${t.customerPriceVnd} BETWEEN 0 AND 1000000000))`,
+    ),
+    check(
+      'cart_merge_conflicts_reason_check',
+      sql`${t.lineLimit} OR ${t.quantityLimit} OR ${t.unavailable} OR ${t.priceChanged}`,
+    ),
+    check(
+      'cart_merge_conflicts_resolution_check',
+      sql`(${t.resolution} IS NULL AND ${t.resolvedAt} IS NULL) OR (${t.resolution} IS NOT NULL AND ${t.resolution} IN ('RESOLVED', 'DISCARDED') AND ${t.resolvedAt} IS NOT NULL)`,
+    ),
   ],
 );
 
 // One current store configuration; quotes retain the accepted revision and values.
-export const storeSettings = merchant.table('store_settings', {
-  id: boolean('id').primaryKey().default(true),
-  locality: varchar('locality', { length: 120 }).notNull(),
-  shippingFeeVnd: bigint('shipping_fee_vnd', { mode: 'bigint' }).notNull(),
-  freeShippingThresholdVnd: bigint('free_shipping_threshold_vnd', { mode: 'bigint' }),
-  version: version(),
-  updatedAt: instant('updated_at').notNull().defaultNow(),
-}, (t) => [
-  check('store_settings_singleton_check', sql`${t.id}`),
-  check('store_settings_locality_check', sql`length(btrim(${t.locality})) > 0`),
-  check('store_settings_fee_check', sql`${t.shippingFeeVnd} BETWEEN 0 AND 1000000000`),
-  check('store_settings_threshold_check', sql`${t.freeShippingThresholdVnd} IS NULL OR ${t.freeShippingThresholdVnd} >= 0`),
-  check('store_settings_version_check', sql`${t.version} > 0`),
-]);
+export const storeSettings = merchant.table(
+  'store_settings',
+  {
+    id: boolean('id').primaryKey().default(true),
+    locality: varchar('locality', { length: 120 }).notNull(),
+    shippingFeeVnd: bigint('shipping_fee_vnd', { mode: 'bigint' }).notNull(),
+    freeShippingThresholdVnd: bigint('free_shipping_threshold_vnd', {
+      mode: 'bigint',
+    }),
+    version: version(),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('store_settings_singleton_check', sql`${t.id}`),
+    check(
+      'store_settings_locality_check',
+      sql`length(btrim(${t.locality})) > 0`,
+    ),
+    check(
+      'store_settings_fee_check',
+      sql`${t.shippingFeeVnd} BETWEEN 0 AND 1000000000`,
+    ),
+    check(
+      'store_settings_threshold_check',
+      sql`${t.freeShippingThresholdVnd} IS NULL OR ${t.freeShippingThresholdVnd} >= 0`,
+    ),
+    check('store_settings_version_check', sql`${t.version} > 0`),
+  ],
+);
 
-export const checkoutQuotes = merchant.table('checkout_quotes', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  accountId: uuid('account_id').notNull().references(() => accounts.id),
-  cartId: uuid('cart_id').notNull().references(() => carts.id),
-  cartVersion: bigint('cart_version', { mode: 'bigint' }).notNull(),
-  addressId: uuid('address_id').notNull().references(() => addresses.id),
-  addressVersion: bigint('address_version', { mode: 'bigint' }).notNull(),
-  settingsVersion: bigint('settings_version', { mode: 'bigint' }).notNull(),
-  recipient: varchar('recipient', { length: 120 }).notNull(),
-  phone: varchar('phone', { length: 16 }).notNull(),
-  locality: varchar('locality', { length: 120 }).notNull(),
-  addressDetail: varchar('address_detail', { length: 500 }).notNull(),
-  orderNote: varchar('order_note', { length: 500 }),
-  lines: jsonb('lines').notNull(),
-  subtotalVnd: bigint('subtotal_vnd', { mode: 'bigint' }).notNull(),
-  shippingFeeVnd: bigint('shipping_fee_vnd', { mode: 'bigint' }).notNull(),
-  totalVnd: bigint('total_vnd', { mode: 'bigint' }).notNull(),
-  paymentMethod: text('payment_method').notNull().default('ONLINE_MOCK'),
-  fingerprint: text('fingerprint').notNull(),
-  issuedAt: instant('issued_at').notNull().defaultNow(),
-  expiresAt: instant('expires_at').notNull(),
-}, (t) => [
-  index('checkout_quotes_account_idx').on(t.accountId, t.issuedAt),
-  check('checkout_quotes_versions_check', sql`${t.cartVersion} > 0 AND ${t.addressVersion} > 0 AND ${t.settingsVersion} > 0`),
-  check('checkout_quotes_lines_check', sql`jsonb_typeof(${t.lines}) = 'array' AND jsonb_array_length(${t.lines}) BETWEEN 1 AND 50`),
-  check('checkout_quotes_money_check', sql`${t.subtotalVnd} >= 0 AND ${t.shippingFeeVnd} BETWEEN 0 AND 1000000000 AND ${t.totalVnd} = ${t.subtotalVnd} + ${t.shippingFeeVnd} AND ${t.totalVnd} > 0`),
-  check('checkout_quotes_method_check', sql`${t.paymentMethod} = 'ONLINE_MOCK'`),
-  check('checkout_quotes_fingerprint_check', sql`${t.fingerprint} ~ '^[0-9a-f]{64}$'`),
-  check('checkout_quotes_expiry_check', sql`${t.expiresAt} = ${t.issuedAt} + interval '10 minutes'`),
-]);
+export const checkoutQuotes = merchant.table(
+  'checkout_quotes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id),
+    cartId: uuid('cart_id')
+      .notNull()
+      .references(() => carts.id),
+    cartVersion: bigint('cart_version', { mode: 'bigint' }).notNull(),
+    addressId: uuid('address_id')
+      .notNull()
+      .references(() => addresses.id),
+    addressVersion: bigint('address_version', { mode: 'bigint' }).notNull(),
+    settingsVersion: bigint('settings_version', { mode: 'bigint' }).notNull(),
+    recipient: varchar('recipient', { length: 120 }).notNull(),
+    phone: varchar('phone', { length: 16 }).notNull(),
+    locality: varchar('locality', { length: 120 }).notNull(),
+    addressDetail: varchar('address_detail', { length: 500 }).notNull(),
+    orderNote: varchar('order_note', { length: 500 }),
+    lines: jsonb('lines').notNull(),
+    subtotalVnd: bigint('subtotal_vnd', { mode: 'bigint' }).notNull(),
+    shippingFeeVnd: bigint('shipping_fee_vnd', { mode: 'bigint' }).notNull(),
+    totalVnd: bigint('total_vnd', { mode: 'bigint' }).notNull(),
+    paymentMethod: text('payment_method').notNull().default('ONLINE_MOCK'),
+    fingerprint: text('fingerprint').notNull(),
+    issuedAt: instant('issued_at').notNull().defaultNow(),
+    expiresAt: instant('expires_at').notNull(),
+  },
+  (t) => [
+    index('checkout_quotes_account_idx').on(t.accountId, t.issuedAt),
+    check(
+      'checkout_quotes_versions_check',
+      sql`${t.cartVersion} > 0 AND ${t.addressVersion} > 0 AND ${t.settingsVersion} > 0`,
+    ),
+    check(
+      'checkout_quotes_lines_check',
+      sql`jsonb_typeof(${t.lines}) = 'array' AND jsonb_array_length(${t.lines}) BETWEEN 1 AND 50`,
+    ),
+    check(
+      'checkout_quotes_money_check',
+      sql`${t.subtotalVnd} >= 0 AND ${t.shippingFeeVnd} BETWEEN 0 AND 1000000000 AND ${t.totalVnd} = ${t.subtotalVnd} + ${t.shippingFeeVnd} AND ${t.totalVnd} > 0`,
+    ),
+    check(
+      'checkout_quotes_method_check',
+      sql`${t.paymentMethod} = 'ONLINE_MOCK'`,
+    ),
+    check(
+      'checkout_quotes_fingerprint_check',
+      sql`${t.fingerprint} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
+      'checkout_quotes_expiry_check',
+      sql`${t.expiresAt} = ${t.issuedAt} + interval '10 minutes'`,
+    ),
+  ],
+);
 
-export const orders = merchant.table('orders', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  code: text('code').notNull(),
-  accountId: uuid('account_id').notNull().references(() => accounts.id),
-  quoteId: uuid('quote_id').notNull().references(() => checkoutQuotes.id),
-  recipient: varchar('recipient', { length: 120 }).notNull(),
-  phone: varchar('phone', { length: 16 }).notNull(),
-  locality: varchar('locality', { length: 120 }).notNull(),
-  addressDetail: varchar('address_detail', { length: 500 }).notNull(),
-  orderNote: varchar('order_note', { length: 500 }),
-  subtotalVnd: bigint('subtotal_vnd', { mode: 'bigint' }).notNull(),
-  shippingFeeVnd: bigint('shipping_fee_vnd', { mode: 'bigint' }).notNull(),
-  totalVnd: bigint('total_vnd', { mode: 'bigint' }).notNull(),
-  paymentMethod: text('payment_method').notNull().default('ONLINE_MOCK'),
-  status: text('status').notNull().default('AWAITING_PAYMENT'),
-  version: version(),
-  createdAt: instant('created_at').notNull().defaultNow(),
-  updatedAt: instant('updated_at').notNull().defaultNow(),
-  paymentDeadline: instant('payment_deadline').notNull(),
-  confirmedAt: instant('confirmed_at'),
-  completedAt: instant('completed_at'),
-  cancelledAt: instant('cancelled_at'),
-  expiredAt: instant('expired_at'),
-}, (t) => [
-  uniqueIndex('orders_code_uidx').on(t.code),
-  uniqueIndex('orders_quote_uidx').on(t.quoteId),
-  index('orders_account_created_idx').on(t.accountId, t.createdAt, t.id),
-  index('orders_status_created_idx').on(t.status, t.createdAt, t.id),
-  index('orders_deadline_idx').on(t.paymentDeadline).where(sql`${t.status} = 'AWAITING_PAYMENT'`),
-  check('orders_code_check', sql`length(btrim(${t.code})) > 0`),
-  check('orders_money_check', sql`${t.subtotalVnd} >= 0 AND ${t.shippingFeeVnd} BETWEEN 0 AND 1000000000 AND ${t.totalVnd} = ${t.subtotalVnd} + ${t.shippingFeeVnd} AND ${t.totalVnd} > 0`),
-  check('orders_method_check', sql`${t.paymentMethod} = 'ONLINE_MOCK'`),
-  check('orders_status_check', sql`${t.status} IN ('AWAITING_PAYMENT', 'AWAITING_CONFIRMATION', 'CONFIRMED', 'PROCESSING', 'IN_FULFILLMENT', 'DELIVERY_EXCEPTION', 'COMPLETED', 'CANCELLED', 'EXPIRED')`),
-  check('orders_version_check', sql`${t.version} > 0`),
-  check('orders_deadline_check', sql`${t.paymentDeadline} = ${t.createdAt} + interval '15 minutes'`),
-]);
+export const orders = merchant.table(
+  'orders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    code: text('code').notNull(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id),
+    quoteId: uuid('quote_id')
+      .notNull()
+      .references(() => checkoutQuotes.id),
+    recipient: varchar('recipient', { length: 120 }).notNull(),
+    phone: varchar('phone', { length: 16 }).notNull(),
+    locality: varchar('locality', { length: 120 }).notNull(),
+    addressDetail: varchar('address_detail', { length: 500 }).notNull(),
+    orderNote: varchar('order_note', { length: 500 }),
+    subtotalVnd: bigint('subtotal_vnd', { mode: 'bigint' }).notNull(),
+    shippingFeeVnd: bigint('shipping_fee_vnd', { mode: 'bigint' }).notNull(),
+    totalVnd: bigint('total_vnd', { mode: 'bigint' }).notNull(),
+    paymentMethod: text('payment_method').notNull().default('ONLINE_MOCK'),
+    status: text('status').notNull().default('AWAITING_PAYMENT'),
+    version: version(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+    paymentDeadline: instant('payment_deadline').notNull(),
+    confirmedAt: instant('confirmed_at'),
+    completedAt: instant('completed_at'),
+    cancelledAt: instant('cancelled_at'),
+    expiredAt: instant('expired_at'),
+  },
+  (t) => [
+    uniqueIndex('orders_code_uidx').on(t.code),
+    uniqueIndex('orders_quote_uidx').on(t.quoteId),
+    index('orders_account_created_idx').on(t.accountId, t.createdAt, t.id),
+    index('orders_status_created_idx').on(t.status, t.createdAt, t.id),
+    index('orders_deadline_idx')
+      .on(t.paymentDeadline)
+      .where(sql`${t.status} = 'AWAITING_PAYMENT'`),
+    check('orders_code_check', sql`length(btrim(${t.code})) > 0`),
+    check(
+      'orders_money_check',
+      sql`${t.subtotalVnd} >= 0 AND ${t.shippingFeeVnd} BETWEEN 0 AND 1000000000 AND ${t.totalVnd} = ${t.subtotalVnd} + ${t.shippingFeeVnd} AND ${t.totalVnd} > 0`,
+    ),
+    check('orders_method_check', sql`${t.paymentMethod} = 'ONLINE_MOCK'`),
+    check(
+      'orders_status_check',
+      sql`${t.status} IN ('AWAITING_PAYMENT', 'AWAITING_CONFIRMATION', 'CONFIRMED', 'PROCESSING', 'IN_FULFILLMENT', 'DELIVERY_EXCEPTION', 'COMPLETED', 'CANCELLED', 'EXPIRED')`,
+    ),
+    check('orders_version_check', sql`${t.version} > 0`),
+    check(
+      'orders_deadline_check',
+      sql`${t.paymentDeadline} = ${t.createdAt} + interval '15 minutes'`,
+    ),
+  ],
+);
 
-export const orderLines = merchant.table('order_lines', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  orderId: uuid('order_id').notNull().references(() => orders.id),
-  skuId: uuid('sku_id').notNull().references(() => skus.id),
-  productId: uuid('product_id').notNull().references(() => products.id),
-  categoryId: uuid('category_id').notNull().references(() => categories.id),
-  productName: varchar('product_name', { length: 200 }).notNull(),
-  categoryName: varchar('category_name', { length: 120 }).notNull(),
-  skuCode: varchar('sku_code', { length: 64 }).notNull(),
-  attributes: jsonb('attributes').notNull(),
-  quantity: integer('quantity').notNull(),
-  unitPriceVnd: bigint('unit_price_vnd', { mode: 'bigint' }).notNull(),
-  lineTotalVnd: bigint('line_total_vnd', { mode: 'bigint' }).notNull(),
-}, (t) => [
-  uniqueIndex('order_lines_order_sku_uidx').on(t.orderId, t.skuId),
-  check('order_lines_quantity_check', sql`${t.quantity} BETWEEN 1 AND 99`),
-  check('order_lines_money_check', sql`${t.unitPriceVnd} BETWEEN 0 AND 1000000000 AND ${t.lineTotalVnd} = ${t.unitPriceVnd} * ${t.quantity}`),
-  check('order_lines_attributes_check', sql`merchant.canonical_sku_attributes(${t.attributes})`),
-]);
+export const orderLines = merchant.table(
+  'order_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id),
+    skuId: uuid('sku_id')
+      .notNull()
+      .references(() => skus.id),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+    categoryId: uuid('category_id')
+      .notNull()
+      .references(() => categories.id),
+    productName: varchar('product_name', { length: 200 }).notNull(),
+    categoryName: varchar('category_name', { length: 120 }).notNull(),
+    skuCode: varchar('sku_code', { length: 64 }).notNull(),
+    attributes: jsonb('attributes').notNull(),
+    quantity: integer('quantity').notNull(),
+    unitPriceVnd: bigint('unit_price_vnd', { mode: 'bigint' }).notNull(),
+    lineTotalVnd: bigint('line_total_vnd', { mode: 'bigint' }).notNull(),
+  },
+  (t) => [
+    uniqueIndex('order_lines_order_sku_uidx').on(t.orderId, t.skuId),
+    check('order_lines_quantity_check', sql`${t.quantity} BETWEEN 1 AND 99`),
+    check(
+      'order_lines_money_check',
+      sql`${t.unitPriceVnd} BETWEEN 0 AND 1000000000 AND ${t.lineTotalVnd} = ${t.unitPriceVnd} * ${t.quantity}`,
+    ),
+    check(
+      'order_lines_attributes_check',
+      sql`merchant.canonical_sku_attributes(${t.attributes})`,
+    ),
+  ],
+);
 
-export const paymentObligations = merchant.table('payment_obligations', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  orderId: uuid('order_id').notNull().references(() => orders.id),
-  amountVnd: bigint('amount_vnd', { mode: 'bigint' }).notNull(),
-  currency: text('currency').notNull().default('VND'),
-  status: text('status').notNull().default('UNPAID'),
-  settlingReceiptId: uuid('settling_receipt_id'),
-  version: version(),
-  createdAt: instant('created_at').notNull().defaultNow(),
-  updatedAt: instant('updated_at').notNull().defaultNow(),
-}, (t) => [
-  uniqueIndex('payment_obligations_order_uidx').on(t.orderId),
-  uniqueIndex('payment_obligations_receipt_uidx').on(t.settlingReceiptId),
-  check('payment_obligations_amount_check', sql`${t.amountVnd} > 0 AND ${t.currency} = 'VND'`),
-  check('payment_obligations_status_check', sql`(${t.status} = 'UNPAID' AND ${t.settlingReceiptId} IS NULL) OR (${t.status} = 'SETTLED' AND ${t.settlingReceiptId} IS NOT NULL)`),
-  check('payment_obligations_version_check', sql`${t.version} > 0`),
-]);
+export const paymentObligations = merchant.table(
+  'payment_obligations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id),
+    amountVnd: bigint('amount_vnd', { mode: 'bigint' }).notNull(),
+    currency: text('currency').notNull().default('VND'),
+    status: text('status').notNull().default('UNPAID'),
+    settlingReceiptId: uuid('settling_receipt_id'),
+    version: version(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('payment_obligations_order_uidx').on(t.orderId),
+    uniqueIndex('payment_obligations_receipt_uidx').on(t.settlingReceiptId),
+    check(
+      'payment_obligations_amount_check',
+      sql`${t.amountVnd} > 0 AND ${t.currency} = 'VND'`,
+    ),
+    check(
+      'payment_obligations_status_check',
+      sql`(${t.status} = 'UNPAID' AND ${t.settlingReceiptId} IS NULL) OR (${t.status} = 'SETTLED' AND ${t.settlingReceiptId} IS NOT NULL)`,
+    ),
+    check('payment_obligations_version_check', sql`${t.version} > 0`),
+  ],
+);
 
-export const reservations = merchant.table('reservations', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  orderLineId: uuid('order_line_id').notNull().references(() => orderLines.id),
-  quantity: integer('quantity').notNull(),
-  status: text('status').notNull().default('ACTIVE'),
-  expiresAt: instant('expires_at').notNull(),
-  version: version(),
-  createdAt: instant('created_at').notNull().defaultNow(),
-  updatedAt: instant('updated_at').notNull().defaultNow(),
-}, (t) => [
-  uniqueIndex('reservations_line_uidx').on(t.orderLineId),
-  index('reservations_expiry_idx').on(t.expiresAt).where(sql`${t.status} = 'ACTIVE'`),
-  check('reservations_quantity_check', sql`${t.quantity} BETWEEN 1 AND 99`),
-  check('reservations_status_check', sql`${t.status} IN ('ACTIVE', 'RELEASED', 'CONSUMED')`),
-  check('reservations_version_check', sql`${t.version} > 0`),
-]);
+export const reservations = merchant.table(
+  'reservations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderLineId: uuid('order_line_id')
+      .notNull()
+      .references(() => orderLines.id),
+    quantity: integer('quantity').notNull(),
+    status: text('status').notNull().default('ACTIVE'),
+    expiresAt: instant('expires_at').notNull(),
+    version: version(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('reservations_line_uidx').on(t.orderLineId),
+    index('reservations_expiry_idx')
+      .on(t.expiresAt)
+      .where(sql`${t.status} = 'ACTIVE'`),
+    check('reservations_quantity_check', sql`${t.quantity} BETWEEN 1 AND 99`),
+    check(
+      'reservations_status_check',
+      sql`${t.status} IN ('ACTIVE', 'RELEASED', 'CONSUMED')`,
+    ),
+    check('reservations_version_check', sql`${t.version} > 0`),
+  ],
+);

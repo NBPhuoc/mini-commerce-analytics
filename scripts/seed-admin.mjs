@@ -33,6 +33,10 @@ async function seed() {
     'SELECT id FROM merchant.admin_guard WHERE id = true FOR UPDATE',
   );
   if (guard.rowCount !== 1) throw new Error('Admin guard is unavailable.');
+  await client.query(
+    `INSERT INTO merchant.store_settings (id, locality, shipping_fee_vnd)
+     VALUES (true, 'TP.HCM', 20000) ON CONFLICT (id) DO NOTHING`,
+  );
   const known = await client.query(
     `SELECT a.email_normalized AS email
        FROM merchant.accounts AS a

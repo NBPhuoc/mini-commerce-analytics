@@ -51,9 +51,15 @@ export class CatalogCommands {
     @Inject(MERCHANT_POOL) private readonly pool: Pool | null,
   ) {}
 
-  async requireActor(authorization: string | undefined) {
+  async requireActor(
+    authorization: string | undefined,
+    requiredRole: 'CATALOG' | 'ADMIN' = 'CATALOG',
+  ) {
     const actor = await this.identity.authenticate(authorization);
-    if (!actor.roles.includes('ADMIN') && !actor.roles.includes('OPERATOR'))
+    if (
+      !actor.roles.includes('ADMIN') &&
+      (requiredRole === 'ADMIN' || !actor.roles.includes('OPERATOR'))
+    )
       catalogError('FORBIDDEN', 403);
     return actor;
   }
@@ -98,8 +104,9 @@ export class CatalogCommands {
       tx: CatalogTransaction,
       actorId: string,
     ) => Promise<CatalogResult>,
+    requiredRole: 'CATALOG' | 'ADMIN' = 'CATALOG',
   ): Promise<{ result: Omit<CatalogResult, 'changes'>; replay: boolean }> {
-    const actor = await this.requireActor(authorization);
+    const actor = await this.requireActor(authorization, requiredRole);
     if (!key || !catalogUuid.test(key)) catalogError('INVALID_INPUT', 400);
     const operationKey = key.toLowerCase();
     const fingerprint = fingerprintOf(payload);
@@ -122,7 +129,7 @@ export class CatalogCommands {
         if (session.rowCount !== 1) throw unauthorized();
         const grant = await tx.execute(sql`
         select role_code from merchant.account_roles where account_id = ${actor.accountId}::uuid
-        and role_code in ('ADMIN', 'OPERATOR') limit 1
+        and (role_code = 'ADMIN' or (${requiredRole} <> 'ADMIN' and role_code = 'OPERATOR')) limit 1
       `);
         if (!grant.rowCount) catalogError('FORBIDDEN', 403);
         const [previous] = await tx

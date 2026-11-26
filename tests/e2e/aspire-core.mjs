@@ -12,6 +12,7 @@ const suites = {
     'tests/e2e/m2/smoke.mjs',
     'tests/e2e/m2/journey.mjs',
   ],
+  m3: ['tests/integration/m3-live/settings.mjs'],
 };
 const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
@@ -61,7 +62,7 @@ assert(!volumes.includes(volume), 'The test volume already exists');
 
 const services = ['storefront', 'admin', 'merchant-api', 'mailpit'];
 const jobs = ['demo-admin-init'];
-if (suite === 'm2') {
+if (suite === 'm2' || suite === 'm3') {
   services.push('object-storage');
   jobs.push('object-storage-init');
 }

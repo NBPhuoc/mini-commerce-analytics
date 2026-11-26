@@ -32,6 +32,7 @@ tags:
   - name: Orders
     description: Customer-owned order history and unpaid cancellation.
   - name: Admin orders
+  - name: Admin settings
     description: Order reads scoped by explicit current order permissions.
 paths:
   /health/live:
@@ -1353,6 +1354,63 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/settings:
+    get:
+      operationId: getStoreSettings
+      summary: Read current single-store shipping settings as Admin.
+      tags: [Admin settings]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Current store configuration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreSettings' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      operationId: updateStoreSettings
+      summary: Replace current shipping settings with an audited Admin command.
+      tags: [Admin settings]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                [
+                  locality,
+                  shippingFee,
+                  freeShippingThreshold,
+                  expectedVersion,
+                  reason,
+                ]
+              properties:
+                locality: { type: string, minLength: 1, maxLength: 120 }
+                shippingFee: { $ref: '#/components/schemas/VndAmount' }
+                freeShippingThreshold:
+                  oneOf:
+                    [
+                      { $ref: '#/components/schemas/OrderAmount' },
+                      { type: 'null' },
+                    ]
+                expectedVersion: { $ref: '#/components/schemas/Version' }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        '200':
+          description: Updated configuration for subsequent quotes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StoreSettings' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/admin/orders:
     get:
       operationId: listAdminOrders
@@ -2018,6 +2076,19 @@ components:
       properties:
         status: { type: string, enum: [COMPLETED, PENDING] }
         order: { $ref: '#/components/schemas/Order' }
+    StoreSettings:
+      type: object
+      additionalProperties: false
+      required:
+        [locality, shippingFee, freeShippingThreshold, version, updatedAt]
+      properties:
+        locality: { type: string, minLength: 1, maxLength: 120 }
+        shippingFee: { $ref: '#/components/schemas/VndAmount' }
+        freeShippingThreshold:
+          oneOf:
+            [{ $ref: '#/components/schemas/OrderAmount' }, { type: 'null' }]
+        version: { $ref: '#/components/schemas/Version' }
+        updatedAt: { type: string, format: date-time }
     CategoryStatus:
       type: string
       enum: [ACTIVE, INACTIVE]

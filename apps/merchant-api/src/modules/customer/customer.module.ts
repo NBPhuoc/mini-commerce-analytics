@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { accounts, addresses } from '@mec/merchant-db/schema';
+import { accounts, addresses, storeSettings } from '@mec/merchant-db/schema';
 import type { Pool } from 'pg';
 import { IdentityModule } from '../identity/identity.module.js';
 import { IdentityAccess } from '../identity/identity-access.service.js';
@@ -57,7 +57,7 @@ function text(value: unknown, max: number): string {
   return result;
 }
 
-function addressInput(value: unknown) {
+function addressInput(value: unknown, serviceLocality: string) {
   const body = object(value, ['recipientName', 'phone', 'locality', 'detail']);
   const recipient = text(body.recipientName, 120);
   const phone = text(body.phone, 20).replace(/[ -]/g, '');
@@ -65,10 +65,7 @@ function addressInput(value: unknown) {
   const locality = text(body.locality, 120);
   if (
     locality.toLocaleLowerCase('vi') !==
-    (process.env.SERVICE_LOCALITY ?? 'TP.HCM')
-      .trim()
-      .normalize('NFC')
-      .toLocaleLowerCase('vi')
+    serviceLocality.trim().normalize('NFC').toLocaleLowerCase('vi')
   )
     fail('INVALID_ADDRESS', 400);
   return { recipient, phone, locality, detail: text(body.detail, 500) };
@@ -113,6 +110,14 @@ class CustomerController {
     const actor = await this.identity.authenticate(authorization);
     if (customer && !actor.roles.includes('CUSTOMER')) fail('FORBIDDEN', 403);
     return actor;
+  }
+
+  private async serviceLocality() {
+    const [settings] = await this.db()
+      .select({ locality: storeSettings.locality })
+      .from(storeSettings)
+      .where(eq(storeSettings.id, true));
+    return settings?.locality ?? process.env.SERVICE_LOCALITY ?? 'TP.HCM';
   }
 
   @Get()
@@ -190,7 +195,10 @@ class CustomerController {
     const actor = await this.actor(authorization);
     const [row] = await this.db()
       .insert(addresses)
-      .values({ accountId: actor.accountId, ...addressInput(input) })
+      .values({
+        accountId: actor.accountId,
+        ...addressInput(input, await this.serviceLocality()),
+      })
       .returning();
     return presentAddress(row!);
   }
@@ -206,7 +214,7 @@ class CustomerController {
     const [row] = await this.db()
       .update(addresses)
       .set({
-        ...addressInput(input),
+        ...addressInput(input, await this.serviceLocality()),
         version: sql`${addresses.version} + 1`,
         updatedAt: new Date(),
       })

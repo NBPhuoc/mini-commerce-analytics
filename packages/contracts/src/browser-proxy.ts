@@ -61,6 +61,7 @@ const STATIC_ROUTES: Record<string, string> = {
   '/api/v1/checkout/quotes': 'POST',
   '/api/v1/orders': 'GET POST',
   '/api/v1/admin/orders': 'GET',
+  '/api/v1/admin/settings': 'GET PATCH',
 };
 const MUTATIONS: Record<string, true> = {
   POST: true,
