@@ -963,7 +963,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Execute a separately authorized order operation (no payment or fulfillment in M3). */
+        /** Execute a guarded cancellation or paid fulfillment transition. */
         post: operations["performAdminOrderAction"];
         delete?: never;
         options?: never;
@@ -1536,7 +1536,7 @@ export interface components {
         };
         ApiError: {
             /** @enum {string} */
-            code: "INVALID_INPUT" | "ZERO_TOTAL_NOT_ALLOWED" | "INVALID_ADDRESS" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "QUOTE_CHANGED" | "PRICE_CHANGED" | "PAYMENT_PENDING" | "ALREADY_PAID" | "EXPIRED" | "QUOTE_EXPIRED" | "OUT_OF_STOCK" | "NOT_AVAILABLE" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID_TRANSITION" | "INSUFFICIENT_AVAILABLE" | "IDEMPOTENCY_CONFLICT";
+            code: "INVALID_INPUT" | "ZERO_TOTAL_NOT_ALLOWED" | "INVALID_ADDRESS" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "QUOTE_CHANGED" | "PRICE_CHANGED" | "PAYMENT_PENDING" | "INVALID_EVIDENCE" | "ALREADY_PAID" | "EXPIRED" | "QUOTE_EXPIRED" | "OUT_OF_STOCK" | "NOT_AVAILABLE" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID_TRANSITION" | "INSUFFICIENT_AVAILABLE" | "IDEMPOTENCY_CONFLICT";
             /** @description Safe localized message; no stack, credentials, or personal data. */
             message: string;
             fieldErrors?: components["schemas"]["FieldError"][];
@@ -3391,7 +3391,7 @@ export interface operations {
             };
             path: {
                 orderId: components["parameters"]["OrderId"];
-                command: "cancel";
+                command: "cancel" | "confirm" | "prepare" | "pack" | "handover" | "deliver";
             };
             cookie?: never;
         };
@@ -3399,7 +3399,10 @@ export interface operations {
             content: {
                 "application/json": {
                     expectedVersion: components["schemas"]["Version"];
-                    reason: string;
+                    /** @description Required for cancellation. */
+                    reason?: string;
+                    /** @description Accepted only for handover. */
+                    trackingRef?: string;
                 };
             };
         };

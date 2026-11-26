@@ -40,7 +40,12 @@ const RESOURCE_ROUTES: [RegExp, string[]][] = [
   [new RegExp(`^/api/v1/orders/${ID}/payment-attempts$`), ['POST']],
   [new RegExp(`^/api/v1/orders/${ID}/payment-status$`), ['GET']],
   [new RegExp(`^/api/v1/admin/orders/${ID}$`), ['GET']],
-  [new RegExp(`^/api/v1/admin/orders/${ID}/actions/cancel$`), ['POST']],
+  [
+    new RegExp(
+      `^/api/v1/admin/orders/${ID}/actions/(?:cancel|confirm|prepare|pack|handover|deliver)$`,
+    ),
+    ['POST'],
+  ],
 ];
 const STATIC_ROUTES: Record<string, string> = {
   '/api/v1/auth/register': 'POST',

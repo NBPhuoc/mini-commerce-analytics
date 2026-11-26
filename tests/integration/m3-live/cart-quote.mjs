@@ -260,3 +260,5 @@ assert.equal(reserved.reserved, 1);
 console.log(
   'PASS M3 order creation, original deadline, durable lookup/replay and one reservation',
 );
+
+export { admin, shop, call, customer, staff, placed, sku, stockRoute };

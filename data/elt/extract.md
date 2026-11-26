@@ -38,13 +38,11 @@ or logged. SQL identifiers and columns are static allowlists. No base tables,
 reasons, actors, image keys, SKU attributes, product/category names or tracking
 references are read.
 
-The current order-line projection lacks historical SKU/category names and
-attributes. No current-catalog join is used to invent historical attribution.
-Receipt projection exposes `obligation_id`, not an order ID; the extractor does
-not join the obligation or order tables. Therefore these rows are not yet a
-complete direct load into the provisional `data/dbt` raw contract (which asks
-for order ID and historical line names). The integration owner must supply a
-reviewed safe projection/migration before a candidate writer maps those fields.
+Migration 0011 adds historical `product_name`, `category_name` and `sku_code`
+from the immutable line snapshot. It also exposes current catalog labels and
+the effective low-stock threshold for the current balance. Migration 0012
+adds the merchant order ID to confirmed receipts. The candidate can map those
+explicit fields directly without a current-catalog join for history.
 Migration 0010 exposes shipment/refund safe projections; M2 inventory lacks a
 separate historical snapshot view, so inventory rows in this extract are only
 the current balance at this snapshot cutoff, never earlier stock history.

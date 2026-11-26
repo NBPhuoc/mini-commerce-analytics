@@ -18,6 +18,7 @@ const suites = {
     'tests/e2e/m3/cart.mjs',
   ],
   'm4-provider': ['tests/integration/m4-provider-live/run.mjs'],
+  'm4-commerce': ['tests/integration/m4-commerce/run.mjs'],
 };
 const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
@@ -69,7 +70,7 @@ assert(!volumes.includes(volume), 'The test volume already exists');
 
 const services = ['storefront', 'admin', 'merchant-api', 'mailpit'];
 const jobs = ['demo-admin-init'];
-if (suite === 'm2' || suite === 'm3') {
+if (['m2', 'm3', 'm4-commerce'].includes(suite)) {
   services.push('object-storage');
   jobs.push('object-storage-init');
 }

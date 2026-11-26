@@ -151,6 +151,22 @@ def test_replay_mismatch_and_candidate_identifier_rejected(database):
     assert database.execute("SELECT to_regnamespace('ops') IS NOT NULL").fetchone() == (True,)
 
 
+def test_same_revision_new_snapshot_advances_freshness(database):
+    publish_run(database, "run-1", 1)
+    later = publish(
+        database,
+        run_id="new-snapshot",
+        cutoff_revision=1,
+        cutoff_at="2026-11-27T00:15:00Z",
+        candidate_schema="candidate_run_2",
+        manifest={"source": "synthetic", "revision": 1},
+        views={"orders": "orders", "summary": "summary"},
+        comparisons=controls(),
+    )
+    assert later.version == "new-snapshot"
+    assert database.execute("SELECT current_version FROM published.status").fetchone() == ("new-snapshot",)
+
+
 def test_advisory_lease_allows_only_one_active_publisher(database):
     with publication_lease(database):
         with psycopg.connect(DSN, autocommit=True) as other:

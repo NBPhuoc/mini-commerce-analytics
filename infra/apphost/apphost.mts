@@ -182,6 +182,7 @@ const apiEndpoint = merchantApi.getEndpoint('http');
 const storefrontEndpoint = storefront.getEndpoint('http');
 const adminEndpoint = admin.getEndpoint('http');
 const mockSessionKey = await secret('mock-session-hmac-key');
+const mockWebhookKey = await secret('mock-webhook-signing-key');
 const mockSessionWriter = await builder.addParameter(
   'mock-session-writer-token',
   {
@@ -229,6 +230,9 @@ await merchantApi
   .withEnvironment('MOCK_SESSION_HMAC_SECRET', mockSessionKey)
   .withEnvironment('MOCK_HOSTED_ORIGIN', apiEndpoint)
   .withEnvironment('MOCK_RETURN_ORIGIN', storefrontEndpoint)
+  .withEnvironment('MOCK_WEBHOOK_ORIGIN', apiEndpoint)
+  .withEnvironment('MOCK_WEBHOOK_KEY_ID', 'mec-local-v1')
+  .withEnvironment('MOCK_WEBHOOK_SIGNING_SECRET', mockWebhookKey)
   .withEnvironment('MOCK_WORKER_SESSION_WRITE_TOKEN', mockSessionWriter)
   .withEnvironment('MOCK_WORKER_TRANSACTION_READ_TOKEN', mockTransactionReader)
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)

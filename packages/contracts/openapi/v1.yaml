@@ -1502,16 +1502,28 @@ paths:
   /api/v1/admin/orders/{orderId}/actions/{command}:
     post:
       operationId: performAdminOrderAction
-      summary: Execute a separately authorized order operation (no payment or fulfillment in M3).
+      summary: Execute a guarded cancellation or paid fulfillment transition.
       tags: [Admin orders]
       security: [{ bearerAuth: [] }]
-      x-required-permissions: [order.cancelBeforeConfirmation]
+      x-required-permissions:
+        [
+          order.cancelBeforeConfirmation,
+          order.confirm,
+          shipment.prepare,
+          shipment.pack,
+          shipment.handover,
+          shipment.deliver,
+        ]
       parameters:
         - $ref: '#/components/parameters/OrderId'
         - name: command
           in: path
           required: true
-          schema: { type: string, enum: [cancel] }
+          schema:
+            {
+              type: string,
+              enum: [cancel, confirm, prepare, pack, handover, deliver],
+            }
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -1520,10 +1532,23 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [expectedVersion, reason]
+              required: [expectedVersion]
               properties:
                 expectedVersion: { $ref: '#/components/schemas/Version' }
-                reason: { type: string, minLength: 1, maxLength: 500 }
+                reason:
+                  {
+                    type: string,
+                    minLength: 1,
+                    maxLength: 500,
+                    description: Required for cancellation.,
+                  }
+                trackingRef:
+                  {
+                    type: string,
+                    minLength: 1,
+                    maxLength: 120,
+                    description: Accepted only for handover.,
+                  }
       responses:
         '200':
           description: Updated order.
@@ -2583,6 +2608,7 @@ components:
               QUOTE_CHANGED,
               PRICE_CHANGED,
               PAYMENT_PENDING,
+              INVALID_EVIDENCE,
               ALREADY_PAID,
               EXPIRED,
               QUOTE_EXPIRED,

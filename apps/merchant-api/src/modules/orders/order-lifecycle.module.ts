@@ -203,7 +203,13 @@ async function release(
   target: 'CANCELLED' | 'EXPIRED',
 ): Promise<Change[]> {
   const ingress = await client.query(
-    `SELECT 1 FROM merchant.payment_ingress i JOIN merchant.payment_obligations p ON p.id=i.obligation_id LEFT JOIN merchant.receipts r ON r.ingress_id=i.id WHERE p.order_id=$1 AND r.id IS NULL LIMIT 1`,
+    `SELECT 1 FROM merchant.payment_ingress i JOIN merchant.payment_obligations p ON p.id=i.obligation_id
+     WHERE p.order_id=$1 AND NOT EXISTS (
+       SELECT 1 FROM merchant.receipts r WHERE r.ingress_id=i.id OR (
+         r.provider_receipt_ref=i.provider_receipt_ref AND r.obligation_id=i.obligation_id
+         AND r.amount_vnd=i.amount_vnd AND r.currency=i.currency AND r.provider_effective_at=i.provider_effective_at
+       )
+     ) LIMIT 1`,
     [order.id],
   );
   if (ingress.rowCount) checkoutError('PAYMENT_PENDING', 409);

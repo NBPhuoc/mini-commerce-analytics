@@ -26,17 +26,17 @@ PROJECTIONS = {
         "customer_projection", "id", "version", ("id", "registered_at", "status", "version")
     ),
     "category": Projection(
-        "category_projection", "id", "version", ("id", "status", "version", "created_at", "updated_at")
+        "category_projection", "id", "version", ("id", "status", "version", "created_at", "updated_at", "category_name")
     ),
     "product": Projection(
-        "product_projection", "id", "version", ("id", "category_id", "status", "version", "created_at", "updated_at")
+        "product_projection", "id", "version", ("id", "category_id", "status", "version", "created_at", "updated_at", "product_name")
     ),
     "sku": Projection(
-        "sku_projection", "id", "version", ("id", "product_id", "price_vnd", "status", "version", "created_at", "updated_at")
+        "sku_projection", "id", "version", ("id", "product_id", "price_vnd", "status", "version", "created_at", "updated_at", "sku_code")
     ),
     "inventory_balance": Projection(
         "inventory_balance_projection", "sku_id", "version",
-        ("sku_id", "physical", "reserved", "available", "version", "updated_at"),
+        ("sku_id", "physical", "reserved", "available", "version", "updated_at", "low_stock_threshold"),
         ("physical", "reserved", "available"),
     ),
     "stock_movement": Projection(
@@ -54,12 +54,12 @@ PROJECTIONS = {
     ),
     "order_line": Projection(
         "order_line_projection", "id", None,
-        ("id", "order_id", "sku_id", "product_id", "category_id", "quantity", "unit_price_vnd", "line_total_vnd"),
+        ("id", "order_id", "sku_id", "product_id", "category_id", "quantity", "unit_price_vnd", "line_total_vnd", "product_name", "category_name", "sku_code"),
         ("quantity", "line_total_vnd"),
     ),
     "receipt": Projection(
         "receipt_projection", "id", None,
-        ("id", "obligation_id", "amount_vnd", "currency", "disposition", "confirmed_at"),
+        ("id", "obligation_id", "amount_vnd", "currency", "disposition", "confirmed_at", "order_id"),
         ("amount_vnd",),
     ),
     "refund": Projection(

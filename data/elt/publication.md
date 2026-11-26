@@ -43,8 +43,10 @@ history. `published.status` exposes current version/cutoff, last success, stale
 flag, and last error. A critical DQ rejection commits a rejection event and
 stale marker but does not change the last-good views or pointer. SQL errors roll
 back view and pointer changes, then mark the current publication stale in a
-separate transaction. A same-cutoff identical manifest is an idempotent replay;
-different fingerprint at that cutoff is rejected. Candidate schemas must be
+separate transaction. An identical manifest at the same revision and snapshot
+time is an idempotent replay. A later snapshot at the same revision can advance
+freshness and retain a new inventory snapshot. A historical candidate cannot
+move the live pointer backward. Candidate schemas must be
 unique per successful version and immutable after publication; this module
 never rewrites or drops them, preserving prior versions for reader safety and recovery.
 

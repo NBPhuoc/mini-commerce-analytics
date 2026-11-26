@@ -82,8 +82,8 @@ def ensure_publication_schema(conn: psycopg.Connection[Any]) -> None:
     )
     conn.execute(
         """
-        CREATE UNIQUE INDEX IF NOT EXISTS publication_runs_published_cutoff
-        ON ops.publication_runs (cutoff_revision) WHERE status = 'published'
+        CREATE UNIQUE INDEX IF NOT EXISTS publication_runs_published_snapshot
+        ON ops.publication_runs (cutoff_revision, cutoff_at) WHERE status = 'published'
         """
     )
     conn.execute(
@@ -228,14 +228,22 @@ def publish(
             old = conn.execute(
                 """
                 SELECT run_id, fingerprint FROM ops.publication_runs
-                WHERE cutoff_revision = %s AND status = 'published'
+                WHERE cutoff_revision = %s AND cutoff_at = %s AND status = 'published'
                 """,
-                (cutoff_revision,),
+                (cutoff_revision, parsed_cutoff),
             ).fetchone()
             if old:
                 if old[1] == fingerprint:
                     return PublicationResult(old[0], cutoff_revision, replayed=True)
-                raise ValueError("same cutoff revision already has a different manifest")
+                raise ValueError("same cutoff snapshot already has a different manifest")
+            live = conn.execute(
+                """
+                SELECT r.cutoff_revision, r.cutoff_at FROM ops.publication_runs r
+                JOIN published.status s ON s.current_version = r.run_id
+                """
+            ).fetchone()
+            if live and (cutoff_revision, parsed_cutoff) < (live[0], live[1]):
+                raise ValueError("historical snapshot cannot replace the current publication")
             previous_attempt = conn.execute(
                 "SELECT fingerprint, status FROM ops.publication_runs WHERE run_id = %s",
                 (run_id,),
