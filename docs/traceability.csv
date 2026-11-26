@@ -386,7 +386,7 @@ AT-06,,S06,,PG-17,M4,integration,tests/integration/m4-refunds/run.mjs,passed,doc
 AT-06,,S06,,PG-18,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Provider commit preceded response loss and authenticated recovery reused the same reference before two valid signed deliveries.
 AT-06,,S06,,PG-19,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Definitive failure produced zero confirmations; retry confirmed only the full remaining amount and a later retry was denied.
 AT-06,,S06,,PG-20,M4,integration,tests/integration/m4-provider-refunds/run.mjs,passed,docs/evidence/m6.md,Partial over and foreign receipt inputs were rejected with no durable provider or merchant movement.
-AT-07,,S06,,E05,M4,e2e,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+AT-07,,S06,,E05,M4,e2e,tests/e2e/m4/returns.mjs,passed,docs/evidence/m6.md,Desktop Admin exercised failed delivery retry inspected split return and one verified full refund.
 AT-07,,S06,,T17,M4,integration,,planned,,
 AT-07,,S06,,T20,M4,integration,,planned,,
 AT-07,,S06,,PG-16,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
@@ -489,7 +489,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06,,E02,M6,e2e,tests/integration/m4-commerce/run.mjs,passed,docs/evidence/m4.md,
 ,,S06,,E03,M6,e2e,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m3.md,
 ,,S06,,E04,M6,e2e,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m4.md,
-,,S06,,E05,M6,e2e,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+,,S06,,E05,M6,e2e,tests/e2e/m4/returns.mjs,passed,docs/evidence/m6.md,Desktop Admin exercised failed delivery retry inspected split return and one verified full refund.
 ,,S06,,E06,M6,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 ,,S08,ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
 ,,S08,ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
