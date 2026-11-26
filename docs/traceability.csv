@@ -3,7 +3,7 @@ FR-01,FR-01.A,S12,ADR-02,T01,M1,integration,tests/integration/m1-identity/run.mj
 FR-01,FR-01.A,S12,ADR-02,T28,M1,integration,tests/e2e/m1/live.mjs,passed,docs/evidence/m1.md,
 FR-01,FR-01.A,S12,ADR-02,T57,M1,integration,,planned,,
 FR-01,FR-01.B,S12,ADR-02,T57,M1,integration,,planned,,
-FR-01,FR-01.B,S12,ADR-02,AX-04,M1,integration,,planned,,
+FR-01,FR-01.B,S12,ADR-02,AX-04,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Real refresh race produced one rotation and reuse revoked the family. Concurrent demotion retained one Admin and immediate lock and reset revoked access.
 FR-01,FR-01.C,S12,ADR-02,T02,M1,integration,,planned,,
 FR-01,FR-01.C,S12,ADR-02,T57,M1,integration,,planned,,
 FR-01,FR-01.D,S12,ADR-02,T22,M1,integration,,planned,,
@@ -98,7 +98,7 @@ FR-08,FR-08.E,S12,ADR-04,T25,M3–4,integration,,planned,,
 FR-08,FR-08.E,S12,ADR-04,T51,M3–4,integration,,planned,,
 FR-08,FR-08.E,S12,ADR-04,T59,M3–4,integration,,planned,,
 FR-08,FR-08.F,S12,ADR-04,T16,M3–4,integration,,planned,,
-FR-08,FR-08.F,S12,ADR-04,T54,M3–4,integration,,planned,,
+FR-08,FR-08.F,S12,ADR-04,T54,M3–4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Concurrent approval and retry kept one active attempt. Authenticated recovery and repeated confirmation produced one full refund and definitive failure alone permitted retry.
 FR-08,FR-08.F,S12,ADR-04,PG-15,M3–4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Packed prepaid order was cancelled before handover; one full refund obligation with one release and zero consumption.
 FR-08,FR-08.F,S12,ADR-04,PG-17,M3–4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,A real provider pending refund produced zero confirmations until verified query and then exactly one full ledger entry.
 FR-09,FR-09.A,S12,ADR-16,T19,M4,integration,,planned,,
@@ -126,7 +126,7 @@ FR-09,FR-09.E,S12,ADR-16,T50,M4,integration,tests/integration/m4-capture/run.mjs
 FR-09,FR-09.E,S12,ADR-16,AX-02,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual commit boundary and expiry race plus process restart and fail-closed handling of a missing timestamp.
 FR-09,FR-09.E,S12,ADR-16,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 FR-09,FR-09.F,S12,ADR-16,T16,M4,integration,,planned,,
-FR-09,FR-09.F,S12,ADR-16,T54,M4,integration,,planned,,
+FR-09,FR-09.F,S12,ADR-16,T54,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Concurrent approval and retry kept one active attempt. Authenticated recovery and repeated confirmation produced one full refund and definitive failure alone permitted retry.
 FR-09,FR-09.F,S12,ADR-16,PG-17,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,A real provider pending refund produced zero confirmations until verified query and then exactly one full ledger entry.
 FR-09,FR-09.F,S12,ADR-16,PG-18,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Provider commit preceded response loss and authenticated recovery reused the same reference before two valid signed deliveries.
 FR-09,FR-09.F,S12,ADR-16,PG-19,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Definitive failure produced zero confirmations; retry confirmed only the full remaining amount and a later retry was denied.
@@ -137,7 +137,7 @@ FR-09,FR-09.G,S12,ADR-16,T52,M4,integration,tests/integration/m4-live-exceptions
 FR-09,FR-09.G,S12,ADR-16,PG-15,M4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Packed prepaid order was cancelled before handover; one full refund obligation with one release and zero consumption.
 FR-09,FR-09.G,S12,ADR-16,PG-16,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-09,FR-09.H,S12,ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
-FR-09,FR-09.H,S12,ADR-16,T54,M4,integration,,planned,,
+FR-09,FR-09.H,S12,ADR-16,T54,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Concurrent approval and retry kept one active attempt. Authenticated recovery and repeated confirmation produced one full refund and definitive failure alone permitted retry.
 FR-09,FR-09.H,S12,ADR-16,T55,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
 FR-09,FR-09.H,S12,ADR-16,PG-31,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Scoped lookup returned the same immutable provider receipt. A contradictory signed claim was quarantined with one audit and unchanged money and stock.
 FR-09,FR-09.H,S12,ADR-16,PG-32,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Replay of mismatched capture produced one receipt and full refund while late capture after expiry/cancellation never occupied released stock again.
@@ -221,7 +221,7 @@ FR-01,,"S06/SPEC-01,10,29,30",ADR-02,T22,M1,integration,,planned,,
 FR-01,,"S06/SPEC-01,10,29,30",ADR-02,T28,M1,integration,,planned,,
 FR-01,,"S06/SPEC-01,10,29,30",ADR-02,T57,M1,integration,,planned,,
 FR-01,,"S06/SPEC-01,10,29,30",ADR-02,T59,M1,integration,,planned,,
-FR-01,,"S06/SPEC-01,10,29,30",ADR-02,AX-04,M1,integration,,planned,,
+FR-01,,"S06/SPEC-01,10,29,30",ADR-02,AX-04,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Real refresh race produced one rotation and reuse revoked the family. Concurrent demotion retained one Admin and immediate lock and reset revoked access.
 FR-02,,"S06/SPEC-01,14,29",ADR-02,T02,M1,integration,,planned,,
 FR-02,,"S06/SPEC-01,14,29",ADR-02,T03,M1,integration,,planned,,
 FR-02,,"S06/SPEC-01,14,29",ADR-02,T48,M1,integration,,planned,,
@@ -278,7 +278,7 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T16,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T19,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T50,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T54,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T54,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Concurrent approval and retry kept one active attempt. Authenticated recovery and repeated confirmation produced one full refund and definitive failure alone permitted retry.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T55,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
@@ -476,7 +476,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06/S12,,T51,M1–6,integration,,planned,,
 ,,S06/S12,,T52,M1–6,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 ,,S06/S12,,T53,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
-,,S06/S12,,T54,M1–6,integration,,planned,,
+,,S06/S12,,T54,M1–6,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Concurrent approval and retry kept one active attempt. Authenticated recovery and repeated confirmation produced one full refund and definitive failure alone permitted retry.
 ,,S06/S12,,T55,M1–6,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
 ,,S06/S12,,T56,M1–6,integration,,planned,,
 ,,S06/S12,,T57,M1–6,integration,,planned,,
@@ -526,10 +526,10 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,A07,,AX-01,M1–6,integration,,planned,,
 ,,A07,,AX-02,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual commit boundary and expiry race plus process restart and fail-closed handling of a missing timestamp.
 ,,A07,,AX-03,M1–6,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,An order committed while Redis was down. PostgreSQL fallback and real BullMQ recovery shared one notification and left order audit and stock unchanged.
-,,A07,,AX-04,M1–6,integration,,planned,,
+,,A07,,AX-04,M1–6,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Real refresh race produced one rotation and reuse revoked the family. Concurrent demotion retained one Admin and immediate lock and reset revoked access.
 ,,A07,,AX-05,M1–6,integration,,planned,,
 ,,A07,,AX-06,M1–6,integration,,planned,,
-,,A07,,AX-07,M1–6,integration,,planned,,
+,,A07,,AX-07,M1–6,integration,tests/integration/m4-provider-dispatch/run.mjs,passed,docs/evidence/m6.md,Verifier covered key rotation and skew. Mounted callback and live jobs covered lost response scoped identities and outage without a separate gateway.
 ,,A07,,AX-08,M1–6,integration,tests/integration/aspire-recovery/run.mjs,passed,docs/evidence/m6.md,Isolated Full restored signed pending delivery with physical database/object storage and published exact cash; independent rollback matched.
 ,,A07,,AX-09,M1–6,integration,tests/integration/merchant-db/run.mjs,planned,docs/evidence/m6-retention.md,Migration and fixture retention verified. Pilot retention and privacy enforcement open.
 ,,A07,,AX-10,M1–6,integration,tests/integration/m3-order-placement/notification.mjs,passed,docs/evidence/m6.md,Actual worker under restricted role records one UNKNOWN after lost SMTP acknowledgement and duplicate outbox delivery.
