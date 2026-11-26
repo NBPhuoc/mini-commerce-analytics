@@ -65,7 +65,7 @@ FR-06,FR-06.F,S12,ADR-04,T10,M3–4,integration,tests/e2e/m3/checkout.mjs,pass,d
 FR-06,FR-06.F,S12,ADR-04,T32,M3–4,integration,,planned,,
 FR-06,FR-06.F,S12,ADR-04,T55,M3–4,integration,,planned,,
 FR-06,FR-06.G,S12,ADR-04,T49,M3–4,integration,,planned,,
-FR-06,FR-06.G,S12,ADR-04,PG-27,M3–4,integration,,planned,,
+FR-06,FR-06.G,S12,ADR-04,PG-27,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
 FR-07,FR-07.A,S12,ADR-04,T09,M2–4,integration,,planned,,
 FR-07,FR-07.A,S12,ADR-04,AX-01,M2–4,integration,,planned,,
 FR-07,FR-07.B,S12,ADR-04,T12,M2–4,integration,,planned,,
@@ -92,7 +92,7 @@ FR-08,FR-08.C,S12,ADR-04,T11,M3–4,integration,,planned,,
 FR-08,FR-08.C,S12,ADR-04,T17,M3–4,integration,,planned,,
 FR-08,FR-08.C,S12,ADR-04,T52,M3–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-08,FR-08.D,S12,ADR-04,T19,M3–4,integration,,planned,,
-FR-08,FR-08.D,S12,ADR-04,PG-28,M3–4,integration,,planned,,
+FR-08,FR-08.D,S12,ADR-04,PG-28,M3–4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-08,FR-08.D,S12,ADR-04,E01,M3–4,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 FR-08,FR-08.E,S12,ADR-04,T25,M3–4,integration,,planned,,
 FR-08,FR-08.E,S12,ADR-04,T51,M3–4,integration,,planned,,
@@ -103,8 +103,8 @@ FR-08,FR-08.F,S12,ADR-04,PG-15,M3–4,integration,tests/integration/m4-paid-canc
 FR-08,FR-08.F,S12,ADR-04,PG-17,M3–4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,A real provider pending refund produced zero confirmations until verified query and then exactly one full ledger entry.
 FR-09,FR-09.A,S12,ADR-16,T19,M4,integration,,planned,,
 FR-09,FR-09.A,S12,ADR-16,T49,M4,integration,,planned,,
-FR-09,FR-09.A,S12,ADR-16,PG-27,M4,integration,,planned,,
-FR-09,FR-09.A,S12,ADR-16,PG-28,M4,integration,,planned,,
+FR-09,FR-09.A,S12,ADR-16,PG-27,M4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
+FR-09,FR-09.A,S12,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-09,FR-09.B,S12,ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
 FR-09,FR-09.B,S12,ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
 FR-09,FR-09.B,S12,ADR-16,PG-10,M4,integration,,planned,,
@@ -147,11 +147,11 @@ FR-09,FR-09.I,S12,ADR-16,PG-14,M4,integration,tests/integration/m4-live-exceptio
 FR-10,FR-10.A,S12,ADR-16,T11,M4,integration,,planned,,
 FR-10,FR-10.A,S12,ADR-16,T19,M4,integration,,planned,,
 FR-10,FR-10.A,S12,ADR-16,T51,M4,integration,,planned,,
-FR-10,FR-10.A,S12,ADR-16,PG-28,M4,integration,,planned,,
+FR-10,FR-10.A,S12,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-10,FR-10.B,S12,ADR-16,T17,M4,integration,,planned,,
 FR-10,FR-10.B,S12,ADR-16,T52,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-10,FR-10.C,S12,ADR-16,E01,M4,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
-FR-10,FR-10.C,S12,ADR-16,PG-28,M4,integration,,planned,,
+FR-10,FR-10.C,S12,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-10,FR-10.D,S12,ADR-16,T17,M4,integration,,planned,,
 FR-10,FR-10.D,S12,ADR-16,T52,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-10,FR-10.E,S12,ADR-16,T20,M4,integration,,planned,,
@@ -250,7 +250,7 @@ FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T47,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T48,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T49,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,PG-24,M3–4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
-FR-06,,"S06/SPEC-04,15,28,29",ADR-04,PG-27,M3–4,integration,,planned,,
+FR-06,,"S06/SPEC-04,15,28,29",ADR-04,PG-27,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
 FR-07,,"S06/SPEC-07,28",ADR-04,T09,M2–4,integration,,planned,,
 FR-07,,"S06/SPEC-07,28",ADR-04,T12,M2–4,integration,,planned,,
 FR-07,,"S06/SPEC-07,28",ADR-04,T17,M2–4,integration,,planned,,
@@ -270,7 +270,7 @@ FR-08,,"S06/SPEC-06,28",ADR-04,PG-12,M3–4,integration,tests/integration/m4-liv
 FR-08,,"S06/SPEC-06,28",ADR-04,PG-13,M3–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 FR-08,,"S06/SPEC-06,28",ADR-04,PG-15,M3–4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Packed prepaid order was cancelled before handover; one full refund obligation with one release and zero consumption.
 FR-08,,"S06/SPEC-06,28",ADR-04,PG-16,M3–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
-FR-08,,"S06/SPEC-06,28",ADR-04,PG-28,M3–4,integration,,planned,,
+FR-08,,"S06/SPEC-06,28",ADR-04,PG-28,M3–4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T13,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T14,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T15,M4,integration,,planned,,
@@ -303,8 +303,8 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-20,M4,integration,tests/integration/m4
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-23,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-24,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-25,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-27,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-28,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-27,M4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-30,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Distinct approval and retry keys contended on real order locks with one obligation and one full confirmation.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-31,M4,integration,,planned,,
@@ -315,7 +315,7 @@ FR-10,,"S06/SPEC-09,28",ADR-16,T19,M4,integration,,planned,,
 FR-10,,"S06/SPEC-09,28",ADR-16,T20,M4,integration,,planned,,
 FR-10,,"S06/SPEC-09,28",ADR-16,T51,M4,integration,,planned,,
 FR-10,,"S06/SPEC-09,28",ADR-16,T52,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
-FR-10,,"S06/SPEC-09,28",ADR-16,PG-28,M4,integration,,planned,,
+FR-10,,"S06/SPEC-09,28",ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-11,,"S06/SPEC-11,30",ADR-09,T22,M1–5,integration,,planned,,
 FR-11,,"S06/SPEC-11,30",ADR-09,T24,M1–5,integration,,planned,,
 FR-11,,"S06/SPEC-11,30",ADR-09,T27,M1–5,integration,,planned,,
@@ -354,7 +354,7 @@ AT-01,,S06,,E01,M1–6,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidenc
 AT-01,,S06,,T19,M1–6,integration,,planned,,
 AT-01,,S06,,T29,M1–6,integration,,planned,,
 AT-01,,S06,,T41,M1–6,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
-AT-01,,S06,,PG-28,M1–6,integration,,planned,,
+AT-01,,S06,,PG-28,M1–6,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 AT-02,,S06,,E02,M4/M6,e2e,tests/integration/m4-commerce/run.mjs,passed,docs/evidence/m4.md,
 AT-02,,S06,,T14,M4/M6,integration,,planned,,
 AT-02,,S06,,T15,M4/M6,integration,,planned,,
@@ -517,8 +517,8 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S08,ADR-16,PG-24,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
 ,,S08,ADR-16,PG-25,M4,integration,,planned,,
 ,,S08,ADR-16,PG-26,M4,integration,,planned,,
-,,S08,ADR-16,PG-27,M4,integration,,planned,,
-,,S08,ADR-16,PG-28,M4,integration,,planned,,
+,,S08,ADR-16,PG-27,M4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
+,,S08,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 ,,S08,ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
 ,,S08,ADR-16,PG-30,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Distinct approval and retry keys contended on real order locks with one obligation and one full confirmation.
 ,,S08,ADR-16,PG-31,M4,integration,,planned,,
