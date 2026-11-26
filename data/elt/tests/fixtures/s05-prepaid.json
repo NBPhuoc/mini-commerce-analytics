@@ -1,0 +1,211 @@
+{
+  "baseline": ["S05", "S12", "T41", "T60", "PG-26"],
+  "timezone": "Asia/Ho_Chi_Minh",
+  "businessDays": {
+    "D": "2026-11-26",
+    "D1": "2026-11-27",
+    "D2": "2026-11-28"
+  },
+  "baselineOrders": [
+    {
+      "id": "A",
+      "placedAt": "2026-11-26T08:00:00Z",
+      "deliveredAt": "2026-11-26T17:00:00Z",
+      "state": "COMPLETED",
+      "lines": [
+        {
+          "sku": "A-1",
+          "quantity": 2,
+          "unitPriceVnd": 100000
+        }
+      ],
+      "shippingFeeVnd": 20000,
+      "totalVnd": 220000
+    },
+    {
+      "id": "B",
+      "placedAt": "2026-11-26T09:00:00Z",
+      "cancelledAt": "2026-11-26T10:00:00Z",
+      "state": "CANCELLED",
+      "lines": [
+        {
+          "sku": "B-1",
+          "quantity": 1,
+          "unitPriceVnd": 150000
+        }
+      ],
+      "shippingFeeVnd": 20000,
+      "totalVnd": 170000
+    }
+  ],
+  "baselineReceipts": [
+    {
+      "reference": "capture-A",
+      "orderId": "A",
+      "amountVnd": 220000,
+      "confirmedAt": "2026-11-26T08:02:00Z",
+      "disposition": "ELIGIBLE"
+    },
+    {
+      "reference": "capture-B",
+      "orderId": "B",
+      "amountVnd": 170000,
+      "confirmedAt": "2026-11-26T09:02:00Z",
+      "disposition": "ELIGIBLE"
+    }
+  ],
+  "baselineRefunds": [
+    {
+      "reference": "refund-B",
+      "receiptRef": "capture-B",
+      "amountVnd": 170000,
+      "confirmedAt": "2026-11-26T10:05:00Z"
+    }
+  ],
+  "expected": {
+    "D": {
+      "placed": 2,
+      "delivered": 0,
+      "completed": 0,
+      "cancelled": 1,
+      "orderedMerchandiseVnd": 350000,
+      "deliveredMerchandiseVnd": 0,
+      "aovVnd": null,
+      "collectedVnd": 390000,
+      "refundedVnd": 170000,
+      "netCashVnd": 220000,
+      "placedCohortCancelRate": "0.50"
+    },
+    "D1": {
+      "placed": 0,
+      "delivered": 1,
+      "completed": 1,
+      "cancelled": 0,
+      "orderedMerchandiseVnd": 0,
+      "deliveredMerchandiseVnd": 200000,
+      "aovVnd": 200000,
+      "collectedVnd": 0,
+      "refundedVnd": 0,
+      "netCashVnd": 0,
+      "placedCohortCancelRate": null
+    }
+  },
+  "independentCases": [
+    {
+      "id": "duplicate",
+      "event": "Replay capture-B without creating a distinct receipt",
+      "expected": {
+        "additionalReceiptCount": 0,
+        "collectedDeltaVnd": 0,
+        "refundDeltaVnd": 0,
+        "deliveredSalesDeltaVnd": 0
+      }
+    },
+    {
+      "id": "excess",
+      "receipt": {
+        "reference": "capture-B-excess",
+        "orderId": "B",
+        "amountVnd": 170000,
+        "confirmedAt": "2026-11-26T10:04:00Z",
+        "disposition": "EXCESS"
+      },
+      "refund": {
+        "reference": "refund-B-excess",
+        "receiptRef": "capture-B-excess",
+        "amountVnd": 170000,
+        "confirmedAt": "2026-11-26T17:01:00Z"
+      },
+      "expected": {
+        "D": {
+          "collectedVnd": 560000,
+          "netCashVnd": 390000
+        },
+        "D1": {
+          "refundedVnd": 170000,
+          "netCashVnd": -170000,
+          "deliveredMerchandiseVnd": 200000
+        }
+      }
+    },
+    {
+      "id": "late",
+      "order": {
+        "id": "C",
+        "totalVnd": 60000,
+        "deadline": "2026-11-26T17:00:00Z",
+        "state": "EXPIRED"
+      },
+      "receipt": {
+        "reference": "capture-C-late",
+        "orderId": "C",
+        "amountVnd": 60000,
+        "confirmedAt": "2026-11-26T17:05:00Z",
+        "disposition": "LATE"
+      },
+      "refund": {
+        "reference": "refund-C",
+        "receiptRef": "capture-C-late",
+        "amountVnd": 60000,
+        "confirmedAt": "2026-11-27T17:05:00Z"
+      },
+      "expected": {
+        "D1": {
+          "collectedDeltaVnd": 60000,
+          "deliveredSalesDeltaVnd": 0
+        },
+        "D2": {
+          "refundDeltaVnd": 60000,
+          "netCashDeltaVnd": -60000
+        }
+      }
+    },
+    {
+      "id": "mismatch",
+      "order": {
+        "id": "D",
+        "totalVnd": 60000,
+        "deadline": "2026-11-26T12:15:00Z",
+        "state": "EXPIRED"
+      },
+      "receipt": {
+        "reference": "capture-D-mismatch",
+        "orderId": "D",
+        "amountVnd": 40000,
+        "confirmedAt": "2026-11-26T12:02:00Z",
+        "disposition": "AMOUNT_MISMATCH"
+      },
+      "refund": {
+        "reference": "refund-D",
+        "receiptRef": "capture-D-mismatch",
+        "amountVnd": 40000,
+        "confirmedAt": "2026-11-26T17:10:00Z"
+      },
+      "expected": {
+        "D": {
+          "collectedDeltaVnd": 40000,
+          "deliveredSalesDeltaVnd": 0
+        },
+        "D1": {
+          "refundDeltaVnd": 40000,
+          "netCashDeltaVnd": -40000
+        },
+        "obligationSettled": false
+      }
+    },
+    {
+      "id": "zero-total",
+      "input": {
+        "totalVnd": 0
+      },
+      "expected": {
+        "error": "ZERO_TOTAL_NOT_ALLOWED",
+        "orderCount": 0,
+        "reservationCount": 0,
+        "attemptCount": 0,
+        "receiptCount": 0,
+        "warehouseFactCount": 0
+      }
+    }
+  ]
+}
