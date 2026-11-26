@@ -259,12 +259,29 @@ export class CatalogDiscoveryService {
           ? 'p.created_at DESC, p.id ASC'
           : `price.minimum_price ${value.sort === 'priceAsc' ? 'ASC' : 'DESC'}, p.id ASC`;
       const result = await client.query(
-        `SELECT p.id, p.name, p.category_id, p.created_at,
+        `WITH paged AS MATERIALIZED (
+           SELECT p.id, p.name, p.category_id, p.created_at
+             FROM merchant.products p JOIN merchant.categories c ON c.id = p.category_id
+             ${
+               value.sort === 'newest'
+                 ? ''
+                 : `CROSS JOIN LATERAL (
+                      SELECT min(s.price_vnd) AS minimum_price
+                        FROM merchant.skus s WHERE s.product_id = p.id AND s.status = 'ACTIVE'
+                    ) price`
+             }
+            WHERE ${conditions.where}
+              AND EXISTS (SELECT 1 FROM merchant.skus s
+                LEFT JOIN merchant.inventory_balances b ON b.sku_id = s.id
+                WHERE s.product_id = p.id AND ${conditions.skuWhere})
+            ORDER BY ${order} LIMIT $${conditions.values.length + 1} OFFSET $${conditions.values.length + 2}
+         )
+         SELECT p.id, p.name, p.category_id, p.created_at,
                 price.minimum_price::text AS minimum_price,
                 price.maximum_price::text AS maximum_price,
                 variants.items AS skus,
                 images.items AS images
-           FROM merchant.products p JOIN merchant.categories c ON c.id = p.category_id
+           FROM paged p
            CROSS JOIN LATERAL (
              SELECT min(s.price_vnd) AS minimum_price, max(s.price_vnd) AS maximum_price
                FROM merchant.skus s WHERE s.product_id = p.id AND s.status = 'ACTIVE'
@@ -284,11 +301,7 @@ export class CatalogDiscoveryService {
              ) ORDER BY i.position, i.id), '[]'::jsonb) AS items
                FROM merchant.product_images i WHERE i.product_id = p.id
            ) images
-          WHERE ${conditions.where}
-            AND EXISTS (SELECT 1 FROM merchant.skus s
-              LEFT JOIN merchant.inventory_balances b ON b.sku_id = s.id
-              WHERE s.product_id = p.id AND ${conditions.skuWhere})
-          ORDER BY ${order} LIMIT $${conditions.values.length + 1} OFFSET $${conditions.values.length + 2}`,
+          ORDER BY ${order}`,
         [
           ...conditions.values,
           value.pageSize,
