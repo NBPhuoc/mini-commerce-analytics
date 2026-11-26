@@ -10,7 +10,9 @@ import { MockPaymentGatewayDatabase } from './mock-payment-gateway.database.js';
 import { createWebhookSignature } from './mock-payment-signature.js';
 
 const WEBHOOK_PATH = '/api/v1/integrations/mock/webhooks';
-const RETRY_DELAYS_MS = [5_000, 30_000, 120_000, 600_000, 1_800_000, 3_600_000] as const;
+const RETRY_DELAYS_MS = [
+  5_000, 30_000, 120_000, 600_000, 1_800_000, 3_600_000,
+] as const;
 const LEASE_MS = 30_000;
 const TICK_MS = 1_000;
 const CLAIM_LIMIT = 50;
@@ -41,14 +43,22 @@ function loadConfig(): DispatcherConfig | null {
   if (!origin || !keyId || !secret) return null;
   try {
     const parsed = new URL(origin);
-    const loopback = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]';
+    const loopback =
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '[::1]';
     if (
       !['http:', 'https:'].includes(parsed.protocol) ||
       (parsed.protocol !== 'https:' && !loopback) ||
-      parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/' ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash ||
+      parsed.pathname !== '/' ||
       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(keyId) ||
       secret.length < 32
-    ) return null;
+    )
+      return null;
     return { url: new URL(WEBHOOK_PATH, parsed).toString(), keyId, secret };
   } catch {
     return null;
@@ -56,7 +66,9 @@ function loadConfig(): DispatcherConfig | null {
 }
 
 @Injectable()
-export class MockPaymentDispatcher implements OnModuleInit, OnApplicationShutdown {
+export class MockPaymentDispatcher
+  implements OnModuleInit, OnApplicationShutdown
+{
   private readonly logger = new Logger(MockPaymentDispatcher.name);
   private readonly config = loadConfig();
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -150,7 +162,11 @@ export class MockPaymentDispatcher implements OnModuleInit, OnApplicationShutdow
           'content-type': 'application/json',
           'x-mock-key-id': config.keyId,
           'x-mock-timestamp': timestamp,
-          'x-mock-signature': createWebhookSignature(body, timestamp, config.secret),
+          'x-mock-signature': createWebhookSignature(
+            body,
+            timestamp,
+            config.secret,
+          ),
         },
         body,
         signal: AbortSignal.timeout(5_000),
@@ -169,7 +185,11 @@ export class MockPaymentDispatcher implements OnModuleInit, OnApplicationShutdow
     const succeeded = status !== null && status >= 200 && status < 300;
     const permanent = status !== null && status >= 300 && status < 500;
     const retry = status === null || (status >= 500 && status <= 599);
-    const state = succeeded ? 'DELIVERED' : permanent || !retry ? 'FAILED' : 'PENDING';
+    const state = succeeded
+      ? 'DELIVERED'
+      : permanent || !retry
+        ? 'FAILED'
+        : 'PENDING';
     const delay = retry ? deliveryRetryDelayMs(delivery.attempts) : 0;
     await pool.query(
       `UPDATE mock_payment.deliveries

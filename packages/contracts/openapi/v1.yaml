@@ -1359,6 +1359,51 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/orders/{orderId}/payment-attempts:
+    post:
+      operationId: startOwnedPaymentAttempt
+      summary: Start or resume an owned order's durable mock payment attempt.
+      tags: [Orders]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedVersion]
+              properties:
+                expectedVersion: { $ref: '#/components/schemas/Version' }
+      responses:
+        '201':
+          description: Durable attempt and current observed state. An available hosted capability is returned only to the owner.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnedPaymentStatus' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/orders/{orderId}/payment-status:
+    get:
+      operationId: getOwnedPaymentStatus
+      summary: Read authoritative merchant order and payment status.
+      tags: [Orders]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Current merchant state, including any pending attempt. This read omits hosted capabilities.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnedPaymentStatus' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/v1/admin/settings:
     get:
       operationId: getStoreSettings
@@ -2139,6 +2184,37 @@ components:
       properties:
         status: { type: string, enum: [COMPLETED, PENDING] }
         order: { $ref: '#/components/schemas/Order' }
+    OwnedPaymentStatus:
+      type: object
+      additionalProperties: false
+      required: [orderId, orderStatus, paymentStatus, paymentDeadline]
+      properties:
+        orderId: { type: string, format: uuid }
+        orderStatus: { type: string }
+        paymentStatus: { type: string, enum: [UNPAID, SETTLED] }
+        paymentDeadline: { type: string, format: date-time }
+        attempt:
+          type: object
+          additionalProperties: false
+          required: [id, status]
+          properties:
+            id: { type: string, format: uuid }
+            status:
+              {
+                type: string,
+                enum:
+                  [
+                    CREATED,
+                    PENDING,
+                    VERIFYING,
+                    SUCCEEDED,
+                    CAPTURE_MISMATCH,
+                    FAILED,
+                    CANCELLED,
+                    EXPIRED,
+                  ],
+              }
+            checkoutUrl: { type: string, format: uri }
     StoreSettings:
       type: object
       additionalProperties: false
@@ -2507,6 +2583,7 @@ components:
               QUOTE_CHANGED,
               PRICE_CHANGED,
               PAYMENT_PENDING,
+              ALREADY_PAID,
               EXPIRED,
               QUOTE_EXPIRED,
               OUT_OF_STOCK,

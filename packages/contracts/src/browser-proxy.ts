@@ -37,6 +37,8 @@ const RESOURCE_ROUTES: [RegExp, string[]][] = [
   [new RegExp(`^/api/v1/orders/operations/${ID}$`), ['GET']],
   [new RegExp(`^/api/v1/orders/${ID}$`), ['GET']],
   [new RegExp(`^/api/v1/orders/${ID}/cancel$`), ['POST']],
+  [new RegExp(`^/api/v1/orders/${ID}/payment-attempts$`), ['POST']],
+  [new RegExp(`^/api/v1/orders/${ID}/payment-status$`), ['GET']],
   [new RegExp(`^/api/v1/admin/orders/${ID}$`), ['GET']],
   [new RegExp(`^/api/v1/admin/orders/${ID}/actions/cancel$`), ['POST']],
 ];
@@ -70,7 +72,12 @@ const MUTATIONS: Record<string, true> = {
   DELETE: true,
 };
 const REQUEST_HEADERS = ['accept', 'authorization', 'cookie'];
-const RESPONSE_HEADERS = ['cache-control', 'content-type', 'retry-after'];
+const RESPONSE_HEADERS = [
+  'cache-control',
+  'content-type',
+  'retry-after',
+  'referrer-policy',
+];
 
 export interface BrowserProxyConfig {
   apiInternalBaseUrl?: string;

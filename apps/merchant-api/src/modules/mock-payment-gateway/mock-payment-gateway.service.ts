@@ -57,7 +57,7 @@ type TransactionRow = {
   state: TransactionState;
   receipt_id: string | null;
   provider_event_at: Date | null;
-  expires_at: Date;
+  expires_at_utc: string;
   version: string;
 };
 
@@ -65,6 +65,8 @@ const identifier = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const capability = /^[A-Za-z0-9_-]{43}$/u;
 const amountPattern = /^[1-9][0-9]{0,18}$/u;
+const utcDeadline =
+  /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.)(\d{3})(\d{0,3})Z$/u;
 const MAX_BIGINT = 9223372036854775807n;
 const hash = (value: string) =>
   createHash('sha256').update(value).digest('hex');
@@ -88,13 +90,18 @@ export class MockPaymentGatewayService {
   ): Promise<Session> {
     const pool = this.requirePool();
     this.validateCreate(input, idempotencyKey);
+    const expiresAt = input.expiresAt.replace(
+      utcDeadline,
+      (_value, prefix: string, millis: string, micros: string) =>
+        `${prefix}${millis}${micros.padEnd(3, '0')}Z`,
+    );
     const canonical = JSON.stringify({
       merchantId: input.merchantId,
       orderRef: input.orderRef,
       attemptRef: input.attemptRef,
       amount: input.amount,
       currency: input.currency,
-      expiresAt: new Date(input.expiresAt).toISOString(),
+      expiresAt,
       returnDestination: input.returnDestination,
     });
     const requestHash = hash(canonical);
@@ -119,12 +126,11 @@ export class MockPaymentGatewayService {
       }
       const transactionId = randomUUID();
       const token = this.tokenFor(transactionId);
-      const expiresAt = new Date(input.expiresAt);
-      const { rows: clock } = await client.query<{ current: Date }>(
-        'select clock_timestamp() as current',
+      const { rows: clock } = await client.query<{ valid: boolean }>(
+        'select $1::timestamptz > clock_timestamp() as valid',
+        [expiresAt],
       );
-      if (expiresAt <= clock[0]!.current)
-        throw new ConflictError('INVALID_REQUEST');
+      if (!clock[0]?.valid) throw new ConflictError('INVALID_REQUEST');
       const { rows } = await client.query(
         `INSERT INTO mock_payment.transactions (id, merchant_id, order_ref, attempt_ref, idempotency_key, request_hash, amount_vnd, currency, expires_at, return_destination)
          VALUES ($1,$2,$3,$4,$5,$6,$7,'VND',$8,'PAYMENT_RESULT') RETURNING state, version`,
@@ -178,7 +184,8 @@ export class MockPaymentGatewayService {
     if (!uuid.test(transactionId) || merchantId !== this.merchantId)
       return null;
     const { rows } = await this.requirePool().query<TransactionRow>(
-      `SELECT t.*, r.id AS receipt_id, r.provider_event_at FROM mock_payment.transactions t
+      `SELECT t.*,to_char(t.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expires_at_utc,
+       r.id AS receipt_id, r.provider_event_at FROM mock_payment.transactions t
        LEFT JOIN LATERAL (SELECT id, provider_event_at FROM mock_payment.receipts WHERE transaction_id=t.id ORDER BY created_at LIMIT 1) r ON true
        WHERE t.id=$1 AND t.merchant_id=$2`,
       [transactionId, merchantId],
@@ -191,7 +198,8 @@ export class MockPaymentGatewayService {
   ): Promise<Transaction | null> {
     if (!identifier.test(attemptRef)) return null;
     const { rows } = await this.requirePool().query<TransactionRow>(
-      `SELECT t.*, r.id AS receipt_id, r.provider_event_at FROM mock_payment.transactions t
+      `SELECT t.*,to_char(t.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expires_at_utc,
+       r.id AS receipt_id, r.provider_event_at FROM mock_payment.transactions t
        LEFT JOIN LATERAL (SELECT id, provider_event_at FROM mock_payment.receipts WHERE transaction_id=t.id ORDER BY created_at LIMIT 1) r ON true
        WHERE t.attempt_ref=$1 AND t.merchant_id=$2`,
       [attemptRef, this.merchantId],
@@ -266,17 +274,22 @@ export class MockPaymentGatewayService {
     try {
       await client.query('BEGIN');
       const { rows } = await client.query(
-        `SELECT t.*,s.expires_at AS session_expires_at FROM mock_payment.transactions t
+        `SELECT t.* FROM mock_payment.transactions t
          JOIN mock_payment.sessions s ON s.transaction_id=t.id
          WHERE s.token_hash=$1 AND t.merchant_id=$2 FOR UPDATE OF t`,
         [tokenHash, this.merchantId],
       );
       const tx = rows[0];
-      const { rows: clock } = await client.query<{ current: Date }>(
-        'select clock_timestamp() as current',
+      const { rows: clock } = await client.query<{ occurred_at: Date }>(
+        `
+        select c.instant as occurred_at from mock_payment.transactions t
+        join mock_payment.sessions s on s.transaction_id=t.id
+        cross join (select clock_timestamp() as instant) c
+        where t.id=$1 and t.expires_at>c.instant and s.expires_at>c.instant`,
+        [tx?.id ?? null],
       );
-      const eventAt = clock[0]!.current;
-      if (!tx || tx.session_expires_at <= eventAt || tx.expires_at <= eventAt) {
+      const eventAt = clock[0]?.occurred_at;
+      if (!tx || !eventAt) {
         await client.query('ROLLBACK');
         return null;
       }
@@ -461,11 +474,13 @@ export class MockPaymentGatewayService {
       key.length > 128
     )
       throw new ConflictError('INVALID_REQUEST');
+    const format =
+      typeof value.expiresAt === 'string' && utcDeadline.exec(value.expiresAt);
     const expires = new Date(value.expiresAt);
     if (
-      typeof value.expiresAt !== 'string' ||
+      !format ||
       !Number.isFinite(expires.getTime()) ||
-      expires.toISOString() !== value.expiresAt
+      expires.toISOString() !== `${format[1]}${format[2]}Z`
     )
       throw new ConflictError('INVALID_REQUEST');
   }
@@ -484,7 +499,7 @@ export class MockPaymentGatewayService {
             providerEventAt: new Date(row.provider_event_at).toISOString(),
           }
         : {}),
-      expiresAt: new Date(row.expires_at).toISOString(),
+      expiresAt: row.expires_at_utc,
       version: String(row.version),
     };
   }

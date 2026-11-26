@@ -868,6 +868,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{orderId}/payment-attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start or resume an owned order's durable mock payment attempt. */
+        post: operations["startOwnedPaymentAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/payment-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read authoritative merchant order and payment status. */
+        get: operations["getOwnedPaymentStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/settings": {
         parameters: {
             query?: never;
@@ -1267,6 +1301,23 @@ export interface components {
             status: "COMPLETED" | "PENDING";
             order?: components["schemas"]["Order"];
         };
+        OwnedPaymentStatus: {
+            /** Format: uuid */
+            orderId: string;
+            orderStatus: string;
+            /** @enum {string} */
+            paymentStatus: "UNPAID" | "SETTLED";
+            /** Format: date-time */
+            paymentDeadline: string;
+            attempt?: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                status: "CREATED" | "PENDING" | "VERIFYING" | "SUCCEEDED" | "CAPTURE_MISMATCH" | "FAILED" | "CANCELLED" | "EXPIRED";
+                /** Format: uri */
+                checkoutUrl?: string;
+            };
+        };
         StoreSettings: {
             locality: string;
             shippingFee: components["schemas"]["VndAmount"];
@@ -1485,7 +1536,7 @@ export interface components {
         };
         ApiError: {
             /** @enum {string} */
-            code: "INVALID_INPUT" | "ZERO_TOTAL_NOT_ALLOWED" | "INVALID_ADDRESS" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "QUOTE_CHANGED" | "PRICE_CHANGED" | "PAYMENT_PENDING" | "EXPIRED" | "QUOTE_EXPIRED" | "OUT_OF_STOCK" | "NOT_AVAILABLE" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID_TRANSITION" | "INSUFFICIENT_AVAILABLE" | "IDEMPOTENCY_CONFLICT";
+            code: "INVALID_INPUT" | "ZERO_TOTAL_NOT_ALLOWED" | "INVALID_ADDRESS" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "QUOTE_CHANGED" | "PRICE_CHANGED" | "PAYMENT_PENDING" | "ALREADY_PAID" | "EXPIRED" | "QUOTE_EXPIRED" | "OUT_OF_STOCK" | "NOT_AVAILABLE" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID_TRANSITION" | "INSUFFICIENT_AVAILABLE" | "IDEMPOTENCY_CONFLICT";
             /** @description Safe localized message; no stack, credentials, or personal data. */
             message: string;
             fieldErrors?: components["schemas"]["FieldError"][];
@@ -3162,6 +3213,64 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    startOwnedPaymentAttempt: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expectedVersion: components["schemas"]["Version"];
+                };
+            };
+        };
+        responses: {
+            /** @description Durable attempt and current observed state. An available hosted capability is returned only to the owner. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnedPaymentStatus"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getOwnedPaymentStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current merchant state, including any pending attempt. This read omits hosted capabilities. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnedPaymentStatus"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
         };
     };
     getStoreSettings: {

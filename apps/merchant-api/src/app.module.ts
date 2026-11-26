@@ -14,6 +14,7 @@ import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { MockPaymentGatewayModule } from './modules/mock-payment-gateway/mock-payment-gateway.module.js';
 import { OrderPlacementModule } from './modules/orders/order-placement.module.js';
 import { OrderLifecycleModule } from './modules/orders/order-lifecycle.module.js';
+import { PaymentAttemptsModule } from './modules/payment-attempts/payment-attempts.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 
 @Module({
@@ -31,6 +32,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     MockPaymentGatewayModule,
     OrderPlacementModule,
     OrderLifecycleModule,
+    PaymentAttemptsModule,
     SettingsModule,
   ],
   controllers: [HealthController],
