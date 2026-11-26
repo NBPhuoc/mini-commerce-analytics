@@ -1,0 +1,29 @@
+# M4 #15 · Independent mock provider wire contract
+
+Scope: `packages/contracts/openapi/internal-v1.yaml` and this note. Public `openapi/v1.yaml` is unchanged. Baseline: S08 1.1, S09 1.1, S10 1.1, A04 1.2, ADR-16 (recorded in A08). M3 is not yet accepted; this defines a stable provider seam, not an assertion that runtime routes or payment flows already exist.
+
+## Boundary and adapter
+
+`MockPaymentGatewayModule` is in the existing Merchant API process. Provider transactions, sessions, refunds, event outbox and delivery state live in the separate `mock_payment` schema and use its own role, pool and transactions; provider code cannot read/write merchant tables. The merchant worker uses authenticated internal HTTP for lookup, full refund and reconciliation. `PaymentProvider` is an application-owned interface with `createSession`, `getTransaction`, `requestFullRefund`, `getRefund` and `reconcile`; the thin in-process adapter delegates to the same provider service and the same request/response schemas and guards as HTTP. It does not settle merchant records or bypass provider validation. The callback remains asynchronous signed HTTP to the fixed merchant ingress route; never replace it with a synchronous settlement call. No standalone gateway process or separate physical-availability claim.
+
+Merchant attempt and refund references plus idempotency keys are persisted before dispatch. Retry only the same reference/key and canonical payload after timeout; key reuse with a different payload is `409 IDEMPOTENCY_CONFLICT`. Authenticated lookup by a missing reference returns `404 NOT_FOUND`; it does not prove that a create timed out before commit and does not authorize a new attempt. `UNKNOWN` means the caller cannot establish an authoritative result after timeout/unavailability; it is not a provider terminal state and blocks another command. Only definitive provider states authorize subsequent state transitions.
+
+## Amounts, identity and time
+
+Every amount is a canonical positive base-10 integer VND string (`^[1-9][0-9]*$`), never a JSON number, decimal, zero, signed value or other currency. Normal session amount, merchant/order/attempt references, expiry and configured return destination are immutable. Receipt and refund IDs are provider-generated, immutable and never recycled. Repeated event ID or the same receipt/refund ID and content is a replay; conflicting content for the same immutable ID is quarantined and never overwrites prior evidence. Distinct verified VND captures remain distinct even when late, excess or mismatched; merchant records each once and creates its full-refund obligation without settling an ineligible order.
+
+`providerEventAt` is provider event time, not the merchant durable ingress/commit timestamp. Settlement deadline eligibility uses the timestamp of the durable PostgreSQL ingress commit strictly before the original deadline, never provider time, callback arrival supplied by the caller, or browser return. Callback acknowledgment occurs only after durable receipt/evidence disposition; invalid identity/non-VND evidence is safely quarantined, and a verified mismatched VND capture is durably recorded and acknowledged to avoid retry loops.
+
+## Callback authentication and delivery
+
+Merchant callback is `POST /api/v1/integrations/mock/webhooks`, JSON body limited to 65,536 raw bytes. Verify HMAC-SHA256 over the exact bytes `ASCII(timestamp) + "." + rawRequestBody`; do not parse/reserialize before verification. Require `X-Mock-Key-Id`, `X-Mock-Timestamp` (Unix seconds), and `X-Mock-Signature` (`v1=` plus lowercase hex digest); constant-time signature comparison and at most 300 seconds clock skew. Key ID selects an active or retiring verification key, allowing overlap during rotation; unknown/retired key IDs and bad signatures are rejected. Signing secrets are environment-managed and never returned or logged. Retry uses a fresh timestamp/signature but preserves logical event ID and body. Deduplicate event ID durably for dataset lifetime. Provider event time and durable ingress commit time remain distinct. The endpoint is not bearer-authenticated; HMAC authenticates exact body and freshness.
+
+## Capabilities and test controls
+
+Hosted checkout uses an opaque, expiring bearer session token scoped to exactly one transaction. Possession authorizes only display, refresh and the enumerated normal outcome (`PAY`, `DECLINE`, `CANCEL`); no merchant cookie or customer identity is implied. Never accept a client amount, transaction selector, arbitrary callback, or arbitrary return URL. Return destinations are server-configured enum values resolved through a fixed allowlist. Hosted responses use `Cache-Control: no-store` and `Referrer-Policy: no-referrer`; redact capability tokens from logs.
+
+Abnormal scenarios use a separate `mock-tester` bearer scope, available only in isolated demo/test configuration, and require an explicit scenario ID and existing provider transaction/refund reference. They cannot choose arbitrary callback destinations, return URLs, amounts or provider IDs, expose credentials, mutate merchant records, create real-payment inputs, or mark an order paid / manually settle. No reset operation deletes merchant ledger data.
+
+## Contract gaps / implementation gates
+
+This wire contract does not create runtime routes, keys, allowlist configuration, the `PaymentProvider` interface, persistence or tests. Implementers must keep merchant and provider transaction boundaries separate, enforce body limit before buffering/parsing, retain old verification keys only for the bounded rotation window, and prove dedupe plus ingress commit ordering under retry. M4 acceptance must also prove callback-only recovery, lookup/refund unknown handling, hosted capability isolation and tester-scope denial. Real payment, card/OTP data, partial payment/refund, COD and manual settlement are out of scope under CR-001 / ADR-16.

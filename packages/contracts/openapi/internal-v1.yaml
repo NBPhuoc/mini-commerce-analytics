@@ -1,6 +1,514 @@
 openapi: 3.1.0
 info:
-  title: Mini Commerce Internal API
+  title: Mini Commerce Internal Provider API
   version: 1.0.0
-  description: Reserved for reviewed provider/internal contracts. No internal routes are defined yet.
-paths: {}
+  description: |
+    Private provider/worker wire contract. Never expose through browser proxies.
+    Exact raw callback signing, adapter semantics and constraints are documented
+    in docs/tasks/m4-provider-wire.md.
+servers:
+  - url: /
+paths:
+  /internal/v1/mock-payment/checkout-sessions:
+    post:
+      operationId: createMockCheckoutSession
+      summary: Idempotently create a positive-value VND hosted checkout session
+      security:
+        - workerBearer: [payment.session.write]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSessionRequest'
+      responses:
+        '201':
+          description: Session created (or same-key replay)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /internal/v1/mock-payment/transactions/{transactionId}:
+    get:
+      operationId: getMockTransaction
+      summary: Authenticated authoritative transaction lookup
+      security:
+        - workerBearer: [payment.transaction.read]
+      parameters:
+        - $ref: '#/components/parameters/TransactionId'
+      responses:
+        '200':
+          description: Authoritative provider state and immutable capture evidence, if any
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /internal/v1/mock-payment/transactions/by-attempt/{attemptRef}:
+    get:
+      operationId: getMockTransactionByAttempt
+      summary: Resolve a persisted merchant attempt reference after an ambiguous create
+      security:
+        - workerBearer: [payment.transaction.read]
+      parameters:
+        - $ref: '#/components/parameters/AttemptRef'
+      responses:
+        '200':
+          description: Authoritative transaction; same attempt reference has at most one transaction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /internal/v1/mock-payment/refunds:
+    post:
+      operationId: requestMockFullRefund
+      summary: Idempotently request a full refund for one immutable provider receipt
+      security:
+        - workerBearer: [payment.refund.write]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FullRefundRequest'
+      responses:
+        '202':
+          description: Accepted or same-key replay; query the same merchant refund reference
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /internal/v1/mock-payment/refunds/{refundId}:
+    get:
+      operationId: getMockRefund
+      summary: Authenticated authoritative refund lookup
+      security:
+        - workerBearer: [payment.refund.read]
+      parameters:
+        - $ref: '#/components/parameters/RefundId'
+      responses:
+        '200':
+          description: Provider refund state and immutable amount
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /internal/v1/mock-payment/refunds/by-ref/{merchantRefundRef}:
+    get:
+      operationId: getMockRefundByMerchantRef
+      summary: Resolve refund outcome using its persisted merchant reference
+      security:
+        - workerBearer: [payment.refund.read]
+      parameters:
+        - $ref: '#/components/parameters/MerchantRefundRef'
+      responses:
+        '200':
+          description: Authoritative provider refund; UNKNOWN remains a caller observation only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /internal/v1/mock-payment/reconciliation:
+    post:
+      operationId: reconcileMockPayment
+      summary: Reconcile one existing transaction or refund without issuing a new payment command
+      security:
+        - workerBearer: [payment.reconciliation.run]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReconciliationRequest'
+      responses:
+        '200':
+          description: Current authoritative provider evidence; absence stays NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationResult'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/integrations/mock/webhooks:
+    post:
+      operationId: receiveMockPaymentWebhook
+      summary: Receive an asynchronous provider event; verify HMAC against exact raw request bytes
+      description: |
+        Maximum body size 65536 bytes. Require X-Mock-Key-Id, X-Mock-Timestamp
+        (Unix seconds), X-Mock-Signature (v1= lowercase hex HMAC-SHA256 over
+        timestamp + "." + exact raw body). Enforce 300-second skew, constant-time
+        comparison, active/retiring-key overlap and durable event-ID deduplication.
+        This endpoint is not bearer authenticated. Commit evidence before ack.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/MockKeyId'
+        - $ref: '#/components/parameters/MockTimestamp'
+        - $ref: '#/components/parameters/MockSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderEvent'
+      responses:
+        '202':
+          description: Evidence durably accepted, quarantined, or duplicate; no duplicate effect
+        '400':
+          description: Malformed event or invalid signature
+        '413':
+          description: Raw body exceeds 65536 bytes
+  /api/v1/mock-payment/checkout/{sessionToken}:
+    get:
+      operationId: viewMockCheckout
+      summary: Display the single transaction scoped by the opaque hosted-session capability
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/SessionToken'
+      responses:
+        '200':
+          description: No-store mock-only checkout display, no card or OTP inputs
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: actOnMockCheckout
+      summary: Submit only a normal hosted checkout choice for this capability's transaction
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/SessionToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [PAY, DECLINE, CANCEL]
+      responses:
+        '202':
+          description: Provider outcome processing; callback delivery remains asynchronous
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /internal/v1/mock-payment/test/scenarios/{scenarioId}:
+    post:
+      operationId: runMockPaymentTestScenario
+      summary: Run a named abnormal fixture under a separately scoped tester identity
+      security:
+        - testerBearer: [mock.test]
+      parameters:
+        - name: scenarioId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestScenarioRequest'
+      responses:
+        '202':
+          description: Isolated deterministic fixture scheduled
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Tester scope or isolated demo/test configuration required
+components:
+  securitySchemes:
+    workerBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Rotatable service credential, least-privilege scopes, private network; never browser-facing.
+    testerBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Separate isolated-demo/test-only credential; never Customer/Admin session.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+    TransactionId:
+      name: transactionId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+    AttemptRef:
+      name: attemptRef
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+    RefundId:
+      name: refundId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+    MerchantRefundRef:
+      name: merchantRefundRef
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+    SessionToken:
+      name: sessionToken
+      in: path
+      required: true
+      description: Opaque expiring bearer capability scoped to exactly one provider transaction.
+      schema:
+        type: string
+        minLength: 32
+        maxLength: 512
+    MockKeyId:
+      name: X-Mock-Key-Id
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    MockTimestamp:
+      name: X-Mock-Timestamp
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[0-9]{1,12}$'
+    MockSignature:
+      name: X-Mock-Signature
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^v1=[0-9a-f]{64}$'
+  schemas:
+    Identifier:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]*$'
+    PositiveVnd:
+      type: string
+      pattern: '^[1-9][0-9]*$'
+      description: Exact positive integer VND in canonical base-10 form; never a JSON number.
+    Currency:
+      type: string
+      const: VND
+    ReturnDestination:
+      type: string
+      enum: [PAYMENT_RESULT]
+      description: Server-configured allowlist key; never a URL supplied by caller.
+    CreateSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [merchantId, orderRef, attemptRef, amount, currency, expiresAt, returnDestination]
+      properties:
+        merchantId:
+          $ref: '#/components/schemas/Identifier'
+        orderRef:
+          $ref: '#/components/schemas/Identifier'
+        attemptRef:
+          $ref: '#/components/schemas/Identifier'
+        amount:
+          $ref: '#/components/schemas/PositiveVnd'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        expiresAt:
+          type: string
+          format: date-time
+        returnDestination:
+          $ref: '#/components/schemas/ReturnDestination'
+    Session:
+      type: object
+      additionalProperties: false
+      required: [transactionId, sessionUrl, state, version]
+      properties:
+        transactionId:
+          $ref: '#/components/schemas/Identifier'
+        sessionUrl:
+          type: string
+          format: uri
+          description: Provider-hosted URL containing opaque bearer capability; redact from logs.
+        state:
+          $ref: '#/components/schemas/TransactionState'
+        version:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+    TransactionState:
+      type: string
+      enum: [CREATED, PENDING, SUCCEEDED, FAILED, CANCELLED, EXPIRED]
+    Transaction:
+      type: object
+      additionalProperties: false
+      required: [transactionId, merchantId, orderRef, attemptRef, amount, currency, state, expiresAt, version]
+      properties:
+        transactionId:
+          $ref: '#/components/schemas/Identifier'
+        merchantId:
+          $ref: '#/components/schemas/Identifier'
+        orderRef:
+          $ref: '#/components/schemas/Identifier'
+        attemptRef:
+          $ref: '#/components/schemas/Identifier'
+        amount:
+          $ref: '#/components/schemas/PositiveVnd'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        state:
+          $ref: '#/components/schemas/TransactionState'
+        receiptId:
+          $ref: '#/components/schemas/Identifier'
+        providerEventAt:
+          type: string
+          format: date-time
+          description: Provider occurrence time, not merchant durable ingress commit time.
+        expiresAt:
+          type: string
+          format: date-time
+        version:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+    FullRefundRequest:
+      type: object
+      additionalProperties: false
+      required: [merchantRefundRef, receiptId, amount, currency]
+      properties:
+        merchantRefundRef:
+          $ref: '#/components/schemas/Identifier'
+        receiptId:
+          $ref: '#/components/schemas/Identifier'
+        amount:
+          $ref: '#/components/schemas/PositiveVnd'
+        currency:
+          $ref: '#/components/schemas/Currency'
+    Refund:
+      type: object
+      additionalProperties: false
+      required: [refundId, merchantRefundRef, receiptId, amount, currency, state]
+      properties:
+        refundId:
+          $ref: '#/components/schemas/Identifier'
+        merchantRefundRef:
+          $ref: '#/components/schemas/Identifier'
+        receiptId:
+          $ref: '#/components/schemas/Identifier'
+        amount:
+          $ref: '#/components/schemas/PositiveVnd'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        state:
+          type: string
+          enum: [PENDING, SUCCEEDED, FAILED]
+        providerEventAt:
+          type: string
+          format: date-time
+    ReconciliationRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, reference]
+      properties:
+        kind:
+          type: string
+          enum: [TRANSACTION, REFUND]
+        reference:
+          $ref: '#/components/schemas/Identifier'
+    ReconciliationResult:
+      oneOf:
+        - $ref: '#/components/schemas/Transaction'
+        - $ref: '#/components/schemas/Refund'
+    ProviderEvent:
+      type: object
+      additionalProperties: false
+      required: [eventId, type, merchantId, orderRef, attemptRef, transactionId, amount, currency, providerEventAt, version]
+      properties:
+        eventId:
+          $ref: '#/components/schemas/Identifier'
+        type:
+          type: string
+          enum: [TRANSACTION_PENDING, TRANSACTION_SUCCEEDED, TRANSACTION_FAILED, TRANSACTION_CANCELLED, TRANSACTION_EXPIRED, REFUND_PENDING, REFUND_SUCCEEDED, REFUND_FAILED]
+        merchantId:
+          $ref: '#/components/schemas/Identifier'
+        orderRef:
+          $ref: '#/components/schemas/Identifier'
+        attemptRef:
+          $ref: '#/components/schemas/Identifier'
+        transactionId:
+          $ref: '#/components/schemas/Identifier'
+        receiptId:
+          $ref: '#/components/schemas/Identifier'
+        merchantRefundRef:
+          $ref: '#/components/schemas/Identifier'
+        refundId:
+          $ref: '#/components/schemas/Identifier'
+        amount:
+          $ref: '#/components/schemas/PositiveVnd'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        providerEventAt:
+          type: string
+          format: date-time
+        version:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+    TestScenarioRequest:
+      type: object
+      additionalProperties: false
+      required: [reference]
+      properties:
+        reference:
+          $ref: '#/components/schemas/Identifier'
+        delivery:
+          type: string
+          enum: [DUPLICATE, DELAY, DROP_RESPONSE, MERCHANT_503, PROVIDER_503, STALE_EVENT, CONFLICTING_EVENT]
+  responses:
+    Unauthorized:
+      description: Missing, invalid or insufficient scoped service bearer.
+    NotFound:
+      description: No provider record for this reference; does not establish safe retry/new attempt.
+    Conflict:
+      description: Idempotency key bound to different canonical request or illegal provider transition.
