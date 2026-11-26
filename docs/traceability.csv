@@ -76,7 +76,7 @@ FR-07,FR-07.C,S12,ADR-04,T21,M2–4,integration,,planned,,
 FR-07,FR-07.D,S12,ADR-04,T12,M2–4,integration,,planned,,
 FR-07,FR-07.D,S12,ADR-04,T13,M2–4,integration,,planned,,
 FR-07,FR-07.D,S12,ADR-04,T50,M2–4,integration,,planned,,
-FR-07,FR-07.D,S12,ADR-04,PG-12,M2–4,integration,,planned,,
+FR-07,FR-07.D,S12,ADR-04,PG-12,M2–4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
 FR-07,FR-07.D,S12,ADR-04,PG-13,M2–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 FR-07,FR-07.E,S12,ADR-04,T17,M2–4,integration,,planned,,
 FR-07,FR-07.E,S12,ADR-04,T20,M2–4,integration,,planned,,
@@ -123,7 +123,7 @@ FR-09,FR-09.D,S12,ADR-16,PG-07,M4,integration,tests/integration/m4-live-reconcil
 FR-09,FR-09.D,S12,ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
 FR-09,FR-09.E,S12,ADR-16,T13,M4,integration,,planned,,
 FR-09,FR-09.E,S12,ADR-16,T50,M4,integration,,planned,,
-FR-09,FR-09.E,S12,ADR-16,AX-02,M4,integration,,planned,,
+FR-09,FR-09.E,S12,ADR-16,AX-02,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual commit boundary and expiry race plus process restart and fail-closed handling of a missing timestamp.
 FR-09,FR-09.E,S12,ADR-16,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 FR-09,FR-09.F,S12,ADR-16,T16,M4,integration,,planned,,
 FR-09,FR-09.F,S12,ADR-16,T54,M4,integration,,planned,,
@@ -168,7 +168,7 @@ FR-11,FR-11.D,S12,ADR-09,T24,M1–5,integration,,planned,,
 FR-11,FR-11.D,S12,ADR-09,T48,M1–5,integration,,planned,,
 FR-12,FR-12.A,S12,ADR-09,T26,M1–4,integration,,planned,,
 FR-12,FR-12.A,S12,ADR-09,T59,M1–4,integration,,planned,,
-FR-12,FR-12.A,S12,ADR-09,AX-10,M1–4,integration,,planned,,
+FR-12,FR-12.A,S12,ADR-09,AX-10,M1–4,integration,tests/integration/m3-order-placement/notification.mjs,passed,docs/evidence/m6.md,Actual worker under restricted role records one UNKNOWN after lost SMTP acknowledgement and duplicate outbox delivery.
 FR-12,FR-12.B,S12,ADR-09,T26,M1–4,integration,,planned,,
 FR-12,FR-12.B,S12,ADR-09,T59,M1–4,integration,,planned,,
 FR-12,FR-12.C,S12,ADR-09,T25,M1–4,integration,,planned,,
@@ -266,7 +266,7 @@ FR-08,,"S06/SPEC-06,28",ADR-04,T19,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T50,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T51,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T52,M3–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
-FR-08,,"S06/SPEC-06,28",ADR-04,PG-12,M3–4,integration,,planned,,
+FR-08,,"S06/SPEC-06,28",ADR-04,PG-12,M3–4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
 FR-08,,"S06/SPEC-06,28",ADR-04,PG-13,M3–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 FR-08,,"S06/SPEC-06,28",ADR-04,PG-15,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,PG-16,M3–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
@@ -291,7 +291,7 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-08,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-09,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-10,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-11,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-12,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-12,M4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-14,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-15,M4,integration,,planned,,
@@ -326,7 +326,7 @@ FR-11,,"S06/SPEC-11,30",ADR-09,T57,M1–5,integration,,planned,,
 FR-12,,"S06/SPEC-12,13,30",ADR-09,T25,M1–4,integration,,planned,,
 FR-12,,"S06/SPEC-12,13,30",ADR-09,T26,M1–4,integration,,planned,,
 FR-12,,"S06/SPEC-12,13,30",ADR-09,T59,M1–4,integration,,planned,,
-FR-12,,"S06/SPEC-12,13,30",ADR-09,AX-10,M1–4,integration,,planned,,
+FR-12,,"S06/SPEC-12,13,30",ADR-09,AX-10,M1–4,integration,tests/integration/m3-order-placement/notification.mjs,passed,docs/evidence/m6.md,Actual worker under restricted role records one UNKNOWN after lost SMTP acknowledgement and duplicate outbox delivery.
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T34,M5,integration,,planned,,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T35,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T36,M5,integration,,planned,,
@@ -377,7 +377,7 @@ AT-04,,S06,,PG-24,M3/M4,integration,,planned,,
 AT-05,,S06,,E04,M4,e2e,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m4.md,
 AT-05,,S06,,T12,M4,integration,,planned,,
 AT-05,,S06,,T13,M4,integration,,planned,,
-AT-05,,S06,,PG-12,M4,integration,,planned,,
+AT-05,,S06,,PG-12,M4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
 AT-05,,S06,,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 AT-06,,S06,,T11,M4,integration,,planned,,
 AT-06,,S06,,T16,M4,integration,,planned,,
@@ -502,7 +502,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S08,ADR-16,PG-09,M4,integration,,planned,,
 ,,S08,ADR-16,PG-10,M4,integration,,planned,,
 ,,S08,ADR-16,PG-11,M4,integration,,planned,,
-,,S08,ADR-16,PG-12,M4,integration,,planned,,
+,,S08,ADR-16,PG-12,M4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
 ,,S08,ADR-16,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 ,,S08,ADR-16,PG-14,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 ,,S08,ADR-16,PG-15,M4,integration,,planned,,
@@ -524,7 +524,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S08,ADR-16,PG-31,M4,integration,,planned,,
 ,,S08,ADR-16,PG-32,M4,integration,,planned,,
 ,,A07,,AX-01,M1–6,integration,,planned,,
-,,A07,,AX-02,M1–6,integration,,planned,,
+,,A07,,AX-02,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual commit boundary and expiry race plus process restart and fail-closed handling of a missing timestamp.
 ,,A07,,AX-03,M1–6,integration,,planned,,
 ,,A07,,AX-04,M1–6,integration,,planned,,
 ,,A07,,AX-05,M1–6,integration,,planned,,
@@ -532,7 +532,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,A07,,AX-07,M1–6,integration,,planned,,
 ,,A07,,AX-08,M1–6,integration,tests/integration/aspire-recovery/run.mjs,passed,docs/evidence/m6.md,Isolated Full graph restored signed pending delivery and published exact cash.
 ,,A07,,AX-09,M1–6,integration,tests/integration/merchant-db/run.mjs,planned,docs/evidence/m6-retention.md,Migration and fixture retention verified. Pilot retention and privacy enforcement open.
-,,A07,,AX-10,M1–6,integration,,planned,,
+,,A07,,AX-10,M1–6,integration,tests/integration/m3-order-placement/notification.mjs,passed,docs/evidence/m6.md,Actual worker under restricted role records one UNKNOWN after lost SMTP acknowledgement and duplicate outbox delivery.
 NFR-01,,S06,,NFR-01,M6,manual,,planned,,
 NFR-02,,S06,,NFR-02,M6,manual,,planned,,
 NFR-03,,S06,,NFR-03,M6,integration,tests/integration/m6-load/full.mjs,passed,docs/evidence/m6-load-catalog-indexed.json,Thresholds met on the memory-backed Full diagnostic. Standard persistent Full rerun remains open.
