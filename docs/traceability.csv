@@ -338,7 +338,7 @@ FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T46,M5,integration,,planned,,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T60,M5,integration,,planned,,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T61,M5,integration,,planned,,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T62,M5,integration,,planned,,
-FR-13,,"S06/SPEC-17,18,26,31",ADR-08,PG-26,M5,integration,,planned,,
+FR-13,,"S06/SPEC-17,18,26,31",ADR-08,PG-26,M5,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T23,M5,integration,,planned,,
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T33,M5,integration,,planned,,
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T41,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
@@ -349,7 +349,7 @@ FR-14,,"S06/SPEC-19,20,31",ADR-08,T45,M5,integration,,planned,,
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T60,M5,integration,,planned,,
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T61,M5,integration,,planned,,
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T62,M5,integration,,planned,,
-FR-14,,"S06/SPEC-19,20,31",ADR-08,PG-26,M5,integration,,planned,,
+FR-14,,"S06/SPEC-19,20,31",ADR-08,PG-26,M5,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
 AT-01,,S06,,E01,M1–6,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 AT-01,,S06,,T19,M1–6,integration,,planned,,
 AT-01,,S06,,T29,M1–6,integration,,planned,,
@@ -403,7 +403,7 @@ AT-09,,S06,,T24,M2–5,integration,,planned,,
 AT-09,,S06,,T43,M2–5,integration,,planned,,
 AT-10,,S06,,T41,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
 AT-10,,S06,,T42,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
-AT-10,,S06,,PG-26,M5,integration,,planned,,
+AT-10,,S06,,PG-26,M5,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
 AT-11,,S06,,E06,M5,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 AT-11,,S06,,T34,M5,integration,,planned,,
 AT-11,,S06,,T35,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
@@ -413,7 +413,7 @@ AT-11,,S06,,T38,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evi
 AT-11,,S06,,T39,M5,integration,,planned,,
 AT-11,,S06,,T40,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 AT-11,,S06,,T46,M5,integration,,planned,,
-AT-11,,S06,,PG-26,M5,integration,,planned,,
+AT-11,,S06,,PG-26,M5,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
 AT-12,,S06,,T26,M4–5,integration,,planned,,
 AT-12,,S06,,T38,M4–5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 AT-12,,S06,,T46,M4–5,integration,,planned,,
@@ -516,7 +516,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S08,ADR-16,PG-23,M4,integration,,planned,,
 ,,S08,ADR-16,PG-24,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
 ,,S08,ADR-16,PG-25,M4,integration,,planned,,
-,,S08,ADR-16,PG-26,M4,integration,,planned,,
+,,S08,ADR-16,PG-26,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
 ,,S08,ADR-16,PG-27,M4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
 ,,S08,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 ,,S08,ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
