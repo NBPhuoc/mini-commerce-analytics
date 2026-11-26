@@ -10,6 +10,8 @@ let upstream;
 let proxy;
 let proxyOrigin;
 const browserOrigin = 'http://127.0.0.1:4173';
+const publicImagePath = '/api/v1/catalog/images/' + randomUUID();
+const imageBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 function listen(server) {
   server.listen(0, '127.0.0.1');
@@ -22,6 +24,14 @@ before(async () => {
   upstream = createServer((request, response) => {
     upstreamRequests.push(request);
     request.resume();
+    if (request.url === publicImagePath) {
+      response.writeHead(200, {
+        'content-type': 'image/png',
+        'x-content-type-options': 'nosniff',
+      });
+      response.end(imageBytes);
+      return;
+    }
     if (request.url === '/api/v1/auth/password-reset/request') {
       response.writeHead(302, { location: 'http://127.0.0.1/private' });
       response.end();
@@ -59,7 +69,12 @@ before(async () => {
       browserOrigin,
     });
     outgoing.statusCode = response.status;
-    for (const name of ['cache-control', 'content-type', 'retry-after']) {
+    for (const name of [
+      'cache-control',
+      'content-type',
+      'retry-after',
+      'x-content-type-options',
+    ]) {
       const value = response.headers.get(name);
       if (value) outgoing.setHeader(name, value);
     }
@@ -76,6 +91,14 @@ after(async () => {
     server.close();
     await once(server, 'close');
   }
+});
+
+test('preserves the media type, nosniff header and bytes of a public catalog image', async () => {
+  const response = await fetch(proxyOrigin + publicImagePath);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'image/png');
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), imageBytes);
 });
 
 test('catalog multipart media only forwards on its fixed upload route', async () => {

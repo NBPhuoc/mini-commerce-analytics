@@ -118,6 +118,7 @@ async function drill(path, business) {
     if (backup.productMedia) {
       await verifyProductMediaStorage(to, backup.productMedia);
       await verifyProductMedia(to, backup.productMedia);
+      console.log('PASS restored exact private and public product image bytes');
     }
     await verifyOldStorageSecretDenied(to, backup.marker, from.s3.secret);
     await verifyServices(to, backup.serviceEvidence, operatorPassword);

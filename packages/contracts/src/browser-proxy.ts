@@ -106,6 +106,7 @@ const RESPONSE_HEADERS = [
   'content-disposition',
   'retry-after',
   'referrer-policy',
+  'x-content-type-options',
 ];
 
 export interface BrowserProxyConfig {
