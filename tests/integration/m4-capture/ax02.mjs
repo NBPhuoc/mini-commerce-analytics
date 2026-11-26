@@ -73,6 +73,17 @@ export async function ax02({ admin, pool, fixture, owner, connectionString }) {
     await import('../../../apps/merchant-api/dist/modules/orders/order-lifecycle.module.js');
   const capture = new CaptureService(pool, 'merchant-test');
   const lifecycle = new OrderLifecycleService(pool);
+  await admin.query(
+    "INSERT INTO merchant.account_roles(account_id,role_code) VALUES ($1,'CUSTOMER')",
+    [owner],
+  );
+  const sessionId = (
+    await admin.query(
+      "INSERT INTO merchant.sessions(account_id,expires_at) VALUES ($1,clock_timestamp()+interval '1 day') RETURNING id",
+      [owner],
+    )
+  ).rows[0].id;
+  const actor = { accountId: owner, sessionId };
 
   async function withStock(late) {
     const evidence = await fixture(late);
@@ -215,6 +226,108 @@ export async function ax02({ admin, pool, fixture, owner, connectionString }) {
     await admin.query('DROP FUNCTION merchant.ax02_expiry_barrier()');
   }
 
+  // Cancellation owns the order lock before the verified capture can commit.
+  const cancelRace = await withStock(false);
+  const cancelSource = { kind: 'WEBHOOK', eventId: randomUUID() };
+  const cancelKey = randomUUID();
+  const cancelInput = { expectedVersion: '1', reason: 'Synthetic cancellation' };
+  await admin.query(
+    `CREATE FUNCTION merchant.t50_cancel_barrier() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(15002, 15); RETURN NEW; END $$`,
+  );
+  await admin.query(
+    `CREATE TRIGGER t50_cancel_barrier BEFORE UPDATE ON merchant.orders FOR EACH ROW WHEN (NEW.id = '${cancelRace.evidence.orderRef}' AND NEW.status = 'CANCELLED') EXECUTE FUNCTION merchant.t50_cancel_barrier()`,
+  );
+  let cancelling, capturing;
+  try {
+    await admin.query('SELECT pg_advisory_lock(15002, 15)');
+    cancelling = lifecycle
+      .cancel(actor, cancelRace.evidence.orderRef, cancelKey, cancelInput, false)
+      .then(
+        (result) => ({ result }),
+        (error) => ({ error }),
+      );
+    await waitFor(
+      async () =>
+        (
+          await admin.query(
+            "SELECT 1 FROM pg_stat_activity WHERE wait_event='advisory' AND pg_backend_pid() = ANY(pg_blocking_pids(pid))",
+          )
+        ).rowCount,
+      'cancellation holding the order lock',
+    );
+    capturing = capture.accept(cancelRace.evidence, cancelSource).then(
+      (result) => ({ result }),
+      (error) => ({ error }),
+    );
+    await waitFor(
+      async () =>
+        (
+          await admin.query(
+            "SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'SELECT id FROM merchant.orders WHERE id=%FOR UPDATE' AND cardinality(pg_blocking_pids(pid)) > 0",
+          )
+        ).rowCount,
+      'capture waiting on the cancelled order lock',
+    );
+    await admin.query('SELECT pg_advisory_unlock(15002, 15)');
+    const cancelled = await cancelling;
+    const accepted = await capturing;
+    if (cancelled.error) throw cancelled.error;
+    if (accepted.error) throw accepted.error;
+    assert.equal(cancelled.result.status, 'CANCELLED');
+    assert.equal(accepted.result.disposition, 'LATE');
+    assert.deepEqual(
+      await lifecycle.cancel(
+        actor,
+        cancelRace.evidence.orderRef,
+        cancelKey,
+        cancelInput,
+        false,
+      ),
+      cancelled.result,
+    );
+    assert.deepEqual(
+      await capture.accept(cancelRace.evidence, cancelSource),
+      accepted.result,
+    );
+    assert.deepEqual(
+      await capture.reconcile(accepted.result.ingressId),
+      accepted.result,
+    );
+    assert.deepEqual(await state(cancelRace), {
+      order_status: 'CANCELLED',
+      payment_status: 'UNPAID',
+      reservation_status: 'RELEASED',
+      physical: 10,
+      reserved: 0,
+      releases: 1,
+      ingress: 1,
+      settlements: 0,
+      late: 1,
+      refunds: 1,
+      confirmed_refunds: 0,
+      provider_transactions: 0,
+      provider_receipts: 0,
+    });
+    const totals = await admin.query(
+      `SELECT
+        (SELECT count(*)::int FROM merchant.receipts WHERE obligation_id=p.id) AS receipts,
+        (SELECT count(*)::int FROM merchant.refund_obligations f JOIN merchant.receipts r ON r.id=f.receipt_id WHERE r.obligation_id=p.id) AS refunds,
+        (SELECT count(*)::int FROM merchant.reservations r JOIN merchant.order_lines l ON l.id=r.order_line_id WHERE l.order_id=p.order_id) AS reservations,
+        (SELECT count(*)::int FROM merchant.stock_movements WHERE sku_id=$2) AS movements
+       FROM merchant.payment_obligations p WHERE p.order_id=$1`,
+      [cancelRace.evidence.orderRef, cancelRace.sku],
+    );
+    assert.deepEqual(totals.rows, [
+      { receipts: 1, refunds: 1, reservations: 1, movements: 1 },
+    ]);
+  } finally {
+    await admin.query('SELECT pg_advisory_unlock_all()');
+    if (cancelling) await cancelling;
+    if (capturing) await capturing;
+    await admin.query('DROP TRIGGER t50_cancel_barrier ON merchant.orders');
+    await admin.query('DROP FUNCTION merchant.t50_cancel_barrier()');
+  }
+
   // A real process exits at the post-COMMIT seam, before materialization.
   const recovery = await withStock(false);
   const recoverySource = { kind: 'WEBHOOK', eventId: randomUUID() };
@@ -251,6 +364,31 @@ export async function ax02({ admin, pool, fixture, owner, connectionString }) {
       receipts: 0,
     },
   );
+  await assert.rejects(
+    lifecycle.cancel(
+      actor,
+      recovery.evidence.orderRef,
+      randomUUID(),
+      { expectedVersion: '1', reason: 'Synthetic cancellation' },
+      false,
+    ),
+    (error) => error.getResponse?.().code === 'PAYMENT_PENDING',
+  );
+  assert.deepEqual(await state(recovery), {
+    order_status: 'AWAITING_PAYMENT',
+    payment_status: 'UNPAID',
+    reservation_status: 'ACTIVE',
+    physical: 10,
+    reserved: 1,
+    releases: 0,
+    ingress: 1,
+    settlements: 0,
+    late: 0,
+    refunds: 0,
+    confirmed_refunds: 0,
+    provider_transactions: 0,
+    provider_receipts: 0,
+  });
   await waitFor(
     async () =>
       (
