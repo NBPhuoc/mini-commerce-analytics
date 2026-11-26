@@ -203,6 +203,7 @@ async function release(
   reason: string | null,
   target: 'CANCELLED' | 'EXPIRED',
   receiptId: string | null = null,
+  correlation = randomUUID(),
 ): Promise<Change[]> {
   const ingress = await client.query(
     `SELECT 1 FROM merchant.payment_ingress i JOIN merchant.payment_obligations p ON p.id=i.obligation_id
@@ -238,7 +239,6 @@ async function release(
   );
   if (balances.rowCount !== skuIds.length)
     checkoutError('INVALID_TRANSITION', 409);
-  const correlation = randomUUID();
   const updated = await client.query(
     `UPDATE merchant.orders SET status=$2,version=version+1,updated_at=clock_timestamp(),cancelled_at=CASE WHEN $2='CANCELLED' THEN clock_timestamp() ELSE cancelled_at END,expired_at=CASE WHEN $2='EXPIRED' THEN clock_timestamp() ELSE expired_at END WHERE id=$1 RETURNING version::text,updated_at`,
     [order.id, target],
@@ -727,16 +727,16 @@ export class OrderLifecycleService {
             [cancellationId, decision === 'approve' ? 'APPROVED' : 'REJECTED', actor.accountId, input.reason],
           );
         }
+        const correlation = randomUUID();
         if (decision === 'approve') {
           changes = await release(client, order, actor.accountId, null, actor.accountId,
-            input.reason, 'CANCELLED', obligation.rows[0].settling_receipt_id);
+            input.reason, 'CANCELLED', obligation.rows[0].settling_receipt_id, correlation);
         } else {
           const updated = await client.query(
             'UPDATE merchant.orders SET version=version+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING version::text', [orderId],
           );
           changes = [{ entity: 'order', entity_key: orderId, version: updated.rows[0].version, op: 'upsert' }];
         }
-        const correlation = randomUUID();
         const status = decision === 'request' ? 'PENDING' : decision === 'approve' ? 'APPROVED' : 'REJECTED';
         await client.query(
           "INSERT INTO merchant.audit_events (actor_id,action,entity_type,entity_id,outcome,reason,before_state,after_state,correlation_id) VALUES ($1,$2,'cancellation_request',$3,'SUCCESS',$4,$5,$6,$7)",

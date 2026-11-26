@@ -31,10 +31,10 @@ try {
     await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
     port = probe.address().port;
     await new Promise(resolve => probe.close(resolve));
-    const init = spawnSync('initdb', ['-D', nativeDir, '-U', 'postgres', '-A', 'trust'], { encoding: 'utf8' });
+    const init = spawnSync('initdb', ['-D', nativeDir, '-U', 'postgres', '-A', 'trust', '-E', 'UTF8'], { encoding: 'utf8' });
     if (init.status !== 0) throw new Error(`initdb failed: ${init.stderr}`);
-    const start = spawnSync('pg_ctl', ['-D', nativeDir, '-l', join(nativeDir, 'server.log'), '-o', `-h 127.0.0.1 -p ${port} -c track_commit_timestamp=on`, '-w', 'start'], { encoding: 'utf8' });
-    if (start.status !== 0) throw new Error(`pg_ctl start failed: ${start.stderr}`);
+    const start = spawnSync('pg_ctl', ['-D', nativeDir, '-l', join(nativeDir, 'server.log'), '-o', `-h 127.0.0.1 -p ${port} -c track_commit_timestamp=on`, '-w', 'start'], { stdio: 'ignore' });
+    if (start.status !== 0) throw new Error('pg_ctl start failed');
     nativeStarted = true;
   } else {
     const image = pins.images.postgres;
@@ -74,7 +74,7 @@ try {
   await admin.query('INSERT INTO merchant.inventory_balances (sku_id,physical,reserved) VALUES ($1,100,0)', [sku]);
   await admin.query("INSERT INTO merchant.addresses (id,account_id,recipient,phone,locality,detail) VALUES ($1,$2,'Synthetic','12345678','Local','Synthetic')", [address, owner.accountId]);
   await admin.query('INSERT INTO merchant.carts (id,account_id) VALUES ($1,$2)', [cart, owner.accountId]);
-  async function paidOrder() {
+  async function paidOrder(paid = true) {
     const quote = randomUUID(), orderId = randomUUID(), line = randomUUID(), reservation = randomUUID();
     await admin.query(`INSERT INTO merchant.checkout_quotes (id,account_id,cart_id,cart_version,address_id,address_version,settings_version,recipient,phone,locality,address_detail,lines,subtotal_vnd,shipping_fee_vnd,total_vnd,fingerprint,issued_at,expires_at) SELECT $1,$2,$3,1,$4,1,1,'Synthetic','12345678','Local','Synthetic','[{}]',100,0,100,$5,t,t+interval '10 minutes' FROM (SELECT clock_timestamp() t) c`, [quote, owner.accountId, cart, address, 'a'.repeat(64)]);
     await admin.query(`INSERT INTO merchant.orders (id,code,account_id,quote_id,recipient,phone,locality,address_detail,subtotal_vnd,shipping_fee_vnd,total_vnd,created_at,updated_at,payment_deadline) SELECT $1,$2,$3,$4,'Synthetic','12345678','Local','Synthetic',100,0,100,t,t,t+interval '15 minutes' FROM (SELECT clock_timestamp() t) c`, [orderId, randomUUID(), owner.accountId, quote]);
@@ -82,6 +82,7 @@ try {
     await admin.query('INSERT INTO merchant.reservations (id,order_line_id,quantity,expires_at) SELECT $1,$2,1,payment_deadline FROM merchant.orders WHERE id=$3', [reservation, line, orderId]);
     const obligation = (await admin.query('INSERT INTO merchant.payment_obligations (order_id,amount_vnd) VALUES ($1,100) RETURNING id', [orderId])).rows[0].id;
     await admin.query('UPDATE merchant.inventory_balances SET reserved=reserved+1 WHERE sku_id=$1', [sku]);
+    if (!paid) return { orderId, reservation };
     const attemptRef = randomUUID(), transactionId = randomUUID();
     await admin.query('INSERT INTO merchant.payment_attempts (obligation_id,attempt_ref,idempotency_key,provider_transaction_ref) VALUES ($1,$2,$3,$4)', [obligation, attemptRef, randomUUID(), transactionId]);
     const result = await capture.accept({ merchantId: 'merchant-test', orderRef: orderId, attemptRef, transactionId, receiptId: randomUUID(), amount: '100', currency: 'VND', providerEventAt: new Date().toISOString() }, { kind: 'QUERY' });
@@ -98,6 +99,10 @@ try {
   async function effects(item) {
     return (await admin.query(`SELECT o.status,p.status AS payment,r.status AS reservation,ro.amount_vnd::text,ro.status AS refund,s.status AS shipment FROM merchant.orders o JOIN merchant.payment_obligations p ON p.order_id=o.id JOIN merchant.reservations r ON r.id=$2 LEFT JOIN merchant.refund_obligations ro ON ro.receipt_id=p.settling_receipt_id LEFT JOIN merchant.shipments s ON s.order_id=o.id WHERE o.id=$1`, [item.orderId, item.reservation])).rows[0];
   }
+  const unpaid = await paidOrder(false);
+  const unpaidCancel = await post(`/orders/${unpaid.orderId}/cancel`, owner, { expectedVersion: '1' });
+  assert.equal(unpaidCancel.status, 200, JSON.stringify(unpaidCancel.body));
+  assert.deepEqual(await effects(unpaid), { status: 'CANCELLED', payment: 'UNPAID', reservation: 'RELEASED', amount_vnd: null, refund: null, shipment: null });
   const direct = await paidOrder(), path = `/orders/${direct.orderId}/cancel`, key = randomUUID(), body = { expectedVersion: '2' };
   assert.equal((await post(path, other, body)).status, 404);
   const [first, replay] = await Promise.all([post(path, owner, body, key), post(path, owner, body, key)]);
@@ -110,6 +115,9 @@ try {
   await fulfillment.dispatch(operator, item.orderId, randomUUID(), 'confirm', { expectedVersion: '2', reason: null, trackingRef: null });
   const requested = await post(`/orders/${item.orderId}/cancellation-requests`, owner, { expectedVersion: '3', reason: 'Changed plans' });
   assert.equal(requested.status, 200, JSON.stringify(requested.body));
+  const queue = await fetch(`${base}/admin/orders/cancellation-requests/pending`, { headers: { authorization: `Bearer ${administrator.token}` } });
+  assert.equal(queue.status, 200);
+  assert.equal((await queue.json()).some(row => row.id === requested.body.id), true);
   await fulfillment.dispatch(operator, item.orderId, randomUUID(), 'prepare', { expectedVersion: requested.body.orderVersion, reason: null, trackingRef: null });
   const packed = await fulfillment.dispatch(operator, item.orderId, randomUUID(), 'pack', { expectedVersion: '5', reason: null, trackingRef: null });
   await assert.rejects(fulfillment.dispatch(operator, item.orderId, randomUUID(), 'handover', { expectedVersion: packed.version, reason: null, trackingRef: null }), e => e.getResponse().code === 'INVALID_TRANSITION');
@@ -127,6 +135,25 @@ try {
   assert.deepEqual(await effects(item), { status: 'CANCELLED', payment: 'SETTLED', reservation: 'RELEASED', amount_vnd: '100', refund: 'REQUIRED', shipment: 'PACKED' });
   const counts = await admin.query("SELECT (SELECT count(*)::int FROM merchant.refund_obligations WHERE receipt_id=$1) AS refunds, (SELECT count(*)::int FROM merchant.stock_movements WHERE effect_type='RELEASE' AND effect_ref=$2) AS releases", [item.receiptId, item.reservation]);
   assert.deepEqual(counts.rows[0], { refunds: 1, releases: 1 });
+  const race = await paidOrder();
+  await fulfillment.dispatch(operator, race.orderId, randomUUID(), 'confirm', { expectedVersion: '2', reason: null, trackingRef: null });
+  await fulfillment.dispatch(operator, race.orderId, randomUUID(), 'prepare', { expectedVersion: '3', reason: null, trackingRef: null });
+  const racePacked = await fulfillment.dispatch(operator, race.orderId, randomUUID(), 'pack', { expectedVersion: '4', reason: null, trackingRef: null });
+  const [requestRace, handoverRace] = await Promise.all([
+    post(`/orders/${race.orderId}/cancellation-requests`, owner, { expectedVersion: racePacked.version, reason: 'Changed plans' }),
+    fulfillment.dispatch(operator, race.orderId, randomUUID(), 'handover', { expectedVersion: racePacked.version, reason: null, trackingRef: null }).then(() => ({ success: true }), error => ({ success: false, code: error.getResponse().code })),
+  ]);
+  assert.notEqual(requestRace.status === 200, handoverRace.success);
+  const raceEffects = await effects(race);
+  if (requestRace.status === 200) {
+    assert.ok(['CONFLICT', 'INVALID_TRANSITION'].includes(handoverRace.code));
+    assert.equal(raceEffects.status, 'PROCESSING');
+    assert.equal(raceEffects.reservation, 'ACTIVE');
+  } else {
+    assert.equal(requestRace.status, 409);
+    assert.equal(raceEffects.status, 'IN_FULFILLMENT');
+    assert.equal(raceEffects.reservation, 'CONSUMED');
+  }
   console.log('M4 paid cancellation PostgreSQL acceptance passed');
 } finally {
   if (app) await app.close();
