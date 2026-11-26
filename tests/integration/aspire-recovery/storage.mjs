@@ -107,3 +107,11 @@ export async function verifyStorage(ctx, marker, buffer) {
     throw new Error('restored storage bytes differ from backup');
   await assertAnonymousDenied(ctx, path, 'restored storage');
 }
+
+export async function verifyOldStorageSecretDenied(ctx, marker, secret) {
+  await expect(
+    await request({ ...ctx.s3, secret }, 'GET', objectPath(ctx, marker)),
+    [403],
+    'previous fixture credential denied',
+  );
+}

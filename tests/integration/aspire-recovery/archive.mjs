@@ -2,18 +2,15 @@ import { createHash } from 'node:crypto';
 import { open, unlink } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 
 const FILE_KEYS = ['oltp', 'analytics', 'dagster', 'metabase', 'object'];
 const SCHEMA = 'aspire-recovery-v1';
 const MAX_ENTRY_BYTES = 64 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 384 * 1024 * 1024;
-const EVIDENCE_KEYS = new Set([
-  'runId',
-  'marker',
-  'metabaseId',
-  'metabaseDashboardId',
-]);
+const EVIDENCE_KEYS = ['marker', 'metabaseId', 'runId'];
+const RUN_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const IMAGE_PINS = Object.fromEntries(
   Object.entries(pins.images).map(([name, image]) => [name, { ...image }]),
 );
@@ -26,17 +23,18 @@ const failArchive = () => {
   throw new Error('Invalid or corrupt archive');
 };
 
-function validateEvidence(evidence) {
-  if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence))
+function validateEvidence(evidence, marker) {
+  if (
+    !evidence ||
+    typeof evidence !== 'object' ||
+    !isDeepStrictEqual(Object.keys(evidence).sort(), EVIDENCE_KEYS) ||
+    evidence.marker !== marker ||
+    typeof evidence.runId !== 'string' ||
+    !RUN_ID.test(evidence.runId) ||
+    typeof evidence.metabaseId !== 'string' ||
+    !/^[1-9][0-9]{0,9}$/u.test(evidence.metabaseId)
+  )
     failInput();
-  const keys = Object.keys(evidence);
-  if (!keys.includes('runId') || keys.some((key) => !EVIDENCE_KEYS.has(key)))
-    failInput();
-  for (const [key, value] of Object.entries(evidence)) {
-    if (typeof value !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/u.test(value))
-      failInput();
-    if (key === 'marker' && !/^[a-f0-9]{32}$/u.test(value)) failInput();
-  }
 }
 
 function validateFiles(files) {
@@ -58,6 +56,7 @@ function validateFiles(files) {
 
 function currentCommit() {
   const result = spawnSync('git', ['rev-parse', 'HEAD'], {
+    cwd: fileURLToPath(new URL('../../../', import.meta.url)),
     encoding: 'utf8',
     timeout: 5000,
     windowsHide: true,
@@ -75,7 +74,7 @@ function encodeArchive({ marker, files, serviceEvidence }) {
   if (typeof marker !== 'string' || !/^[a-f0-9]{32}$/u.test(marker))
     failInput();
   validateFiles(files);
-  validateEvidence(serviceEvidence);
+  validateEvidence(serviceEvidence, marker);
 
   const payloads = Object.fromEntries(
     FILE_KEYS.map((key) => [key, files[key].toString('base64')]),
@@ -146,7 +145,7 @@ function decodeArchive(raw) {
     )
       failArchive();
     try {
-      validateEvidence(manifest.serviceEvidence);
+      validateEvidence(manifest.serviceEvidence, manifest.marker);
     } catch {
       failArchive();
     }

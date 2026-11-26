@@ -23,6 +23,7 @@ import {
   restoreStorage,
   seedStorage,
   verifyFreshStorage,
+  verifyOldStorageSecretDenied,
   verifyStorage,
 } from './storage.mjs';
 
@@ -45,9 +46,9 @@ async function drill(path) {
       serviceEvidence,
       files: { ...postgres, object },
     });
-    const backup = await readArchive(path);
-    assert.equal(backup.marker, marker);
-    assert.deepEqual(backup.serviceEvidence, serviceEvidence);
+    const checked = await readArchive(path);
+    assert.equal(checked.marker, marker);
+    assert.deepEqual(checked.serviceEvidence, serviceEvidence);
     console.log(
       'Captured four PostgreSQL databases and private RustFS bytes while Aspire full was running',
     );
@@ -58,6 +59,7 @@ async function drill(path) {
       'Rejected a mismatched reset and removed source-owned containers and volumes',
     );
 
+    const backup = await readArchive(path);
     target = createRun();
     assert.notEqual(target.id, source.id);
     const to = await target.start();
@@ -71,6 +73,7 @@ async function drill(path) {
     await restoreStorage(to, backup.marker, backup.files.object);
     await verifyPostgres(to, backup.marker);
     await verifyStorage(to, backup.marker, backup.files.object);
+    await verifyOldStorageSecretDenied(to, backup.marker, from.s3.secret);
     await verifyServices(to, backup.serviceEvidence, operatorPassword);
     console.log(
       'Recovered database owners and grants, private object bytes, successful Dagster run and Metabase collection',
@@ -94,7 +97,7 @@ assert(
   (await lstat(join(root, '.git'))).isFile(),
   'run from a dedicated Git worktree',
 );
-const lock = join(root, 'infra', 'apphost', '.mec-recovery.lock');
+const lock = join(root, 'infra', 'apphost', '.aspire', 'mec-recovery.lock');
 const handle = await open(lock, 'wx');
 const start = performance.now();
 try {

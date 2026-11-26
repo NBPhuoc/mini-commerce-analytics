@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -33,7 +34,7 @@ const jobs = [
 ];
 const consumers = ['dagsterDaemon', 'dagsterWeb', 'dagsterCode', 'metabase'];
 const token = () => randomBytes(16).toString('hex');
-const secretKeyName = 'MEC_RECOVERY_RUN_ID';
+const markerKey = 'MEC_RECOVERY_RUN_ID';
 
 function execute(
   bin,
@@ -53,10 +54,27 @@ function execute(
 
 function result(bin, args, options) {
   const r = execute(bin, args, options);
-  assert(
-    r.status === 0,
-    bin + ' ' + args[0] + ' failed (' + (r.error?.code ?? r.status) + ')',
-  );
+  if (r.status !== 0) {
+    // Only SQL error classes can cross the fixture boundary, never statements or output.
+    const dbCommand = args.find((arg) =>
+      ['pg_dump', 'pg_restore', 'psql'].includes(arg),
+    );
+    const category = r.stderr
+      ?.toString()
+      .match(
+        /(?:unsupported version|does not exist|already exists|permission denied|invalid archive|unrecognized configuration parameter|could not read from input file|could not open input file|unexpected end of file|cannot drop|violates .* constraint)/iu,
+      )?.[0]
+      ?.replace(/violates .* constraint/iu, 'constraint violation');
+    throw new Error(
+      bin +
+        ' ' +
+        (dbCommand ?? args[0]) +
+        ' failed (' +
+        (r.error?.code ?? r.status) +
+        ')' +
+        (dbCommand && category ? ': ' + category : ''),
+    );
+  }
   return options?.encoding === null ? r.stdout : r.stdout.trim();
 }
 
@@ -92,7 +110,7 @@ function ownedContainer(resource, runId) {
   const container = inspect(resource.name);
   assert(/^[a-f0-9]{64}$/u.test(container.Id), 'expected Docker container ID');
   assert(
-    envValue(container, secretKeyName) === runId,
+    envValue(container, markerKey) === runId,
     'container belongs to a different recovery run',
   );
   return container;
@@ -142,6 +160,19 @@ export function createRun() {
       ),
     );
   let launched = false;
+  let session;
+  const sessions = () =>
+    JSON.parse(
+      result(
+        'aspire',
+        ['ps', '--format', 'Json', '--non-interactive', '--nologo'],
+        { env },
+      ),
+    ).filter(
+      ({ appHostPath }) =>
+        typeof appHostPath === 'string' &&
+        relative(resolve(root, apphost), appHostPath) === '',
+    );
 
   function capture(resources, required) {
     const ids = {};
@@ -199,12 +230,25 @@ export function createRun() {
         ),
         'refusing to take over an existing AppHost',
       );
+      assert.equal(
+        sessions().length,
+        0,
+        'refusing to take over an existing AppHost session',
+      );
       launched = true;
       const start = Date.now();
       aspire(
         ['run', '--detach', '--isolated', '--no-build', '--format', 'Json'],
         env,
       );
+      const current = sessions();
+      assert(
+        current.length === 1 &&
+          Number.isSafeInteger(current[0].appHostPid) &&
+          Number.isSafeInteger(current[0].cliPid),
+        'expected one dedicated Aspire session',
+      );
+      session = current[0];
       const resources = await until(
         'full profile',
         () => {
@@ -243,7 +287,7 @@ export function createRun() {
           'operation requires an owned container ID',
         );
         assert(
-          envValue(inspect(containerId), secretKeyName) === id,
+          envValue(inspect(containerId), markerKey) === id,
           'recovery container ownership changed',
         );
       }
@@ -331,21 +375,31 @@ export function createRun() {
     },
     async cleanup() {
       if (launched) {
-        const current = execute(
-          'aspire',
-          ['describe', '--format', 'Json', ...flags],
-          { env },
-        );
-        if (
-          !/No AppHost is currently running/u.test(
-            current.stdout + current.stderr,
-          )
-        ) {
+        const current = sessions();
+        if (current.length) {
+          assert.equal(
+            current.length,
+            1,
+            'ambiguous Aspire session during reset',
+          );
+          if (session) {
+            assert(
+              current[0].appHostPid === session.appHostPid &&
+                current[0].cliPid === session.cliPid,
+              'refusing to stop a different Aspire session',
+            );
+          }
+          const owned = capture(describe(), false);
           assert(
-            Object.keys(capture(describe(), false)).length > 0,
-            'refusing to stop an AppHost without an owned container',
+            session || Object.keys(owned).length,
+            'refusing to stop an unowned Aspire session',
           );
           aspire(['stop'], env);
+          await until(
+            'owned AppHost stopped',
+            () => sessions().length === 0,
+            30,
+          );
         }
         await until(
           'owned containers removed',

@@ -133,45 +133,29 @@ export async function restorePostgres(ctx, files) {
     }
   }
   for (const [key, [container, database]] of Object.entries(db)) {
-    // A fresh Aspire target already has migrations and metadata tables. Remove
-    // target-only objects as well as overlapping ones before replaying the dump.
-    // The bootstrap-created roles and database credentials are never touched.
-    await sql(
-      ctx,
-      container,
-      database,
-      `
-      BEGIN;
-      DO $cleanup$
-      DECLARE s record;
-      BEGIN
-        FOR s IN SELECT nspname FROM pg_namespace
-          WHERE nspname <> 'information_schema' AND nspname NOT LIKE 'pg\\_%'
-        LOOP
-          EXECUTE format('DROP SCHEMA %I CASCADE', s.nspname);
-        END LOOP;
-      END $cleanup$;
-      CREATE SCHEMA public AUTHORIZATION pg_database_owner;
-      COMMIT;
-    `,
-    );
-    await ctx.docker(
-      [
-        'exec',
-        '-i',
-        container,
-        'pg_restore',
-        '-U',
-        'postgres',
-        '-d',
-        database,
-        '--clean',
-        '--if-exists',
-        '--single-transaction',
-        '--exit-on-error',
-      ],
-      { input: files[key] },
-    );
+    try {
+      await ctx.docker(
+        [
+          'exec',
+          '-i',
+          container,
+          'pg_restore',
+          '-U',
+          'postgres',
+          '-d',
+          database,
+          '--clean',
+          '--if-exists',
+          '--single-transaction',
+          '--exit-on-error',
+        ],
+        { input: files[key] },
+      );
+    } catch (error) {
+      throw new Error(`Could not restore ${key}: ${error.message}`, {
+        cause: error,
+      });
+    }
   }
 }
 

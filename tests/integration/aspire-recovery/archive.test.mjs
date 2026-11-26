@@ -22,7 +22,7 @@ function source() {
       names.map((name) => [name, Buffer.from([0, 255, name.length])]),
     ),
     serviceEvidence: {
-      runId: 'synthetic-run-1',
+      runId: 'deaddead-0000-4000-8000-000000000001',
       marker: '0123456789abcdef0123456789abcdef',
       metabaseId: '42',
     },
@@ -63,7 +63,10 @@ test('rejects malformed marker, file entries, and secret-shaped evidence', async
   await assert.rejects(
     writeArchive(path, {
       ...valid,
-      serviceEvidence: { runId: 'synthetic-run-1', password: 'not-a-secret' },
+      serviceEvidence: {
+        runId: 'deaddead-0000-4000-8000-000000000001',
+        password: 'not-a-secret',
+      },
     }),
     /Invalid archive input/,
   );
