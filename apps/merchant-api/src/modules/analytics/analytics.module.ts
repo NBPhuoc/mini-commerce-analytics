@@ -424,7 +424,7 @@ class AnalyticsController {
         ...rows.map((row) =>
           columns.map((column) => csvCell(row[column])).join(','),
         ),
-        `# publication=${status.publication?.version ?? 'none'};state=${status.state};data=${rows.length ? 'available' : 'no-data'};from=${f.from};to=${f.to}`,
+        `# publication=${status.publication?.version ?? 'none'};state=${status.state};data=${rows.length ? 'available' : 'no-data'};from=${f.from};to=${f.to};cutoffRevision=${status.publication?.cutoffRevision ?? 'none'};cutoffAt=${safeValue(status.publication?.cutoffAt) ?? 'none'}`,
       ].join('\r\n');
     });
     response.setHeader('Content-Type', 'text/csv; charset=utf-8');

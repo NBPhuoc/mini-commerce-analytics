@@ -279,20 +279,74 @@ for (const route of [
     );
   }
 }
-const csv = await fetch(
-  new URL('/api/v1/analytics/export?dataset=orders&' + range, admin),
-  {
-    headers: { authorization: 'Bearer ' + analyst.token, accept: 'text/csv' },
+const exportUrl = new URL(
+  '/api/v1/analytics/export?dataset=orders&' + range,
+  admin,
+);
+const exportOrders = (token) =>
+  fetch(exportUrl, {
+    headers: { authorization: 'Bearer ' + token, accept: 'text/csv' },
     signal: AbortSignal.timeout(10000),
-  },
+  });
+const downloadOrders = async (token) => {
+  const response = await exportOrders(token);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-disposition'), /analytics\.csv/u);
+  assert.match(response.headers.get('content-type'), /^text\/csv/u);
+  return response.text();
+};
+function assertExport(csv, report) {
+  const [header, ...lines] = csv.split('\r\n');
+  assert(header.includes('"cancelledOrders","cancellationRate"'));
+  const footer = lines.pop();
+  for (const [column, value] of [
+    ['publication', report.publication.version],
+    ['state', report.state],
+    ['cutoffRevision', report.publication.cutoffRevision],
+    ['cutoffAt', report.publication.cutoffAt],
+  ])
+    assert(
+      footer
+        .split(';')
+        .includes(
+          (column === 'publication' ? '# ' : '') + column + '=' + value,
+        ),
+      column,
+    );
+  assert(
+    !/(?:email|phone|address|customer_?id|account_?id|order_?id|access_?token)/iu.test(
+      header,
+    ),
+  );
+  assert(!csv.includes(syntheticAnalyst.email));
+  const columns = header.slice(1, -1).split('","');
+  assert.equal(lines.length, report.items.length);
+  const records = lines.map((row) => row.slice(1, -1).split('","'));
+  for (const key of [
+    'collected_vnd',
+    'refunded_vnd',
+    'net_cash_vnd',
+    'cancelledOrders',
+  ]) {
+    const index = columns.indexOf(key);
+    assert(index >= 0, key);
+    assert.deepEqual(
+      records.map((row) => row[index]),
+      report.items.map((row) => String(row[key])),
+    );
+  }
+}
+const analystReport = await call(
+  admin,
+  'GET',
+  '/analytics/orders?' + range,
+  analyst,
 );
-assert.equal(csv.status, 200);
-assert.match(csv.headers.get('content-disposition'), /analytics\.csv/u);
-const reportCsv = await csv.text();
-assert(reportCsv.includes('publication=' + publication.version));
-assert(
-  reportCsv.split('\r\n')[0].includes('"cancelledOrders","cancellationRate"'),
-);
+assert.equal(analystReport.status, 200);
+const reportCsv = await downloadOrders(analyst.token);
+assertExport(reportCsv, analystReport.data);
+assert.equal(await downloadOrders(staffAccess.token), reportCsv);
+assert.equal((await exportOrders(customer.accessToken)).status, 403);
 if (process.env.MEC_TEST_ANALYTICS_BROWSER === '1') {
   const browserDependency = createRequire(
     new URL('../../e2e/package.json', import.meta.url),
@@ -338,6 +392,24 @@ assert.equal(
 );
 const denied = await call(admin, 'GET', '/analytics/status', analyst);
 assert([401, 403].includes(denied.status));
+assert([401, 403].includes((await exportOrders(analyst.token)).status));
+assert.equal(
+  (
+    await call(admin, 'POST', roleUrl, {
+      ...staffAccess,
+      body: {
+        roles: ['DataOperator'],
+        reason: 'Synthetic BI separation proof',
+      },
+    })
+  ).status,
+  200,
+);
+const dataOperator = await call(admin, 'POST', '/auth/login', {
+  body: syntheticAnalyst,
+});
+assert.equal(dataOperator.status, 200);
+assert.equal((await exportOrders(dataOperator.data.accessToken)).status, 403);
 console.log(
   'PASS M5 authorized BI aggregates, exact receipt/merchandise totals, selected publication CSV, and live revocation',
 );
@@ -434,8 +506,22 @@ console.log(
   'PASS M5 queryable prior publication remains visible and stale after the failed job',
 );
 
+const beforeCsv = await downloadOrders(staffAccess.token);
+assertExport(beforeCsv, beforeRecovery.data);
+const concurrentExports = [];
+let published = false;
+const recovering = runPipeline().finally(() => {
+  published = true;
+});
+const reading = (async () => {
+  while (!published) {
+    concurrentExports.push(await downloadOrders(staffAccess.token));
+    await wait(300);
+  }
+})();
+const [recoveryResult] = await Promise.all([recovering, reading]);
 assert.equal(
-  await runPipeline(),
+  recoveryResult,
   0,
   'Dagster did not recover and publish the incremental snapshot',
 );
@@ -453,6 +539,21 @@ assert(
     BigInt(publication.cutoffRevision),
 );
 assert.equal(cancelled(afterRecovery.data), 1n);
+const afterCsv = await downloadOrders(staffAccess.token);
+assertExport(afterCsv, afterRecovery.data);
+assert.notEqual(afterCsv, beforeCsv);
+assert(
+  concurrentExports.includes(beforeCsv),
+  'CSV never overlapped the previous publication while the job ran',
+);
+for (const csv of concurrentExports)
+  assert(
+    csv === beforeCsv || csv === afterCsv,
+    'CSV mixed versions or cutoffs during publication',
+  );
+console.log(
+  'PASS T61 Analyst/Admin export, role denial and revocation, exact CSV snapshot during real publication',
+);
 assert.equal(
   afterRecovery.data.items.reduce(
     (sum, row) => sum + BigInt(row.placed_orders),
