@@ -1,0 +1,99 @@
+import 'reflect-metadata';
+import type { INestApplication } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { Queue, QueueEvents } from 'bullmq';
+import { Redis } from 'ioredis';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { WorkerModule } from '../dist/worker.module.js';
+import { HealthController } from '../dist/health.controller.js';
+import { HealthService } from '../dist/health.service.js';
+
+const databaseUrl = process.env.TEST_MERCHANT_DATABASE_URL;
+const redisUrl = process.env.TEST_REDIS_URL;
+
+describe.skipIf(!databaseUrl || !redisUrl)('worker health with isolated PostgreSQL and Redis', () => {
+  let app: INestApplication;
+  let schemaCreated = false;
+  let pool: pg.Pool;
+  let redis: Redis;
+  let queue: Queue;
+  let events: QueueEvents;
+  let base: string;
+
+  beforeAll(async () => {
+    process.env.MERCHANT_DATABASE_URL = databaseUrl;
+    process.env.REDIS_URL = redisUrl;
+    pool = new pg.Pool({ connectionString: databaseUrl });
+    await pool.query('CREATE SCHEMA merchant');
+    schemaCreated = true;
+    await pool.query('CREATE TABLE merchant.scaffold_items (id integer PRIMARY KEY)');
+    redis = new Redis(redisUrl!, { maxRetriesPerRequest: null });
+    queue = new Queue('merchant-scaffold', { connection: redis });
+    events = new QueueEvents('merchant-scaffold', { connection: redis });
+    await events.waitUntilReady();
+    app = await NestFactory.create(WorkerModule, { logger: false });
+    await app.listen(0, '127.0.0.1');
+    base = await app.getUrl();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await queue?.obliterate({ force: true });
+    await events?.close();
+    await queue?.close();
+    redis?.disconnect();
+    if (pool) {
+      if (schemaCreated) await pool.query('DROP SCHEMA merchant CASCADE');
+      await pool.end();
+    }
+  });
+
+  it('uses emitted Nest constructor metadata', () => {
+    expect(Reflect.getMetadata('design:paramtypes', HealthController)).toEqual([HealthService]);
+  });
+
+  it('processes a harmless Redis job and checks the schema', async () => {
+    const job = await queue.add('bootstrap', {});
+    await job.waitUntilFinished(events, 10000);
+    let response = await fetch(`${base}/health/ready`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'ok' });
+    await pool.query('DROP TABLE merchant.scaffold_items');
+    response = await fetch(`${base}/health/ready`);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ status: 'unavailable' });
+    expect((await fetch(`${base}/health/live`)).status).toBe(200);
+  });
+
+  it('starts and remains live without Redis', async () => {
+    await pool.query('CREATE TABLE merchant.scaffold_items (id integer PRIMARY KEY)');
+    delete process.env.REDIS_URL;
+    const withoutRedis = await NestFactory.create(WorkerModule, { logger: false });
+    try {
+      await withoutRedis.listen(0, '127.0.0.1');
+      const url = await withoutRedis.getUrl();
+      expect((await fetch(`${url}/health/live`)).status).toBe(200);
+      const response = await fetch(`${url}/health/ready`);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ status: 'unavailable' });
+    } finally {
+      await withoutRedis.close();
+    }
+  });
+
+  it('starts and stays live when Redis is unreachable', async () => {
+    process.env.REDIS_URL = 'redis://127.0.0.1:1';
+    const unavailable = await NestFactory.create(WorkerModule, { logger: false });
+    try {
+      await unavailable.listen(0, '127.0.0.1');
+      const url = await unavailable.getUrl();
+      expect((await fetch(`${url}/health/live`)).status).toBe(200);
+      const response = await fetch(`${url}/health/ready`);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ status: 'unavailable' });
+    } finally {
+      await unavailable.close();
+    }
+  });
+});
