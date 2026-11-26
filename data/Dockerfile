@@ -12,6 +12,7 @@ COPY --from=uv /uv /uvx /usr/local/bin/
 WORKDIR /workspace/data
 COPY data/pyproject.toml data/uv.lock ./
 COPY data/elt/ ./elt/
+COPY data/dbt/ ./dbt/
 COPY infra/full/dagster-start.py /workspace/infra/full/dagster-start.py
 RUN uv sync --locked --no-dev --no-cache --package mec-elt \
     && useradd --uid 10001 --create-home dagster
