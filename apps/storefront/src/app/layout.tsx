@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import './cart/cart.css';
-import './catalog/catalog.css';
+import './checkout/checkout.css';
 
 export const metadata: Metadata = {
   title: 'Cửa hàng | Mini Commerce',

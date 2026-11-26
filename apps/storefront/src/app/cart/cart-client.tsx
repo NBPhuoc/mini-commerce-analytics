@@ -156,6 +156,15 @@ export default function CartClient() {
                 : 'Giỏ hàng của bạn'}{' '}
               · {cart.lines.length} sản phẩm
             </p>
+            {cart.ownership === 'CUSTOMER' &&
+              cart.lines.length > 0 &&
+              !mergeDraft &&
+              conflicts.length === 0 &&
+              cart.lines.every((line) => !line.warnings.length) && (
+                <p>
+                  <a href="/checkout">Tiếp tục đến thanh toán</a>
+                </p>
+              )}
             {cart.lines.length === 0 && (
               <div className="empty-state">
                 <h2>Giỏ hàng đang trống</h2>
