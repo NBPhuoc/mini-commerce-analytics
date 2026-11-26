@@ -136,7 +136,7 @@ async function makeSecondOrder(fixture) {
   );
 }
 
-async function storefrontPage(browser, ctx, fixture, orderId) {
+async function storefrontPage(browser, ctx, fixture, order) {
   const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
   const landing = new URL('/', ctx.urls.storefront);
   landing.searchParams.set('returnTo', '/orders');
@@ -145,9 +145,12 @@ async function storefrontPage(browser, ctx, fixture, orderId) {
   await page.getByLabel('Mật khẩu').fill(fixture.credentials.password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page.waitForURL(new URL('/orders', ctx.urls.storefront).href);
-  const orderUrl = new URL('/orders/' + orderId, ctx.urls.storefront);
-  await page.goto(orderUrl.href);
-  await page.getByRole('heading').first().waitFor();
+  const orderUrl = new URL('/orders/' + order.id, ctx.urls.storefront);
+  await page.getByRole('link', { name: order.orderCode, exact: true }).click();
+  await page.waitForURL(orderUrl.href);
+  await page
+    .getByRole('heading', { name: order.orderCode, exact: true })
+    .waitFor();
   return { page, orderUrl };
 }
 
@@ -170,6 +173,9 @@ try {
   const fixture = await import('../../integration/m3-live/cart-quote.mjs');
   assert.equal(fixture.placed.total, '20000');
   const second = await makeSecondOrder(fixture);
+  assert.notEqual(second.id, fixture.placed.id);
+  assert.equal(second.status, 'AWAITING_PAYMENT');
+  assert.equal(second.paymentStatus, 'UNPAID');
   browser = await chromium.launch({ headless: true });
   const own = (method, path, body) =>
     fixture.call(fixture.shop, method, path, {
@@ -223,7 +229,7 @@ try {
     browser,
     ctx,
     fixture,
-    fixture.placed.id,
+    fixture.placed,
   );
   await firstBrowser.page.goto(return01);
   await firstBrowser.page
@@ -298,13 +304,17 @@ try {
   // PG-02: actual Storefront navigation follows the hosted action's HTTP 303
   // while the real signed callback relay is closed; only webhook opens settlement.
   await ctx.gate.hold();
-  const secondBrowser = await storefrontPage(browser, ctx, fixture, second.id);
-  const payButton = secondBrowser.page.getByRole('button', {
-    name: 'Thanh toán trực tuyến (ONLINE_MOCK)',
-    exact: true,
-  });
-  await payButton.waitFor();
-  await payButton.click();
+  const secondBrowser = await storefrontPage(browser, ctx, fixture, second);
+  const attempt02 = checked(
+    await own('POST', '/orders/' + second.id + '/payment-attempts', {
+      expectedVersion: second.version,
+    }),
+    201,
+    'PG-02 payment attempt',
+  );
+  const hosted02 = new URL(attempt02.attempt.checkoutUrl);
+  assert.equal(hosted02.origin, ctx.urls.api);
+  await secondBrowser.page.goto(hosted02.href);
   await secondBrowser.page.waitForURL(
     (url) =>
       url.origin === ctx.urls.api &&
