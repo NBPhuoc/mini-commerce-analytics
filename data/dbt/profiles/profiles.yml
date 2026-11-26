@@ -1,0 +1,12 @@
+mec_analytics:
+  target: local_parse
+  outputs:
+    local_parse:
+      type: postgres
+      host: 127.0.0.1
+      user: local_parse_only
+      password: local_parse_only
+      port: 5432
+      dbname: local_parse_only
+      schema: dbt_parse_only
+      threads: 1
