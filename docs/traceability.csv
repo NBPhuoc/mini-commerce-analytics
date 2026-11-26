@@ -546,14 +546,14 @@ NFR-10,,S06,,NFR-10,M6,manual,,planned,,
 ,,SC05,,SC-T01,M0,smoke,scripts/bootstrap.mjs,pass,docs/evidence/g3-exit.md,
 ,,SC05,,SC-T02,M0,smoke,tests/spikes/aspire/sp06.mjs,pass,docs/evidence/g3-exit.md,
 ,,SC05,,SC-T03,M0,smoke,tests/integration/merchant-db/run.mjs,pass,docs/evidence/bootstrap.md,
-,,SC05,,SC-T04,M0,smoke,,planned,,
+,,SC05,,SC-T04,M0,smoke,tests/e2e/smoke.mjs,pass,docs/evidence/m0-blockers.md,G3 fixture scope
 ,,SC05,,SC-T05,M0,smoke,tests/spikes/aspire/sp06.mjs,pass,docs/evidence/g3-exit.md,
-,,SC05,,SC-T06,M0,smoke,,planned,,
-,,SC05,,SC-T07,M0,smoke,,planned,,
+,,SC05,,SC-T06,M0,smoke,tests/spikes/analytics/sp05/run.mjs,pass,docs/evidence/m0-blockers.md,G3 fixture scope
+,,SC05,,SC-T07,M0,smoke,tests/integration/recovery/run.mjs,pass,docs/evidence/m0-blockers.md,G3 fixture scope
 ,,SC05,,SC-T08,M0,smoke,scripts/verify-traceability.mjs,pass,docs/evidence/g3-exit.md,
-,,SC06,,SP-01,M0,spike,,planned,,
-,,SC06,,SP-02,M0,spike,,planned,,
-,,SC06,,SP-03,M0,spike,,planned,,
-,,SC06,,SP-04,M0,spike,,planned,,
-,,SC06,,SP-05,M0,spike,,planned,,
+,,SC06,,SP-01,M0,spike,tests/spikes/oltp/sp01/run.mjs,pass,docs/evidence/m0-blockers.md,G3 fixture scope
+,,SC06,,SP-02,M0,spike,tests/spikes/oltp/sp02/journal.mjs,pass,docs/evidence/m0-blockers.md,G3 fixture scope
+,,SC06,,SP-03,M0,spike,tests/spikes/provider/provider.test.mjs,pass,docs/evidence/m0-blockers.md,G3 fixture scope
+,,SC06,,SP-04,M0,spike,tests/spikes/provider/provider.test.mjs,pass,docs/evidence/m0-blockers.md,G3 fixture scope
+,,SC06,,SP-05,M0,spike,tests/spikes/analytics/sp05/run.mjs,pass,docs/evidence/m0-blockers.md,G3 fixture scope
 ,,SC06,,SP-06,M0,spike,tests/spikes/aspire/sp06.mjs,pass,docs/evidence/sp06.md,

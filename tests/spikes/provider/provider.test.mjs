@@ -523,8 +523,13 @@ test(
         return { ...ready, base: `http://127.0.0.1:${ready.port}` };
       };
       const stopChild = async () => {
-        assert.equal(child.kill('SIGKILL'), true);
-        await childExit;
+        child.kill('SIGKILL');
+        await Promise.race([
+          childExit,
+          delay(5000, null, { ref: false }).then(() => {
+            throw new Error('fixture API did not exit');
+          }),
+        ]);
         child = undefined;
       };
       const control = (base, operation) =>
@@ -534,7 +539,12 @@ test(
         });
       const producer = await startChild();
       queue = new Queue(childConfig.queueName, {
-        connection: { host: '127.0.0.1', port: redisPort },
+        connection: {
+          host: '127.0.0.1',
+          port: redisPort,
+          maxRetriesPerRequest: 1,
+          connectTimeout: 2000,
+        },
       });
       assert.equal((await control(producer.base, 'commit')).status, 200);
       const lookupChild = (base, worker, attempt = ref) =>
@@ -785,15 +795,13 @@ test(
         ),
       );
       assert.equal(observed.filter((item) => !item.duplicate).length, 1);
-      assert.equal((await control(consumer.base, 'shutdown')).status, 200);
-      await childExit;
-      child = undefined;
+      await stopChild();
     } finally {
       if (child) {
         child.kill('SIGKILL');
-        await childExit;
+        await Promise.race([childExit, delay(5000, null, { ref: false })]);
       }
-      if (queue) await queue.close();
+      if (queue) await queue.disconnect();
       if (server) await closeServer(server);
       for (const pool of pools) await pool.end();
       for (const name of resources.reverse()) {

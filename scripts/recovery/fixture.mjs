@@ -12,7 +12,10 @@ const env = {
   RUSTFS_SECRET_KEY: randomBytes(24).toString('hex'),
   RUSTFS_CONSOLE_ENABLE: 'false',
 };
-const ids = new Set();
+const runId = randomBytes(16).toString('hex');
+const testOwner = process.env.MEC_G3_RECOVERY_TEST_OWNER;
+if (testOwner) assert.match(testOwner, /^[a-f0-9]{32}$/u);
+const names = new Set();
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 const image = (name) =>
   `${pins.images[name].repository}@${pins.images[name].digest}`;
@@ -29,7 +32,11 @@ function docker(args, input) {
   return r.stdout;
 }
 function start(kind) {
+  const name = `mec-g3-recovery-${runId}-${names.size + 1}`;
+  names.add(name);
   const args = ['run', '-d', '--platform', pins.images[kind].platform];
+  args.push('--name', name, '--label', 'mec.g3.recovery=' + runId);
+  if (testOwner) args.push('--label', 'mec.g3.recovery-test=' + testOwner);
   if (kind === 'postgres')
     args.push(
       '--network',
@@ -54,13 +61,33 @@ function start(kind) {
     .toString()
     .trim();
   assert.match(id, /^[a-f0-9]{64}$/);
-  ids.add(id);
   return id;
 }
-function remove(id) {
-  assert(ids.has(id), 'refusing to remove unowned container');
-  docker(['rm', '-f', '-v', id]);
-  ids.delete(id);
+function remove(name) {
+  assert(names.has(name), 'refusing to remove unowned container');
+  const result = spawnSync(
+    'docker',
+    [
+      'container',
+      'inspect',
+      '--format',
+      '{{.Id}} {{index .Config.Labels "mec.g3.recovery"}}',
+      name,
+    ],
+    { encoding: 'utf8', timeout: 15000, windowsHide: true },
+  );
+  if (result.status === 0) {
+    const [id, owner] = result.stdout.trim().split(' ');
+    assert.match(id, /^[0-9a-f]{64}$/u);
+    assert.equal(owner, runId, 'fixture container owner mismatch');
+    docker(['rm', '-f', '-v', id]);
+  } else if (
+    result.error ||
+    !/no such (container|object)/i.test(result.stderr ?? '')
+  ) {
+    throw new Error('unable to verify fixture container ownership');
+  }
+  names.delete(name);
 }
 function sql(id, db, statement) {
   return docker([
@@ -405,14 +432,14 @@ export async function resetFixture({ env, target, confirm }) {
 }
 
 export function cleanup() {
-  for (const id of [...ids].reverse()) {
+  for (const name of [...names].reverse()) {
     try {
-      remove(id);
+      remove(name);
     } catch (error) {
       console.error('fixture cleanup failed: ' + error.message);
       process.exitCode = 1;
     }
   }
-  if (ids.size === 0)
+  if (names.size === 0)
     console.log('CLEANUP PASS: removed only containers created by this run');
 }

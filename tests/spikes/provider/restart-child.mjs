@@ -22,10 +22,7 @@ const merchant = new Pool(config.merchant);
 const connection = { host: '127.0.0.1', port: config.redisPort };
 const queue = new Queue(config.queueName, { connection });
 const deliveries = [];
-let worker,
-  timer,
-  stopping = false,
-  sweeping = Promise.resolve();
+
 const sign = (timestamp, raw) =>
   createHmac('sha256', config.secret)
     .update(timestamp + '.')
@@ -78,19 +75,6 @@ const server = createServer(async (req, res) => {
         return send(res, 403);
       return send(res, 200, deliveries);
     }
-    if (req.method === 'POST' && req.url === '/fixture/shutdown') {
-      if (req.headers.authorization !== `Bearer ${config.control}`)
-        return send(res, 403);
-      send(res, 200);
-      stopping = true;
-      clearTimeout(timer);
-      await sweeping;
-      await worker?.close();
-      await queue.close();
-      await Promise.all([provider.end(), merchant.end()]);
-      server.close();
-      return;
-    }
     if (req.method === 'POST' && req.url === '/webhook') {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
@@ -139,7 +123,7 @@ const server = createServer(async (req, res) => {
 });
 server.listen(0, '127.0.0.1', () => {
   if (config.runWorker) {
-    worker = new Worker(
+    const worker = new Worker(
       config.queueName,
       async (job) => {
         const row = job.data;
@@ -179,8 +163,7 @@ server.listen(0, '127.0.0.1', () => {
   }
   queue.on('error', () => {});
   const sweep = () => {
-    if (stopping) return;
-    sweeping = (async () => {
+    void (async () => {
       const pending = await provider.query(
         'SELECT event_id, attempt_ref FROM mock_payment.outbox WHERE event_id=$1 AND NOT delivered',
         [config.event],
@@ -196,7 +179,7 @@ server.listen(0, '127.0.0.1', () => {
     })()
       .catch(() => {})
       .finally(() => {
-        if (!stopping) timer = setTimeout(sweep, 100);
+        setTimeout(sweep, 100);
       });
   };
   sweep();

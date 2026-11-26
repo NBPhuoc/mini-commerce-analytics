@@ -17,6 +17,9 @@ const oltp = `sp05-oltp-${suffix}`;
 const containers = [];
 const clients = [];
 const image = `${pins.images.postgres.repository}@${pins.images.postgres.digest}`;
+const firstCutoff = '9007199254741093';
+const secondCutoff = '9007199254741095';
+const laterCutoff = '9007199254741096';
 const v1 = '11111111-1111-4111-8111-111111111111';
 const bad = '22222222-2222-4222-8222-222222222222';
 const v2 = '33333333-3333-4333-8333-333333333333';
@@ -154,7 +157,7 @@ async function snapshot(source, concurrentWrite = async () => {}) {
   const {
     rows: [cutoff],
   } = await source.query(
-    'SELECT max(revision)::int AS revision, transaction_timestamp() AS snapshot_time FROM merchant.journal',
+    'SELECT max(revision)::text AS revision, transaction_timestamp() AS snapshot_time FROM merchant.journal',
   );
   await concurrentWrite();
   const {
@@ -199,7 +202,7 @@ CREATE SCHEMA merchant;
 CREATE TABLE merchant.items (item text PRIMARY KEY, amount integer NOT NULL);
 CREATE TABLE merchant.journal (revision bigint PRIMARY KEY);
 INSERT INTO merchant.items VALUES ('alpha', 10), ('beta', 20);
-INSERT INTO merchant.journal VALUES (100);
+INSERT INTO merchant.journal VALUES (${firstCutoff});
 GRANT USAGE ON SCHEMA merchant TO extractor, source_writer;
 GRANT SELECT ON ALL TABLES IN SCHEMA merchant TO extractor;
 GRANT SELECT, UPDATE ON merchant.items TO source_writer;
@@ -279,7 +282,7 @@ try {
     (e) => e.code === '28P01',
   );
   const first = await snapshot(source);
-  assert.equal(first.cutoff.revision, 100);
+  assert.equal(first.cutoff.revision, firstCutoff);
   assert.deepEqual(first.manifest.count, 2);
   assert.equal(first.manifest.total, 30);
   await candidate(admin, v1, first);
@@ -303,28 +306,36 @@ try {
   const current = async (client) =>
     (
       await client.query(
-        'SELECT p.version, p.cutoff::int, t.total, (SELECT sum(amount)::int FROM published.items) AS item_total FROM published.current_version p CROSS JOIN published.totals t',
+        'SELECT p.version, p.cutoff, t.total, (SELECT sum(amount)::int FROM published.items) AS item_total FROM published.current_version p CROSS JOIN published.totals t',
       )
     ).rows;
-  const oldState = [{ version: v1, cutoff: 100, total: 30, item_total: 30 }];
-  const newState = [{ version: v2, cutoff: 102, total: 70, item_total: 70 }];
+  const oldState = [
+    { version: v1, cutoff: firstCutoff, total: 30, item_total: 30 },
+  ];
+  const newState = [
+    { version: v2, cutoff: secondCutoff, total: 70, item_total: 70 },
+  ];
   assert.deepEqual(await current(reader), oldState);
   await writer.query('BEGIN');
   await writer.query(
     "UPDATE merchant.items SET amount = CASE item WHEN 'alpha' THEN 30 ELSE 40 END",
   );
-  await writer.query('INSERT INTO merchant.journal VALUES (102)');
+  await writer.query('INSERT INTO merchant.journal VALUES ($1)', [
+    secondCutoff,
+  ]);
   await writer.query('COMMIT');
   const second = await snapshot(source, async () => {
     await writer.query('BEGIN');
     await writer.query(
       "UPDATE merchant.items SET amount = 999 WHERE item = 'alpha'",
     );
-    await writer.query('INSERT INTO merchant.journal VALUES (103)');
+    await writer.query('INSERT INTO merchant.journal VALUES ($1)', [
+      laterCutoff,
+    ]);
     await writer.query('COMMIT');
     assert.deepEqual(await current(reader), oldState);
   });
-  assert.equal(second.cutoff.revision, 102);
+  assert.equal(second.cutoff.revision, secondCutoff);
   assert.equal(second.manifest.count, 2);
   assert.equal(second.manifest.total, 70);
   assert.deepEqual(second.rows, [
@@ -334,10 +345,10 @@ try {
   assert.equal(
     (
       await source.query(
-        'SELECT max(revision)::int AS revision FROM merchant.journal',
+        'SELECT max(revision)::text AS revision FROM merchant.journal',
       )
     ).rows[0].revision,
-    103,
+    laterCutoff,
   );
   await candidate(admin, bad, second, [
     { item: 'alpha', amount: 40 },
@@ -363,18 +374,15 @@ try {
     /published rows immutable/,
   );
   console.log(
-    'PASS same-cutoff hash mismatch preserves v1 and cutoff 100; published rows immutable',
+    `PASS same-cutoff hash mismatch preserves v1 and cutoff ${firstCutoff}; published rows immutable`,
   );
 
   await admin.query('BEGIN');
   await admin.query('SELECT ops.publish($1)', [v2]);
   assert.deepEqual(
-    (
-      await other.query(
-        'SELECT version, cutoff::int FROM published.current_version',
-      )
-    ).rows,
-    [{ version: v1, cutoff: 100 }],
+    (await other.query('SELECT version, cutoff FROM published.current_version'))
+      .rows,
+    [{ version: v1, cutoff: firstCutoff }],
   );
   const blocked = current(reader);
   let waiting = false;
@@ -434,7 +442,7 @@ try {
     'PASS atomic view/pointer switch, blocked concurrent reader, independent pinned queries and CSV exports',
   );
   console.log(
-    `PASS PostgreSQL ${pins.images.postgres.tag} ${pins.images.postgres.digest}; cutoffs 100 -> 102`,
+    `PASS PostgreSQL ${pins.images.postgres.tag} ${pins.images.postgres.digest}; cutoffs ${firstCutoff} -> ${secondCutoff}`,
   );
 } finally {
   for (const client of clients.reverse()) await client.end().catch(() => {});
