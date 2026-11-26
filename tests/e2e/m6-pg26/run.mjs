@@ -103,6 +103,7 @@ const discovery = await fetch(
 assert.equal(discovery.status, 200);
 const transactions = (await discovery.json()).items;
 assert.equal(transactions.length, 1);
+assert.match(transactions[0].id, /^[0-9a-f-]{36}$/u);
 await hostedAction(first, 'DECLINE');
 await until(
   'declined attempt',
@@ -191,7 +192,7 @@ const sql = `SELECT json_build_object(
  'provider_receipts', (SELECT count(*) FROM mock_payment.receipts r JOIN mock_payment.transactions t ON t.id=r.transaction_id WHERE t.order_ref='${placed.id}'),
  'provider_distinct', (SELECT count(DISTINCT r.id) FROM mock_payment.receipts r JOIN mock_payment.transactions t ON t.id=r.transaction_id WHERE t.order_ref='${placed.id}'),
  'cash_by_day', (SELECT coalesce(json_agg(json_build_array(business_day::text, collected, refunded) ORDER BY business_day), '[]'::json) FROM (SELECT business_day, sum(collected) collected, sum(refunded) refunded FROM (SELECT (r.confirmed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS business_day, r.amount_vnd collected, 0::bigint refunded FROM merchant.receipts r JOIN merchant.payment_obligations o ON o.id=r.obligation_id WHERE o.order_id='${placed.id}' AND r.confirmed_at IS NOT NULL UNION ALL SELECT (c.confirmed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 0::bigint, c.amount_vnd FROM merchant.confirmed_refunds c JOIN merchant.refund_obligations f ON f.id=c.refund_id JOIN merchant.receipts r ON r.id=f.receipt_id JOIN merchant.payment_obligations o ON o.id=r.obligation_id WHERE o.order_id='${placed.id}') cash GROUP BY business_day) days));`;
-function source() {
+function oltpQuery(input) {
   const result = spawnSync(
     'docker',
     [
@@ -207,11 +208,12 @@ function source() {
       '-v',
       'ON_ERROR_STOP=1',
     ],
-    { input: sql, encoding: 'utf8', timeout: 20_000, windowsHide: true },
+    { input, encoding: 'utf8', timeout: 20_000, windowsHide: true },
   );
   assert.equal(result.status, 0, result.stderr);
-  return JSON.parse(result.stdout.trim());
+  return result.stdout.trim();
 }
+const source = () => JSON.parse(oltpQuery(sql));
 const before = source();
 assert.deepEqual(
   Object.fromEntries(
@@ -232,6 +234,57 @@ assert.deepEqual(
     provider_valid_refund: 1,
     matched_refunds: 1,
   },
+);
+
+// Re-deliver the persisted failure from the same now-captured transaction.
+const failedDelivery = `FROM mock_payment.deliveries d
+  JOIN mock_payment.events e ON e.id=d.event_id
+  WHERE e.transaction_id='${transactions[0].id}'
+    AND e.payload::jsonb->>'type'='TRANSACTION_FAILED'`;
+const firstDelivery = await until(
+  'original signed failure delivery',
+  () => oltpQuery(`SELECT d.event_id,d.state,d.attempts ${failedDelivery};`),
+  (value) => /^([0-9a-f-]{36})\|DELIVERED\|[1-9]\d*$/u.test(value),
+);
+const [failedEvent, , previousAttempts] = firstDelivery.split('|');
+const originalPaymentAndStock = () =>
+  oltpQuery(`SELECT json_build_array(
+  (SELECT json_agg(a ORDER BY a.id) FROM merchant.payment_attempts a
+     JOIN merchant.payment_obligations p ON p.id=a.obligation_id
+     WHERE p.order_id='${placed.id}'),
+  (SELECT json_agg(r ORDER BY r.id) FROM merchant.reservations r
+     JOIN merchant.order_lines l ON l.id=r.order_line_id
+     WHERE l.order_id='${placed.id}'),
+  (SELECT json_agg(b ORDER BY b.sku_id) FROM merchant.inventory_balances b
+     WHERE b.sku_id IN (SELECT l.sku_id FROM merchant.order_lines l WHERE l.order_id='${placed.id}'))
+);`);
+const initialEffects = originalPaymentAndStock();
+assert.equal(
+  oltpQuery(`UPDATE mock_payment.deliveries SET state='PENDING', next_attempt_at=clock_timestamp()
+    WHERE event_id='${failedEvent}' AND state='DELIVERED'
+    RETURNING event_id;`).split(/\r?\n/u)[0],
+  failedEvent,
+);
+await until(
+  'stale failure delivered after capture',
+  () =>
+    oltpQuery(
+      `SELECT d.event_id,d.state,d.attempts,d.last_status ${failedDelivery};`,
+    ),
+  (value) =>
+    value === `${failedEvent}|DELIVERED|${Number(previousAttempts) + 1}|204`,
+);
+assert.equal(
+  oltpQuery(
+    `SELECT state FROM mock_payment.transactions WHERE id='${transactions[0].id}';`,
+  ),
+  'SUCCEEDED',
+);
+assert.deepEqual(checked(await own('GET', path), 200), order);
+assert.equal(originalPaymentAndStock(), initialEffects);
+assert.deepEqual(source(), before);
+console.log(
+  'PASS PG-09 signed stale failure after capture preserved confirmed payment and ledgers',
 );
 
 await until(
