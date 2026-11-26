@@ -82,6 +82,8 @@ try {
       '-d',
       '--name',
       container,
+      '--tmpfs',
+      '/var/lib/postgresql/data',
       '-e',
       'POSTGRES_PASSWORD',
       '-p',
@@ -399,10 +401,12 @@ try {
     shipment: 'PACKED',
   });
   const counts = await admin.query(
-    "SELECT (SELECT count(*)::int FROM merchant.refund_obligations WHERE receipt_id=$1) AS refunds, (SELECT count(*)::int FROM merchant.stock_movements WHERE effect_type='RELEASE' AND effect_ref=$2) AS releases",
+    `SELECT (SELECT count(*)::int FROM merchant.refund_obligations WHERE receipt_id=$1) AS refunds,
+      (SELECT count(*)::int FROM merchant.stock_movements WHERE effect_type='RELEASE' AND effect_ref=$2) AS releases,
+      (SELECT count(*)::int FROM merchant.stock_movements WHERE effect_type='CONSUME' AND effect_ref=$2) AS consumes`,
     [item.receiptId, item.reservation],
   );
-  assert.deepEqual(counts.rows[0], { refunds: 1, releases: 1 });
+  assert.deepEqual(counts.rows[0], { refunds: 1, releases: 1, consumes: 0 });
   const race = await paidOrder();
   await fulfillment.dispatch(operator, race.orderId, randomUUID(), 'confirm', {
     expectedVersion: '2',

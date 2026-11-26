@@ -195,7 +195,13 @@ try {
   );
   await admin.query(
     "INSERT INTO merchant.order_lines(id,order_id,sku_id,product_id,category_id,product_name,category_name,sku_code,attributes,quantity,unit_price_vnd,line_total_vnd) VALUES ($1,$2,$3,$4,$5,'Synthetic','Receipt conflict','RECEIPT-CONFLICT','{}',1,100,100)",
-    [conflictLine, first.orderRef, conflictSku, conflictProduct, conflictCategory],
+    [
+      conflictLine,
+      first.orderRef,
+      conflictSku,
+      conflictProduct,
+      conflictCategory,
+    ],
   );
   await admin.query(
     "INSERT INTO merchant.reservations(id,order_line_id,quantity,status,expires_at) SELECT $1,$2,1,'ACTIVE',payment_deadline FROM merchant.orders WHERE id=$3",
@@ -206,8 +212,9 @@ try {
     [conflictSku, conflictReservation, owner, randomUUID()],
   );
   async function conflictLedger() {
-    return (await admin.query(
-      `SELECT
+    return (
+      await admin.query(
+        `SELECT
         (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM merchant.receipts r
          JOIN merchant.payment_obligations p ON p.id=r.obligation_id WHERE p.order_id=$1) AS receipts,
         (SELECT to_jsonb(p) FROM merchant.payment_obligations p WHERE p.order_id=$1) AS obligation,
@@ -218,12 +225,16 @@ try {
         (SELECT to_jsonb(b) FROM merchant.inventory_balances b WHERE b.sku_id=$2) AS balance,
         (SELECT to_jsonb(rs) FROM merchant.reservations rs WHERE rs.id=$3) AS reservation,
         (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM merchant.stock_movements m WHERE m.sku_id=$2) AS movements`,
-      [first.orderRef, conflictSku, conflictReservation],
-    )).rows[0];
+        [first.orderRef, conflictSku, conflictReservation],
+      )
+    ).rows[0];
   }
   const beforeConflict = await conflictLedger();
   assert.equal(beforeConflict.receipts.length, 2);
-  assert.equal(beforeConflict.receipts.find((r) => r.id === a.receiptId).disposition, 'SETTLEMENT');
+  assert.equal(
+    beforeConflict.receipts.find((r) => r.id === a.receiptId).disposition,
+    'SETTLEMENT',
+  );
   assert.equal(beforeConflict.obligation.settling_receipt_id, a.receiptId);
   assert.equal(beforeConflict.movements.length, 1);
   const contradictory = { ...first, amount: '99' };
@@ -254,18 +265,21 @@ try {
       [q.id],
     );
     assert.equal(audit.rowCount, 1);
-    assert.deepEqual({ ...audit.rows[0], correlation_id: null }, {
-      actor_id: null,
-      service_id: 'payment-capture',
-      action: 'payment.quarantine',
-      entity_type: 'payment_evidence_quarantine',
-      entity_id: q.id,
-      outcome: 'REJECTED',
-      reason: 'RECEIPT_CONFLICT',
-      before_state: null,
-      after_state: null,
-      correlation_id: null,
-    });
+    assert.deepEqual(
+      { ...audit.rows[0], correlation_id: null },
+      {
+        actor_id: null,
+        service_id: 'payment-capture',
+        action: 'payment.quarantine',
+        entity_type: 'payment_evidence_quarantine',
+        entity_id: q.id,
+        outcome: 'REJECTED',
+        reason: 'RECEIPT_CONFLICT',
+        before_state: null,
+        after_state: null,
+        correlation_id: null,
+      },
+    );
     assert.match(audit.rows[0].correlation_id, /^[0-9a-f-]{36}$/u);
   }
   const boundary = await fixture();
