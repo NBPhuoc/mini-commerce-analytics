@@ -222,12 +222,15 @@ test('upstream redirects are denied and not followed', async () => {
   assert.equal(upstreamRequests.length, beforeCount + 1);
 });
 
-test('private provider and diagnostic paths are denied before the upstream', async () => {
+test('private provider, tester, and diagnostic paths are denied before the upstream', async () => {
   for (const path of [
+    '/api/v1/mock-payment/checkout-sessions',
     '/api/v1/mock-payment/transactions/synthetic',
+    '/api/v1/mock-payment/refunds/synthetic',
     '/api/v1/mock-payment/test/scenarios/demo',
     '/api/v1/integrations/mock/webhooks',
     '/api/v1/health/ready',
+    '/api/v1/internal/v1/mock-payment/checkout-sessions',
     '/api/v1/admin/private-diagnostics',
   ]) {
     const beforeCount = upstreamRequests.length;

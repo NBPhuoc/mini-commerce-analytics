@@ -1,327 +1,218 @@
 import assert from 'node:assert/strict';
-import { createHmac, randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 
 const required = [
-  'MEC_PROXY_API_URL',
-  'MEC_PROXY_CUSTOMER_TOKEN',
-  'MEC_PROXY_ADMIN_TOKEN',
-  'MEC_PROXY_REVOKE_TOKEN',
-  'MEC_PROXY_JWT_SECRET',
-  'MEC_PROXY_JWT_ISSUER',
-  'MEC_PROXY_JWT_AUDIENCE',
+  'STOREFRONT_BASE_URL',
+  'ADMIN_BASE_URL',
+  'MEC_DEMO_ADMIN_PASSWORD',
+  'MEC_PROXY_TEST_JWT_KEY',
 ];
-for (const name of required) {
+for (const name of required)
   if (!process.env[name]) throw new Error(`Missing required variable ${name}`);
+
+function originFrom(name) {
+  const value = process.env[name];
+  const url = new URL(value);
+  assert.ok(['http:', 'https:'].includes(url.protocol), `${name} must use HTTP(S)`);
+  assert.equal(url.username + url.password, '', `${name} must not contain credentials`);
+  assert.equal(url.pathname, '/', `${name} must be an origin`);
+  assert.equal(url.search + url.hash, '', `${name} must be an origin`);
+  return url.origin;
 }
 
-const apiBase = new URL(process.env.MEC_PROXY_API_URL);
-assert.equal(apiBase.protocol, 'http:', 'API fixture must be loopback HTTP');
-assert.ok(['127.0.0.1', 'localhost', '::1'].includes(apiBase.hostname));
-const secretHex = process.env.MEC_PROXY_JWT_SECRET;
-assert.match(secretHex, /^(?:[a-f0-9]{2}){32,64}$/iu);
-const secret = Buffer.from(secretHex, 'hex');
-const storefrontPort = 3100;
-const adminPort = 3101;
-const storefrontOrigin = `http://127.0.0.1:${storefrontPort}`;
-const adminOrigin = `http://127.0.0.1:${adminPort}`;
-const forwarded = [];
-const childProcesses = [];
-let storefront;
-let admin;
-let tap;
-let tapOrigin;
+const origins = [
+  ['Storefront', originFrom('STOREFRONT_BASE_URL')],
+  ['Admin', originFrom('ADMIN_BASE_URL')],
+];
+assert.notEqual(origins[0][1], origins[1][1], 'Storefront and Admin must be distinct origins');
 
-function launch(args, env) {
-  const childEnv = { ...process.env, ...env };
-  for (const name of required) delete childEnv[name];
-  const child = spawn('pnpm', args, {
-    cwd: process.cwd(),
-    env: childEnv,
-    shell: process.platform === 'win32',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let output = '';
-  for (const stream of [child.stdout, child.stderr]) {
-    stream.setEncoding('utf8');
-    stream.on('data', (chunk) => {
-      output += chunk;
-    });
-  }
-  childProcesses.push({
-    child,
-    get output() {
-      return output;
-    },
-  });
-  return child;
-}
+const keyHex = process.env.MEC_PROXY_TEST_JWT_KEY;
+assert.match(keyHex, /^(?:[a-f0-9]{2}){32,64}$/iu, 'JWT key must be 32–64 bytes encoded as hex');
+const key = Buffer.from(keyHex, 'hex');
+const adminPassword = process.env.MEC_DEMO_ADMIN_PASSWORD;
+const customerPassword = randomBytes(24).toString('hex');
+const customerEmail = `m6-proxy-${randomUUID()}@example.test`;
+const privateRoutes = [
+  '/mock-payment/checkout-sessions',
+  '/mock-payment/transactions/synthetic',
+  '/mock-payment/test/scenarios/synthetic',
+  '/integrations/mock/webhooks',
+  '/health/ready',
+  '/internal/v1/mock-payment/checkout-sessions',
+  '/admin/private-diagnostics',
+];
 
-async function waitFor(url, child) {
-  const deadline = Date.now() + 45_000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null)
-      throw new Error(`Local server exited before ready (${child.exitCode})`);
-    try {
-      const response = await fetch(url);
-      if (response.ok) return response;
-    } catch {
-      // Startup can take several seconds for the production Next server.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  throw new Error(`Timed out waiting for ${new URL(url).origin}`);
-}
-
-function claims(token) {
-  const parts = token.split('.');
-  assert.equal(parts.length, 3, 'fixture token must be a JWT');
-  return JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-}
-
-function csrfFor(sessionId) {
-  return createHmac('sha256', secret)
-    .update(`csrf:${sessionId}`)
-    .digest('base64url');
-}
-
-function expiredToken(sourceToken) {
-  const source = claims(sourceToken);
-  const iat = Math.floor(Date.now() / 1000) - 1800;
-  const payload = Buffer.from(
-    JSON.stringify({
-      iss: process.env.MEC_PROXY_JWT_ISSUER,
-      aud: process.env.MEC_PROXY_JWT_AUDIENCE,
-      sub: source.sub,
-      sid: source.sid,
-      jti: randomUUID(),
-      iat,
-      exp: iat + 900,
-    }),
-  ).toString('base64url');
-  const header = Buffer.from('{"alg":"HS256","typ":"JWT"}').toString(
-    'base64url',
-  );
-  const message = `${header}.${payload}`;
-  return `${message}.${createHmac('sha256', secret).update(message).digest('base64url')}`;
-}
-
-async function throughStorefront(path, { token, method = 'GET', headers = {} } = {}) {
-  return fetch(`${storefrontOrigin}/api/v1${path}`, {
+async function request(origin, path, {
+  token,
+  method = 'GET',
+  body,
+  headers = {},
+} = {}) {
+  return fetch(`${origin}/api/v1${path}`, {
     method,
     headers: {
+      ...(body ? { 'content-type': 'application/json' } : {}),
+      ...(method !== 'GET' ? { origin } : {}),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...headers,
     },
+    ...(body ? { body: JSON.stringify(body) } : {}),
   });
 }
 
-function assertForwarded(path, expectedDelta = 1) {
-  assert.equal(
-    forwarded.filter((entry) => entry.path === path).length,
-    expectedDelta,
-    `upstream should see ${path} ${expectedDelta} time(s)`,
-  );
-}
-async function assertNoCredentials(response) {
-  const body = await response.clone().text();
-  for (const sensitive of [
-    secretHex,
-    process.env.MEC_PROXY_ADMIN_TOKEN,
-    process.env.MEC_PROXY_CUSTOMER_TOKEN,
-    process.env.MEC_PROXY_REVOKE_TOKEN,
-  ])
-    assert.ok(!body.includes(sensitive), 'browser error must not disclose credentials');
+async function session(origin, path, body) {
+  const response = await request(origin, path, { method: 'POST', body });
+  assert.ok(response.ok, `${path} returned ${response.status}`);
+  const result = await response.json();
+  assert.equal(result.tokenType, 'Bearer');
+  assert.equal(typeof result.accessToken, 'string');
+  return { response, result };
 }
 
+function csrfCookie(response, name) {
+  const cookie = response.headers
+    .getSetCookie()
+    .find((value) => value.startsWith(`${name}=`));
+  assert.ok(cookie, `session response must issue ${name}`);
+  const value = cookie.slice(name.length + 1).split(';', 1)[0];
+  assert.ok(value);
+  return `${name}=${value}`;
+}
+
+function expiredToken(sourceToken) {
+  const [header, encodedClaims, signature, ...extra] = sourceToken.split('.');
+  assert.equal(extra.length, 0);
+  assert.equal(header, Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url'));
+  const signedMessage = `${header}.${encodedClaims}`;
+  assert.equal(
+    createHmac('sha256', key).update(signedMessage).digest('base64url'),
+    signature,
+    'issued session must use MEC_PROXY_TEST_JWT_KEY',
+  );
+  const source = JSON.parse(Buffer.from(encodedClaims, 'base64url').toString('utf8'));
+  const issuedAt = Math.floor(Date.now() / 1000) - 1800;
+  const claims = Buffer.from(
+    JSON.stringify({
+      iss: source.iss,
+      aud: source.aud,
+      sub: source.sub,
+      sid: source.sid,
+      jti: randomUUID(),
+      iat: issuedAt,
+      exp: issuedAt + 900,
+    }),
+  ).toString('base64url');
+  const message = `${header}.${claims}`;
+  return `${message}.${createHmac('sha256', key).update(message).digest('base64url')}`;
+}
+
+async function assertNoSecrets(response, secrets) {
+  const body = await response.clone().text();
+  for (const secret of secrets)
+    assert.ok(!body.includes(secret), 'browser response must not disclose credentials');
+}
 
 try {
-  tap = createServer(async (request, response) => {
-    const target = request.url ?? '/';
-    const path = new URL(target, 'http://127.0.0.1').pathname;
-    forwarded.push({ method: request.method, path });
-    const headers = new Headers();
-    for (const name of [
-      'accept',
-      'authorization',
-      'cookie',
-      'content-type',
-      'origin',
-      'x-csrf-token',
-      'idempotency-key',
-      'traceparent',
-    ]) {
-      const value = request.headers[name];
-      if (value) headers.set(name, value);
-    }
-    try {
-      const upstream = await fetch(new URL(target, apiBase), {
-        method: request.method,
-        headers,
-        body: ['GET', 'HEAD'].includes(request.method ?? '')
-          ? undefined
-          : request,
-        // The fixture records route metadata only; never log headers or bodies.
-        duplex: 'half',
-        redirect: 'manual',
-      });
-      response.statusCode = upstream.status;
-      for (const [name, value] of upstream.headers) {
-        if (name === 'set-cookie') continue;
-        response.setHeader(name, value);
-      }
-      const cookies = upstream.headers.getSetCookie();
-      if (cookies.length) response.setHeader('set-cookie', cookies);
-      response.end(Buffer.from(await upstream.arrayBuffer()));
-    } catch {
-      response.writeHead(502, { 'content-type': 'application/json' });
-      response.end('{"code":"UPSTREAM_UNAVAILABLE"}');
-    }
-  });
-  tap.listen(0, '127.0.0.1');
-  await once(tap, 'listening');
-  tapOrigin = `http://127.0.0.1:${tap.address().port}`;
-
-  storefront = launch(
-    [
-      '--filter',
-      '@mec/storefront',
-      'exec',
-      'next',
-      'start',
-      '--hostname',
-      '127.0.0.1',
-      '--port',
-      String(storefrontPort),
-    ],
-    { API_INTERNAL_BASE_URL: tapOrigin, BROWSER_ORIGIN: storefrontOrigin },
-  );
-  admin = launch(
-    [
-      '--filter',
-      '@mec/admin',
-      'exec',
-      'vite',
-      'preview',
-      '--host',
-      '127.0.0.1',
-      '--port',
-      String(adminPort),
-      '--strictPort',
-    ],
-    {},
-  );
-
-  const storefrontResponse = await waitFor(storefrontOrigin, storefront);
-  assert.equal(storefrontResponse.status, 200);
-  const adminResponse = await waitFor(adminOrigin, admin);
-  assert.equal(adminResponse.status, 200);
-  assert.match(await adminResponse.text(), /<div id="root"><\/div>/u);
-  console.log('PASS production Storefront and Vite preview-admin shells start');
-
-  const publicCatalog = await throughStorefront('/categories');
-  assert.ok(publicCatalog.ok, `public catalog returned ${publicCatalog.status}`);
-  assertForwarded('/api/v1/categories');
-
-  const absent = await throughStorefront('/me');
-  assert.equal(absent.status, 401);
-  await assertNoCredentials(absent);
-  assertForwarded('/api/v1/me');
-  const customer = await throughStorefront('/me', {
-    token: process.env.MEC_PROXY_CUSTOMER_TOKEN,
-  });
-  assert.equal(customer.status, 200);
-  assertForwarded('/api/v1/me', 2);
-
-  const adminAllowed = await throughStorefront(
-    '/admin/accounts?page=1&pageSize=1',
+  const storefrontOrigin = origins[0][1];
+  const { response: registrationResponse, result: registered } = await session(
+    storefrontOrigin,
+    '/auth/register',
     {
-      token: process.env.MEC_PROXY_ADMIN_TOKEN,
+      email: customerEmail,
+      password: customerPassword,
+      displayName: 'Synthetic proxy customer',
     },
   );
-  assert.equal(adminAllowed.status, 200);
-  assertForwarded('/api/v1/admin/accounts');
-  const wrongRole = await throughStorefront('/admin/accounts?page=1&pageSize=1', {
-    token: process.env.MEC_PROXY_CUSTOMER_TOKEN,
+  const { result: customerLogin } = await session(
+    storefrontOrigin,
+    '/auth/login',
+    { email: customerEmail, password: customerPassword },
+  );
+  const { result: adminLogin } = await session(storefrontOrigin, '/auth/login', {
+    email: 'admin@example.test',
+    password: adminPassword,
   });
-  assert.equal(wrongRole.status, 403);
-  await assertNoCredentials(wrongRole);
-  assertForwarded('/api/v1/admin/accounts', 2);
+  const customerToken = customerLogin.accessToken;
+  const adminToken = adminLogin.accessToken;
+  const revokedToken = registered.accessToken;
+  const secrets = [
+    keyHex,
+    adminPassword,
+    customerPassword,
+    customerToken,
+    adminToken,
+    revokedToken,
+    ...registrationResponse.headers
+      .getSetCookie()
+      .map((cookie) => cookie.split(';', 1)[0].split('=', 2)[1]),
+  ];
 
-  const expired = await throughStorefront('/me', {
-    token: expiredToken(process.env.MEC_PROXY_CUSTOMER_TOKEN),
-  });
-  assert.equal(expired.status, 401);
-  await assertNoCredentials(expired);
-  assertForwarded('/api/v1/me', 3);
-
-  const revokeToken = process.env.MEC_PROXY_REVOKE_TOKEN;
-  const revokeClaims = claims(revokeToken);
-  const csrf = csrfFor(revokeClaims.sid);
-  const logout = await throughStorefront('/auth/logout', {
-    token: revokeToken,
+  const logoutCookie = csrfCookie(registrationResponse, 'mec_shop_csrf');
+  const csrf = logoutCookie.slice('mec_shop_csrf='.length);
+  const logout = await request(storefrontOrigin, '/auth/logout', {
     method: 'POST',
-    headers: {
-      origin: storefrontOrigin,
-      cookie: `mec_shop_csrf=${csrf}`,
-      'x-csrf-token': csrf,
-    },
+    token: revokedToken,
+    headers: { cookie: logoutCookie, 'x-csrf-token': csrf },
   });
-  assert.equal(logout.status, 204);
-  assertForwarded('/api/v1/auth/logout');
-  const afterRevoke = await throughStorefront('/me', { token: revokeToken });
-  assert.equal(afterRevoke.status, 401);
-  await assertNoCredentials(afterRevoke);
-  assertForwarded('/api/v1/me', 4);
+  assert.equal(logout.status, 204, 'issued session cookie must permit logout');
 
-  for (const path of [
-    '/mock-payment/transactions/synthetic',
-    '/mock-payment/test/scenarios/synthetic',
-    '/integrations/mock/webhooks',
-    '/health/ready',
-    '/internal/v1/mock-payment/checkout-sessions',
-    '/admin/private-diagnostics',
-  ]) {
-    const before = forwarded.length;
-    const response = await throughStorefront(path, {
-      method: 'POST',
-      token: process.env.MEC_PROXY_ADMIN_TOKEN,
+  const expired = expiredToken(customerToken);
+  secrets.push(expired);
+
+  for (const [label, origin] of origins) {
+    const catalog = await request(origin, '/categories');
+    assert.ok(catalog.ok, `${label} public catalog returned ${catalog.status}`);
+
+    const absent = await request(origin, '/me');
+    assert.equal(absent.status, 401, `${label} absent session`);
+    await assertNoSecrets(absent, secrets);
+
+    const customer = await request(origin, '/me', { token: customerToken });
+    assert.equal(customer.status, 200, `${label} valid Customer session`);
+    const admin = await request(origin, '/admin/accounts?page=1&pageSize=1', {
+      token: adminToken,
     });
-    assert.equal(response.status, 404, path);
-    await assertNoCredentials(response);
-    assert.equal(
-      await response.text(),
-      '{"code":"NOT_FOUND"}',
-      path,
-    );
-    assert.equal(forwarded.length, before, `${path} must not reach upstream`);
-  }
+    assert.equal(admin.status, 200, `${label} valid Admin session`);
 
-  for (const { output } of childProcesses) {
-    for (const sensitive of [
-      secretHex,
-      process.env.MEC_PROXY_ADMIN_TOKEN,
-      process.env.MEC_PROXY_CUSTOMER_TOKEN,
-      process.env.MEC_PROXY_REVOKE_TOKEN,
-    ])
-      assert.ok(!output.includes(sensitive), 'local server logs must not disclose credentials');
+    const wrongRole = await request(origin, '/admin/accounts?page=1&pageSize=1', {
+      token: customerToken,
+    });
+    assert.equal(wrongRole.status, 403, `${label} Customer denied Admin route`);
+    await assertNoSecrets(wrongRole, secrets);
+
+    const expiredResponse = await request(origin, '/me', { token: expired });
+    assert.equal(expiredResponse.status, 401, `${label} expired session`);
+    await assertNoSecrets(expiredResponse, secrets);
+
+    const revoked = await request(origin, '/me', { token: revokedToken });
+    assert.equal(revoked.status, 401, `${label} logged-out session`);
+    await assertNoSecrets(revoked, secrets);
+
+    for (const path of privateRoutes) {
+      const denied = await request(origin, path, {
+        method: 'POST',
+        token: adminToken,
+      });
+      assert.equal(denied.status, 404, `${label} ${path}`);
+      await assertNoSecrets(denied, secrets);
+      assert.equal(await denied.text(), '{"code":"NOT_FOUND"}', `${label} ${path} response`);
+    }
+    console.log(`PASS ${label} origin: public catalog, session states, role enforcement, private 404s`);
   }
-  console.log(
-    'PASS public exception, live session/revocation, expiry, role authorization, proxy denials, upstream non-arrival and local log/error redaction',
-  );
-} finally {
-  for (const { child } of childProcesses) {
-    if (child.exitCode === null) child.kill('SIGTERM');
+} catch (error) {
+  if (error instanceof Error) {
+    error.message = error.message.replace(
+      new RegExp(
+        [
+          process.env.MEC_DEMO_ADMIN_PASSWORD,
+          process.env.MEC_PROXY_TEST_JWT_KEY,
+        ]
+          .filter(Boolean)
+          .join('|'),
+        'gu',
+      ),
+      '[redacted]',
+    );
   }
-  await Promise.all(
-    childProcesses.map(({ child }) =>
-      child.exitCode === null ? once(child, 'exit').catch(() => {}) : Promise.resolve(),
-    ),
-  );
-  if (tap?.listening) {
-    tap.close();
-    await once(tap, 'close');
-  }
+  throw error;
 }

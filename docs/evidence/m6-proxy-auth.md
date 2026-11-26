@@ -5,15 +5,20 @@
 This is a local-only verification recipe. It does not deploy services, edit AppHost configuration, publish ports, or authorize a public deployment.
 
 ```text
-Browser/test client
-  ├─ http://127.0.0.1:3100  Next.js production Storefront
-  │    └─ /api/v1/* → Storefront route handler → local recording tap → isolated Merchant API
-  └─ http://127.0.0.1:3101  Vite production preview-admin (static shell only)
+Aspire-owned integration test
+  ├─ STOREFRONT_BASE_URL → Next.js Storefront → /api/v1 route handler
+  │                                      └→ Merchant API
+  └─ ADMIN_BASE_URL → infra/apphost/preview-admin.mjs middleware
+                                      └→ Merchant API
 ```
 
-The Next route handler calls `proxyBrowserRequest` from `packages/contracts/src/browser-proxy.ts`. The local tap forwards requests to the actual isolated Merchant API and records only method/path, allowing a denial to assert no upstream arrival. The script starts the already-built production servers; it does not start the API or its database. The API must be an isolated local test profile with synthetic accounts and the same test JWT key/issuer/audience as the script.
+Both handlers call `proxyBrowserRequest` from `packages/contracts/src/browser-proxy.ts`; the API remains the authentication and authorization authority. `preview-admin.mjs` serves the built Admin frontend and proxies same-origin `/api/v1` requests. The test uses the existing Aspire E2E runtime and both published origins; it starts no servers and inserts no recording tap.
 
-**Admin topology limitation:** `apps/admin/vite.config.ts` configures a static MPA preview and contains no `/api/v1` server proxy. This proof starts and checks the production Admin shell but exercises authenticated requests through the implemented Storefront proxy. A deployment serving Admin must provide its same-origin `/api/v1` edge route; that edge integration is not present in this repository and is not claimed as verified here. Integration hooks: configure both browser origins as trusted in the isolated API, then run an edge-to-API proxy check for the Admin origin as part of the lead-owned deployment/AppHost integration. No edits to lead-owned files are included.
+The integration test does not observe requests inside Merchant API. `tests/integration/m1-browser-proxy/run.mjs` exercises the same shared proxy function through a real local HTTP fixture and verifies denied requests do not arrive upstream. Runtime denial responses are checked for exact `{"code":"NOT_FOUND"}` and for credential leakage. The test emits only pass labels; it does not capture Aspire service logs.
+
+AppHost and launcher wiring remain lead-owned. The lead supplies both origins, the seeded demo Admin password, and a per-run `MEC_PROXY_TEST_JWT_KEY`; the API's `JWT_SECRET` must be that same hex key. The test verifies an issued session token's HMAC against the key before signing an expired token using the API helper's verified HS256/hex-key interpretation and the issued token's issuer/audience. Logout uses the refresh/CSRF cookie returned by registration, not a synthesized cookie.
+
+The API identity controller accepts only configured `STOREFRONT_ORIGIN` and `ADMIN_ORIGIN` values. Aspire must configure both actual origins as trusted browser origins.
 
 ## Browser-proxy route inventory
 
@@ -37,26 +42,17 @@ Paths under the table are relative to `/api/v1`. The exact UUID patterns, method
 
 ## Focused verification
 
-Prerequisites: Node 24, pnpm 10, built `@mec/config`, contracts, Storefront and Admin; an already running isolated Merchant API with migrations and disposable synthetic fixture accounts. Do not point this runner at a shared, demo, or production API. The fixture origins must be `http://127.0.0.1:3100` (Storefront) and `http://127.0.0.1:3101` (Admin), and its `APP_ENV` must permit loopback HTTP. The API JWT key, issuer and audience supplied to the runner must match that API process.
+Prerequisites: Node 24, built contracts/Storefront/Admin assets, and the lead-owned Aspire E2E runtime with its seeded `admin@example.test` account. Use an isolated Aspire graph with synthetic data; never point this check at shared or production services.
 
-Set these process-only variables without echoing them:
+The lead-owned AppHost supplies these process-only variables to the integration test:
 
-- `MEC_PROXY_API_URL`: loopback URL of isolated Merchant API.
-- `MEC_PROXY_CUSTOMER_TOKEN`: active synthetic Customer access token.
-- `MEC_PROXY_ADMIN_TOKEN`: active synthetic Admin access token.
-- `MEC_PROXY_REVOKE_TOKEN`: separate active synthetic Customer token/session; the test logs this session out.
-- `MEC_PROXY_JWT_SECRET`, `MEC_PROXY_JWT_ISSUER`, `MEC_PROXY_JWT_AUDIENCE`: isolated API test signing configuration. The test uses this key only to create a correctly signed expired token and CSRF proof; production configuration is unchanged.
+- `STOREFRONT_BASE_URL`: Aspire-published Storefront origin.
+- `ADMIN_BASE_URL`: Aspire-published Admin origin served by `infra/apphost/preview-admin.mjs`.
+- `MEC_DEMO_ADMIN_PASSWORD`: password for the seeded synthetic Admin account.
+- `MEC_PROXY_TEST_JWT_KEY`: unique per-run 32–64-byte hex key, also configured as the API's `JWT_SECRET`.
 
-Build and run from repository root:
+The test registers one synthetic Customer and logs in as that Customer and the seeded Admin. This performs one registration and one login per identity, within the API's limits. It checks public catalog, absent sessions, valid Customer and Admin sessions, Customer denial on an Admin route, an expired access token, and a revoked registration session on both origins. It logs out the registration-issued session using its actual CSRF cookie. It checks exact `{"code":"NOT_FOUND"}` responses for private mock-provider, tester, diagnostics, health, internal, and callback routes. No servers or taps are started by the test.
 
-```sh
-pnpm --filter @mec/config build
-pnpm --filter @mec/contracts build
-pnpm --filter @mec/storefront build
-pnpm --filter @mec/admin build
-node tests/integration/m6-proxy-auth/run.mjs
-```
+Run `node tests/integration/m6-proxy-auth/run.mjs` from the repository root inside the existing Aspire E2E runtime. The test prints only pass labels and checks that response bodies do not contain the supplied password, signing key, or issued tokens. It does not capture Aspire service logs. Upstream non-arrival is evidenced separately by `tests/integration/m1-browser-proxy/run.mjs`, which exercises the same shared proxy handler and checks the upstream request count for each denied route.
 
-The script starts `next start` and `vite preview`, then checks a public catalog read, absent bearer, authorized Customer `/me`, authorized Admin account listing, Customer-vs-Admin 403, correctly signed expired token, actual logout/revocation, and proxy 404 for provider transaction, tester scenario, callback, readiness, internal provider and diagnostics paths. It asserts all denials leave the tap's upstream request count unchanged. It captures server output in memory and checks for fixture JWTs/key; test output contains only pass labels. The proxy's generic error body is checked for exact `NOT_FOUND` and credential absence. The recording tap never records request headers, bodies, cookies or tokens.
-
-The exercise proves real API authorization only when run against that isolated API and real seeded synthetic sessions. The script has not been run against a live API in this worktree; no runtime result is claimed. This local topology does not test TLS, external ingress/WAF behavior, an Admin edge proxy, full redaction in an API's separately managed logs, or public deployment.
+This check exercises the handlers and backend on both configured origins; it does not prove TLS, external ingress/WAF behavior, public deployment, or server-log redaction. It does not alter AppHost configuration or launch/stop the Aspire runtime.
