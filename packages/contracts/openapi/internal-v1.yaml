@@ -1,0 +1,6 @@
+openapi: 3.1.0
+info:
+  title: Mini Commerce Internal API
+  version: 1.0.0
+  description: Reserved for reviewed provider/internal contracts. No internal routes are defined yet.
+paths: {}
