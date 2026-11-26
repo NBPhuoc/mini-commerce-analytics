@@ -360,6 +360,14 @@ try {
       const gatewayRuntime = await clientFor('mock_runtime', database);
       const extractor = await clientFor('merchant_extractor', database);
       try {
+        const owners = await runtime.query(`
+          SELECT nspname AS schema, nspowner::regrole::text AS owner
+          FROM pg_namespace WHERE nspname IN ('merchant', 'mock_payment')
+          ORDER BY nspname`);
+        assert.deepEqual(owners.rows, [
+          { schema: 'merchant', owner: 'merchant_migrator' },
+          { schema: 'mock_payment', owner: 'mock_migrator' },
+        ]);
         assert.equal(
           (
             await runtime.query(
@@ -395,10 +403,7 @@ try {
         ]);
       }
     };
-    await verifyRoleBoundaries(
-      'upgrade_fixture',
-      merchantJournal.entries.length,
-    );
+    await verifyRoleBoundaries('upgrade_fixture');
 
     // Roll back by restoring the real pre-upgrade archive into a separate empty database.
     await admin.query('CREATE DATABASE rollback_fixture');
@@ -424,6 +429,12 @@ try {
     });
     await rollbackAdmin.connect();
     try {
+      const removedObjects = await rollbackAdmin.query(`
+        SELECT to_regclass('merchant.skus') AS sku,
+               to_regclass('mock_payment.transactions') AS provider_transaction`);
+      assert.deepEqual(removedObjects.rows, [
+        { sku: null, provider_transaction: null },
+      ]);
       assert.deepEqual(
         (
           await rollbackAdmin.query(

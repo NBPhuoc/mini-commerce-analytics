@@ -57,7 +57,7 @@ if (
 if (
   inMemoryTestStorage &&
   (recoveryRunId ||
-    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m4-expiry|m5-full|m5-scheduled|m6-load)-[0-9a-f]{24}$/u.test(
+    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m4-expiry|m5-full|m5-scheduled|m6-load|m6-proxy)-[0-9a-f]{24}$/u.test(
       process.env.MEC_S3_VOLUME ?? '',
     ))
 ) {
@@ -293,8 +293,21 @@ const mockTransactionReader = await builder.addParameter(
     secret: true,
   },
 );
+const proxyTestKey = process.env.MEC_PROXY_TEST_JWT_KEY;
+if (
+  proxyTestKey &&
+  (profile !== 'core' ||
+    !/^[0-9a-f]{64}$/u.test(proxyTestKey) ||
+    !/^mec-rustfs-m6-proxy-[0-9a-f]{24}$/u.test(
+      process.env.MEC_S3_VOLUME ?? '',
+    ))
+) {
+  throw new Error(
+    'The proxy test signing key requires the isolated Core proxy suite.',
+  );
+}
 const jwtSecret = await builder.addParameter('merchant-jwt-secret', {
-  value: randomBytes(32).toString('hex'),
+  value: proxyTestKey || randomBytes(32).toString('hex'),
   secret: true,
 });
 const demoAdminPassword = await builder.addParameter('demo-admin-password', {

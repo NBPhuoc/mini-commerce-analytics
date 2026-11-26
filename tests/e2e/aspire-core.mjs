@@ -25,6 +25,7 @@ const suites = {
   'm5-full': ['tests/integration/m5-live/run.mjs'],
   'm5-scheduled': ['tests/integration/m5-live/scheduled.mjs'],
   'm6-load': [],
+  'm6-proxy': ['tests/integration/m6-proxy-auth/run.mjs'],
 };
 const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
@@ -43,6 +44,8 @@ const env = {
   MEC_S3_VOLUME: volume,
   MEC_TEST_MEMORY_STORAGE: process.env.MEC_TEST_MEMORY_STORAGE ?? '1',
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
+  MEC_PROXY_TEST_JWT_KEY:
+    suite === 'm6-proxy' ? randomBytes(32).toString('hex') : '',
   MEC_TEST_BI_PASSWORD:
     suite === 'm5-full' ? randomBytes(32).toString('hex') : '',
   MEC_TEST_PROVIDER_SECRET: tester ? randomBytes(32).toString('hex') : '',
@@ -96,6 +99,7 @@ if (
     'm5-full',
     'm5-scheduled',
     'm6-load',
+    'm6-proxy',
   ].includes(suite)
 ) {
   services.push('object-storage');
@@ -175,6 +179,7 @@ try {
     MAILPIT_BASE_URL: origin('mailpit'),
     M2_STAFF_EMAIL: 'admin@example.test',
     M2_STAFF_PASSWORD: env.MEC_DEMO_ADMIN_PASSWORD,
+    ...(suite === 'm4-browser' ? { MEC_COMMERCE_FIXTURE_QUANTITY: '2' } : {}),
     ...(full
       ? {
           MEC_COMMERCE_FIXTURE_QUANTITY: '2',
@@ -206,6 +211,23 @@ try {
           ? 20 * 60_000
           : 240_000,
     });
+  }
+  if (suite === 'm6-proxy') {
+    for (const service of ['storefront', 'admin', 'merchant-api']) {
+      const logs = aspire('logs', service, '--format', 'Json', '--tail', '500');
+      for (const secret of [
+        env.MEC_PROXY_TEST_JWT_KEY,
+        env.MEC_DEMO_ADMIN_PASSWORD,
+      ]) {
+        assert(
+          !logs.includes(secret),
+          service + ' logged a synthetic fixture credential',
+        );
+      }
+    }
+    console.log(
+      'PASS simulated deployment resources redact the scoped signing key and Admin credential',
+    );
   }
 } finally {
   await collector?.close();
