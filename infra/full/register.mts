@@ -109,7 +109,15 @@ export async function registerFull(
     })
     .withImageSHA256(metabaseImage.digest.replace(/^sha256:/, ''))
     .withEnvironment('MB_DB_TYPE', 'postgres')
-    .withContainerRuntimeArgs(recoveryArgs)
+    .withContainerRuntimeArgs([
+      ...recoveryArgs,
+      '--user',
+      '2000:2000',
+      '--tmpfs',
+      '/tmp:mode=1777',
+    ])
+    .withEnvironment('HOME', '/tmp')
+    .withEnvironment('MB_PLUGINS_DIR', '/tmp/metabase-plugins')
     .withEnvironment('MB_DB_HOST', host)
     .withEnvironment('MB_DB_PORT', port)
     .withEnvironment('MB_DB_DBNAME', 'metabase')
