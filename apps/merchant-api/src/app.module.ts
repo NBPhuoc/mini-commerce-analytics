@@ -8,6 +8,7 @@ import { CatalogMediaModule } from './modules/catalog-media/catalog-media.module
 import { CatalogProductsModule } from './modules/catalog-products/catalog-products.module.js';
 import { CatalogSkusModule } from './modules/catalog-skus/catalog-skus.module.js';
 import { CartModule } from './modules/cart/cart.module.js';
+import { CheckoutModule } from './modules/checkout/checkout.module.js';
 import { CustomerModule } from './modules/customer/customer.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
@@ -22,6 +23,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     CatalogProductsModule,
     CatalogSkusModule,
     CartModule,
+    CheckoutModule,
     InventoryModule,
     SettingsModule,
   ],

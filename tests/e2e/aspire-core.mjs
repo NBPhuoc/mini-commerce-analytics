@@ -12,7 +12,10 @@ const suites = {
     'tests/e2e/m2/smoke.mjs',
     'tests/e2e/m2/journey.mjs',
   ],
-  m3: ['tests/integration/m3-live/settings.mjs'],
+  m3: [
+    'tests/integration/m3-live/settings.mjs',
+    'tests/integration/m3-live/cart-quote.mjs',
+  ],
 };
 const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
