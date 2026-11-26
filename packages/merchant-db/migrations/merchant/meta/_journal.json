@@ -64,6 +64,13 @@
       "when": 1795713842153,
       "tag": "0008_m3_merchant_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795714128549,
+      "tag": "0009_m4_settlement",
+      "breakpoints": true
     }
   ]
 }

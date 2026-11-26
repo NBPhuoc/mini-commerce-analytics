@@ -236,3 +236,85 @@ protocols remain worker responsibilities. Ambiguous SMTP is UNKNOWN, not an
 automatic retry. No raw error, contact, token or message body is stored.
 Runtime can insert/read facts and notification identities, and update only
 delivery state and attempt status/timestamps; extractor has no access.
+
+## M4 merchant settlement persistence (#15)
+
+Migration `0009` is merchant-only. It does not implement provider storage,
+settlement commands, refunds, fulfillment, reconciliation workers or HTTP.
+Migration `0010` (owned by the integration lead) must add refund obligations
+and attempts, confirmed refunds, fulfillment and their projections. In
+particular, every verified distinct LATE, EXCESS or MISMATCH receipt needs its
+own full-refund obligation atomically with its classification; until that
+migration and its writer exist, this schema alone is not an operational M4.
+
+`payment_attempts` stores merchant UUID attempt/idempotency references and an
+optional opaque provider transaction reference. The partial unique index blocks
+two CREATED/PENDING/VERIFYING attempts per obligation. It does not authorize
+retry: lock order then obligation, inspect all attempts and unresolved
+evidence, check the original deadline, and permit another attempt only after
+definitive FAILED/CANCELLED without capture. NOT_FOUND and UNKNOWN are not
+definitive. The service owns expected versions, transition validation and
+provider identity verification; no network call belongs inside business locks.
+
+After authentication and independent provider verification, lock the order,
+insert a `payment_ingress` with verified positive VND capture fields, event ID
+for a webhook (null for a query), and a canonical SHA-256 fingerprint, and
+commit before acknowledging or classifying. No raw callback, signature, secret,
+contact or hosted token is stored. The insertion transaction requires
+`track_commit_timestamp=on` and `synchronous_commit=on`; the database assigns
+the immutable full insertion XID and insertion time. `inserted_at` and provider
+time are never deadline evidence. Event ID is unique for webhook deduplication;
+on duplicate compare the fingerprint, never silently discard a conflict.
+Use `payment_evidence_quarantine` for safe fingerprints and reason codes for
+invalid identity/currency or contradictory event/receipt identity; it does not
+store arbitrary payloads. Receipt references are globally unique for the
+single mock provider; a future second provider needs a reviewed namespace
+migration. The fingerprint must bind all identity and capture fields.
+The insert guard checks the session setting at insertion; the writer must not
+change `synchronous_commit` before COMMIT. This is a protocol requirement, not
+a database guarantee against a malicious runtime role.
+
+After the ingress transaction commits, immediately call
+`merchant.materialize_payment_ingress(id)` and persist its returned PostgreSQL
+timestamp in `payment_ingress_commits`. Only this security-definer function can
+insert that immutable row; retry after restart. NULL means unavailable or not
+yet committed: fail closed, quarantine/manual review and never infer a time.
+PostgreSQL's commit-timestamp API accepts a 32-bit xid; this implementation
+fails closed once the stored full xid reaches a later epoch, rather than
+misidentifying a wrapped transaction. Operational history loss and wraparound
+therefore require reconciliation and a reviewed solution before release. Do
+not round timestamps through JavaScript: compare and copy in SQL at PostgreSQL
+microsecond precision. Materialization must be prompt, before commit history
+is pruned. Monitor tracking, timestamp availability and transaction age.
+
+Expiry/cancel and intake/classification must serialize on the same order lock.
+Expiry scans committed ingress for the order and processes qualifying evidence
+before releasing reservations. Classification applies S09 priority, compares
+the materialized commit strictly `< payment_deadline`, checks order and
+obligation eligibility under lock, and records immutable receipts, order and
+obligation changes, audit, business events, outbox and a final journal batch
+atomically. Receipt insert guard ties identity, amount and provider time to the
+ingress and requires the exact materialized time (except MANUAL). It rejects
+late/non-exact SETTLEMENT; the obligation FK and trigger require the same
+obligation's SETTLEMENT receipt. Database guards do not replace provider
+verification, lock protocol, event conflict handling, disposition priority,
+version checks or atomic refund obligations. A MANUAL receipt is immutable:
+use it only after loss is established and reconcile via a later reviewed
+resolution design, never silently replace it.
+
+Runtime has no update/delete access to ingress, commit evidence, quarantine or
+receipts; it cannot supply insertion xid/time or materialize a made-up commit
+timestamp. Extractor sees only `receipt_projection` (merchant UUIDs, amount,
+currency, disposition and confirmed time), not provider IDs or evidence.
+Journal each immutable receipt as `receipt` version 1 in the final
+`record_changes` batch; `confirmed_at` is the ingress commit instant, not the
+later classification time. The snapshot describes Drizzle-managed table
+shape; composite foreign keys, trigger guards, grants, functions and views in
+the reviewed SQL must be preserved by later migrations.
+
+`node packages/merchant-db/acceptance.mjs` uses isolated PostgreSQL with commit
+timestamp tracking and verifies fresh and 0008-ledger upgrade, active-attempt
+uniqueness, commit evidence, receipt guards, projections and role boundaries.
+It does not prove real callback authentication, crash recovery, expiry races,
+history loss, refunds or fulfillment; SP-01 and integrated M4 acceptance remain
+release gates.

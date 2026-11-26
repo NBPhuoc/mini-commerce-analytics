@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-// Called against both a fresh database and a 0007 ledger upgrade fixture.
-export async function verifyM3Order(runtime, extractor, { accountId, skuId, productId, categoryId }) {
+// Called against both a fresh database and a 0008 ledger upgrade fixture.
+export async function verifyM3Order(runtime, extractor, { accountId, skuId, productId, categoryId, mock }) {
   const reject = async (sql, values, code) => assert.rejects(runtime.query(sql, values), (e) => e.code === code);
   const cart = randomUUID(), address = randomUUID(), quote = randomUUID(), order = randomUUID(), line = randomUUID(), reservation = randomUUID();
   await runtime.query("INSERT INTO merchant.carts(id,account_id) VALUES ($1,$2)", [cart, accountId]);
@@ -33,7 +33,7 @@ export async function verifyM3Order(runtime, extractor, { accountId, skuId, prod
   await reject('UPDATE merchant.order_lines SET quantity=2 WHERE id=$1', [line], '42501');
   await runtime.query('INSERT INTO merchant.payment_obligations(order_id,amount_vnd) VALUES ($1,120)', [order]);
   await reject('INSERT INTO merchant.payment_obligations(order_id,amount_vnd) VALUES ($1,120)', [order], '23505');
-  await reject("UPDATE merchant.payment_obligations SET status='SETTLED' WHERE order_id=$1", [order], '23514');
+  await reject("UPDATE merchant.payment_obligations SET status='SETTLED' WHERE order_id=$1", [order], 'P0001');
   await runtime.query("INSERT INTO merchant.reservations(id,order_line_id,quantity,expires_at) VALUES ($1,$2,1,$3::timestamptz + interval '15 minutes')", [reservation, line, issued]);
   await reject("UPDATE merchant.reservations SET expires_at=now() WHERE id=$1", [reservation], '42501');
   await runtime.query("UPDATE merchant.orders SET status='EXPIRED', version=version+1, expired_at=now() WHERE id=$1", [order]);
@@ -68,4 +68,61 @@ export async function verifyM3Order(runtime, extractor, { accountId, skuId, prod
   for (const forbidden of ['recipient', 'phone', 'locality', 'address_detail', 'order_note', 'quote_id']) assert.ok(!(forbidden in projected));
   await assert.rejects(extractor.query('SELECT * FROM merchant.checkout_quotes'), (e) => e.code === '42501');
   await assert.rejects(extractor.query('SELECT * FROM merchant.orders'), (e) => e.code === '42501');
+
+  // New, unexpired order exercises the settlement persistence boundary.
+  const quote2 = randomUUID(), order2 = randomUUID(), attempt2 = randomUUID(), ingress = randomUUID(), receipt = randomUUID();
+  const now = new Date().toISOString();
+  await runtime.query(quoteSql, [quote2, accountId, cart, address, 120, now]);
+  await runtime.query(orderSql, [order2, 'TEST-SETTLEMENT', accountId, quote2, 120, now]);
+  const obligation = (await runtime.query('INSERT INTO merchant.payment_obligations(order_id,amount_vnd) VALUES ($1,120) RETURNING id', [order2])).rows[0].id;
+  const attemptSql = `INSERT INTO merchant.payment_attempts(id,obligation_id,attempt_ref,idempotency_key) VALUES ($1,$2,$3,$4)`;
+  await runtime.query(attemptSql, [attempt2, obligation, randomUUID(), randomUUID()]);
+  await reject(attemptSql, [randomUUID(), obligation, randomUUID(), randomUUID()], '23505');
+  await runtime.query("UPDATE merchant.payment_attempts SET status='VERIFYING' WHERE id=$1", [attempt2]);
+  await reject(attemptSql, [randomUUID(), obligation, randomUUID(), randomUUID()], '23505');
+  const ingressSql = `INSERT INTO merchant.payment_ingress
+    (id,obligation_id,attempt_id,source,provider_event_ref,provider_receipt_ref,amount_vnd,currency,provider_effective_at,fingerprint)
+    VALUES ($1,$2,$3,'WEBHOOK',$4,$5,120,'VND',now(),repeat('a',64))`;
+  await runtime.query('BEGIN');
+  await runtime.query(ingressSql, [ingress, obligation, attempt2, 'event-1', 'receipt-1']);
+  assert.equal((await runtime.query('SELECT merchant.materialize_payment_ingress($1) AS at', [ingress])).rows[0].at, null);
+  await runtime.query('COMMIT');
+  await reject(ingressSql, [randomUUID(), obligation, attempt2, 'event-1', 'receipt-1'], '23505');
+  await reject("UPDATE merchant.payment_ingress SET acceptance_xid='1' WHERE id=$1", [ingress], '42501');
+  await reject('INSERT INTO merchant.payment_ingress_commits VALUES ($1,now())', [ingress], '42501');
+  const receiptSql = `INSERT INTO merchant.receipts(id,obligation_id,ingress_id,provider_receipt_ref,amount_vnd,currency,disposition,provider_effective_at,confirmed_at)
+    SELECT $1,obligation_id,id,provider_receipt_ref,amount_vnd,currency,'SETTLEMENT',provider_effective_at,now()
+    FROM merchant.payment_ingress WHERE id=$2`;
+  await reject(receiptSql, [receipt, ingress], 'P0001');
+  assert.ok((await runtime.query('SELECT merchant.materialize_payment_ingress($1) AS at', [ingress])).rows[0].at);
+  await runtime.query(`INSERT INTO merchant.receipts(id,obligation_id,ingress_id,provider_receipt_ref,amount_vnd,currency,disposition,provider_effective_at,confirmed_at)
+    SELECT $1,i.obligation_id,i.id,i.provider_receipt_ref,i.amount_vnd,i.currency,'SETTLEMENT',i.provider_effective_at,c.committed_at
+    FROM merchant.payment_ingress i JOIN merchant.payment_ingress_commits c ON c.ingress_id=i.id WHERE i.id=$2`, [receipt, ingress]);
+  await reject('UPDATE merchant.receipts SET amount_vnd=1 WHERE id=$1', [receipt], '42501');
+  await reject("UPDATE merchant.payment_obligations SET status='SETTLED',settling_receipt_id=$1 WHERE order_id=$2", [receipt, order], 'P0001');
+  await runtime.query("UPDATE merchant.payment_obligations SET status='SETTLED',settling_receipt_id=$1 WHERE id=$2", [receipt, obligation]);
+  await reject("UPDATE merchant.payment_obligations SET status='UNPAID',settling_receipt_id=NULL WHERE id=$1", [obligation], 'P0001');
+  const receiptChange = [{entity:'receipt',entity_key:receipt,version:1,op:'upsert'}];
+  await runtime.query('SELECT merchant.record_changes($1::jsonb)', [JSON.stringify(receiptChange)]);
+  const projectedReceipt = (await extractor.query('SELECT * FROM merchant.receipt_projection WHERE id=$1', [receipt])).rows[0];
+  assert.equal(projectedReceipt.amount_vnd, '120');
+  assert.equal(projectedReceipt.disposition, 'SETTLEMENT');
+  assert.ok(!('provider_receipt_ref' in projectedReceipt));
+  await assert.rejects(extractor.query('SELECT * FROM merchant.payment_ingress'), (e) => e.code === '42501');
+  await assert.rejects(extractor.query('SELECT * FROM merchant.receipts'), (e) => e.code === '42501');
+  await assert.rejects(mock.query('SELECT * FROM merchant.payment_ingress'), (e) => e.code === '42501');
+  await assert.rejects(mock.query('SELECT * FROM merchant.receipts'), (e) => e.code === '42501');
+  const lateObligation = (await runtime.query('SELECT id FROM merchant.payment_obligations WHERE order_id=$1', [order])).rows[0].id;
+  const lateAttempt = randomUUID(), lateIngress = randomUUID(), lateReceipt = randomUUID();
+  await runtime.query(attemptSql, [lateAttempt, lateObligation, randomUUID(), randomUUID()]);
+  await reject(ingressSql.replace("'VND'", "'USD'"), [randomUUID(), lateObligation, lateAttempt, 'event-usd', 'receipt-usd'], '23514');
+  await runtime.query(ingressSql, [lateIngress, lateObligation, lateAttempt, 'event-late', 'receipt-late']);
+  await runtime.query('SELECT merchant.materialize_payment_ingress($1)', [lateIngress]);
+  const classifiedSql = `INSERT INTO merchant.receipts(id,obligation_id,ingress_id,provider_receipt_ref,amount_vnd,currency,disposition,provider_effective_at,confirmed_at)
+    SELECT $1,i.obligation_id,i.id,i.provider_receipt_ref,i.amount_vnd,i.currency,$3,i.provider_effective_at,c.committed_at
+    FROM merchant.payment_ingress i JOIN merchant.payment_ingress_commits c ON c.ingress_id=i.id WHERE i.id=$2`;
+  await reject(classifiedSql, [lateReceipt, lateIngress, 'SETTLEMENT'], 'P0001');
+  await runtime.query(classifiedSql, [lateReceipt, lateIngress, 'LATE']);
+  await reject('DELETE FROM merchant.receipts WHERE id=$1', [lateReceipt], '42501');
+  await reject(classifiedSql, [randomUUID(), lateIngress, 'LATE'], '23505');
 }

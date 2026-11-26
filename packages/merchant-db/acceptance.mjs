@@ -62,6 +62,8 @@ try {
     '-p',
     '127.0.0.1::5432',
     `${image.repository}:${image.tag}@${image.digest}`,
+    '-c',
+    'track_commit_timestamp=on',
   );
   started = true;
   const port = docker('port', container, '5432/tcp').split(':').at(-1);
@@ -137,7 +139,7 @@ try {
     'INSERT INTO merchant.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',
     [migrations[3].hash, migrations[3].folderMillis],
   );
-  for (const migration of migrations.slice(4, 8)) {
+  for (const migration of migrations.slice(4, 9)) {
     for (const statement of migration.sql) await fixture.query(statement);
     await fixture.query(
       'INSERT INTO merchant.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',
@@ -549,6 +551,7 @@ try {
         skuId: sku,
         productId: product,
         categoryId: category,
+        mock,
       });
       console.log(
         `PASS ${db}: migrations, constraints, role boundaries, admin guard contention`,
