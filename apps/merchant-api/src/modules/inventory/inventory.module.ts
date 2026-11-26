@@ -12,6 +12,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { adjustInventory } from '@mec/domain';
+import { trace } from '@opentelemetry/api';
 import type { Pool } from 'pg';
 import {
   IdentityAccess,
@@ -321,8 +322,18 @@ class InventoryService {
           payload.delta,
         );
         if ('error' in next) {
-          if (next.error === 'INVENTORY_INVARIANT')
+          if (next.error === 'INVENTORY_INVARIANT') {
+            console.error(
+              JSON.stringify({
+                severity: 'ERROR',
+                event: 'inventory.invariant_violation',
+                sku_id: sku,
+                correlation_id: correlation,
+                trace_id: trace.getActiveSpan()?.spanContext().traceId,
+              }),
+            );
             throw new Error('inventory invariant violated');
+          }
           outcome = next.error;
         } else {
           const updated = await client.query<BalanceRow>(

@@ -44,7 +44,7 @@ def _run_dbt(dsn: str, schema: str, run_id: str) -> None:
             "dbt", "build", "--project-dir", str(DBT_PROJECT), "--profiles-dir", directory,
             "--target-path", str(root / "target"), "--log-path", str(root / "logs"),
             "--vars", json.dumps({"candidate_run_id": run_id, "candidate_raw_schema": schema}),
-        ], check=True)
+        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _create_raw(conn, schema: str, previous: str | None, snapshot, history: str | None = None) -> None:
@@ -151,14 +151,14 @@ def _comparisons(conn, schema: str, controls: dict) -> list[ControlComparison]:
     return comparisons
 
 
-def run_pipeline(*, full_refresh: bool = False) -> str:
+def run_pipeline(*, full_refresh: bool = False, run_id: str | None = None) -> str:
     """Extract one source snapshot and publish only reconciled complete candidates."""
     source_dsn = os.environ["MEC_MERCHANT_EXTRACT_DSN"]
     dbt_dsn = os.environ["MEC_ANALYTICS_DBT_DSN"]
     publisher_dsn = os.environ["MEC_ANALYTICS_PUBLISHER_DSN"]
     secret = os.environ["MEC_CUSTOMER_HMAC_KEY"].encode()
-    run_id = "run_" + uuid4().hex
-    schema = "candidate_" + run_id
+    run_id = run_id or "run_" + uuid4().hex
+    schema = "candidate_run_" + uuid4().hex
     with psycopg.connect(publisher_dsn, autocommit=True) as publisher:
         with publication_lease(publisher, blocking=False):
             ensure_publication_schema(publisher)

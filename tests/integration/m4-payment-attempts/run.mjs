@@ -299,6 +299,9 @@ try {
   };
   const secondVersion = await currentVersion(),
     secondKey = randomUUID();
+  const paymentWarnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => paymentWarnings.push(message);
   const unknown = await request(
     `${path}/payment-attempts`,
     owner,
@@ -307,6 +310,20 @@ try {
   );
   assert.equal(unknown.body.attempt.status, 'VERIFYING');
   assert.ok(!('checkoutUrl' in unknown.body.attempt));
+  const getTransaction = provider.getTransactionByAttempt;
+  provider.getTransactionByAttempt = async () => {
+    throw new Error('synthetic secret https://provider.invalid/private');
+  };
+  await request(`${path}/payment-status`, owner);
+  provider.getTransactionByAttempt = getTransaction;
+  console.warn = originalWarn;
+  assert.deepEqual(paymentWarnings.map((message) => JSON.parse(message)), [
+    {
+      event: 'payment.outcome_unknown',
+      orderId: placed.body.id,
+      attemptId: unknown.body.attempt.id,
+    },
+  ]);
   provider.createSession = createSession;
   const second = await request(
     `${path}/payment-attempts`,

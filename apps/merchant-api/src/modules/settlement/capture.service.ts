@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { paymentSignal } from '../payment-attempts/payment-signals.js';
 
 /** An independently authenticated getCaptureEvidence result; never a redirect or raw callback. */
 export type CaptureEvidence = {
@@ -358,6 +359,8 @@ export class CaptureService {
         [r.order_id, order.rows[0].version, receiptId],
       );
       await c.query('COMMIT');
+      if (disposition === 'LATE')
+        paymentSignal('payment.capture_late', r.order_id, r.attempt_id);
       return { kind: 'RECORDED', ingressId, receiptId, disposition };
     } catch (error) {
       await c.query('ROLLBACK');

@@ -208,11 +208,22 @@ try {
     (await service.reconcile(lostIngress)).reason,
     'COMMIT_TIMESTAMP_UNAVAILABLE',
   );
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => warnings.push(message);
   const late = await fixture(true);
-  assert.equal(
-    (await service.accept(late, { kind: 'QUERY' })).disposition,
-    'LATE',
-  );
+  const lateResult = await service.accept(late, { kind: 'QUERY' });
+  assert.equal(lateResult.disposition, 'LATE');
+  assert.deepEqual(await service.reconcile(lateResult.ingressId), lateResult);
+  console.warn = originalWarn;
+  const attemptId = (await admin.query(
+    `SELECT a.id FROM merchant.payment_attempts a
+     JOIN merchant.payment_obligations p ON p.id=a.obligation_id WHERE p.order_id=$1`,
+    [late.orderRef],
+  )).rows[0].id;
+  assert.deepEqual(warnings.map((message) => JSON.parse(message)), [{
+    event: 'payment.capture_late', orderId: late.orderRef, attemptId,
+  }]);
   const mismatch = await fixture();
   assert.equal(
     (await service.accept({ ...mismatch, amount: '99' }, { kind: 'QUERY' }))

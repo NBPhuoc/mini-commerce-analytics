@@ -25,6 +25,7 @@ import {
   MockPaymentGatewayService,
   type Transaction,
 } from '../mock-payment-gateway/mock-payment-gateway.service.js';
+import { paymentSignal } from './payment-signals.js';
 
 const action = 'payment.startOwn';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -405,7 +406,7 @@ export class PaymentAttemptsService {
     );
   }
   private async unknown(actor: Actor, orderId: string, attemptId: string) {
-    await this.apply(actor, orderId, attemptId, 'VERIFYING');
+    await this.apply(actor, orderId, attemptId, 'VERIFYING', undefined, true);
   }
   private async observe(
     actor: Actor,
@@ -431,8 +432,10 @@ export class PaymentAttemptsService {
     attemptId: string,
     status: string,
     providerRef?: string,
+    unknown = false,
   ) {
     const client = await this.db().connect();
+    let unknownTransition = false;
     try {
       await client.query('BEGIN');
       await authorize(client, actor);
@@ -470,9 +473,12 @@ export class PaymentAttemptsService {
             attemptId,
             'PaymentAttemptOutcomeChanged',
           );
+          unknownTransition = unknown && row.rows[0].status !== 'VERIFYING';
         }
       }
       await client.query('COMMIT');
+      if (unknownTransition)
+        paymentSignal('payment.outcome_unknown', order.id, attemptId);
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
