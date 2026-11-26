@@ -43,22 +43,24 @@ and [M0 approval](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11)
 supersede historical status wording in the hashed baseline exports. The exports
 remain the pinned requirements and architecture input.
 
-| Milestone   | Entry and acceptance                                                                                                                               | Delivery                    |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| [M1](m1.md) | M0 approved. Identity, scoped roles, audit and customer access verified through API and the browser.                                               | #28 and #29 started in OMP. |
-| [M2](m2.md) | M1 accepted. Publish and discover a product, manage stock with audited adjustments. FR-03/04/07 and catalog/inventory portions of FR-11.           | Pending M1.                 |
-| [M3](m3.md) | M2 accepted. Merge cart, calculate checkout, create a replayable order and hold stock under contention. FR-05/06/08, integrated FR-07/11/12.       | Pending M2.                 |
-| [M4](m4.md) | M3 accepted. Full ONLINE_MOCK prepayment before fulfillment, fulfillment exceptions, ledger, audit, notifications and refund/reconciliation.       | Pending M3.                 |
-| [M5](m5.md) | Stable M2–M4 source contracts. ELT, cutoff, replay/backfill, freshness and exact BI reconciliation from operational data.                          | Pending source contracts.   |
-| [M6](m6.md) | M1–M5 accepted. Run the full demo from a clean checkout, S06/S12 acceptance, load and timed recovery/rollback. Submit evidence for owner sign-off. | Pending M1–M5.              |
+| Milestone   | Entry and acceptance                                                                                                                               | Delivery                                                                        |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| [M1](m1.md) | M0 approved. Identity, scoped roles, audit and customer access verified through API and the browser.                                               | Persistence and contracts integrated. Identity, UI and local proxy in progress. |
+| [M2](m2.md) | M1 accepted. Publish and discover a product, manage stock with audited adjustments. FR-03/04/07 and catalog/inventory portions of FR-11.           | Pending M1.                                                                     |
+| [M3](m3.md) | M2 accepted. Merge cart, calculate checkout, create a replayable order and hold stock under contention. FR-05/06/08, integrated FR-07/11/12.       | Pending M2.                                                                     |
+| [M4](m4.md) | M3 accepted. Full ONLINE_MOCK prepayment before fulfillment, fulfillment exceptions, ledger, audit, notifications and refund/reconciliation.       | Pending M3.                                                                     |
+| [M5](m5.md) | Stable M2–M4 source contracts. ELT, cutoff, replay/backfill, freshness and exact BI reconciliation from operational data.                          | Pending source contracts.                                                       |
+| [M6](m6.md) | M1–M5 accepted. Run the full demo from a clean checkout, S06/S12 acceptance, load and timed recovery/rollback. Submit evidence for owner sign-off. | Pending M1–M5.                                                                  |
 
-| M1 issue                                                            | OMP model and effort | Branch                   | Status                                                 |
-| ------------------------------------------------------------------- | -------------------- | ------------------------ | ------------------------------------------------------ |
-| [#28](https://github.com/NBPhuoc/mini-commerce-analytics/issues/28) | GPT-6.1 Terra, high  | `feat/m1-28-persistence` | Implementing from `6c5fa21`.                           |
-| [#29](https://github.com/NBPhuoc/mini-commerce-analytics/issues/29) | GPT-6 Luna, medium   | `feat/m1-29-contracts`   | Implementing from `6c5fa21`.                           |
-| [#30](https://github.com/NBPhuoc/mini-commerce-analytics/issues/30) | GPT-6.1 Terra, high  | Pending                  | Await #28 and #29.                                     |
-| [#31](https://github.com/NBPhuoc/mini-commerce-analytics/issues/31) | GPT-6.1 Terra, high  | Pending                  | Await #28, #29 and the #30 actor seam.                 |
-| [#32](https://github.com/NBPhuoc/mini-commerce-analytics/issues/32) | GPT-6 Luna, medium   | Pending                  | Await #29 for UI work and #30/#31 for live acceptance. |
+| M1 issue                                                            | OMP model and effort | Branch                 | Status                                                                                               |
+| ------------------------------------------------------------------- | -------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| [#28](https://github.com/NBPhuoc/mini-commerce-analytics/issues/28) | GPT-6.1 Terra, high  | feat/m1-28-persistence | 249b0c6 integrated as f9d2a2e. Fresh and upgrade PostgreSQL checks passed. Journal follow-up active. |
+| [#29](https://github.com/NBPhuoc/mini-commerce-analytics/issues/29) | GPT-6 Luna, medium   | feat/m1-29-contracts   | 8950550 integrated as bb02717. Reviewed protocol in 8ef9525; lint and generated drift check passed.  |
+| [#30](https://github.com/NBPhuoc/mini-commerce-analytics/issues/30) | GPT-6.1 Terra, high  | feat/m1-30-identity    | Implementing from e3449e4 using the integrated persistence and contract.                             |
+| [#31](https://github.com/NBPhuoc/mini-commerce-analytics/issues/31) | GPT-6.1 Terra, high  | Pending                | Await the #30 actor module and the #28 journal/idempotency handoff.                                  |
+| [#32](https://github.com/NBPhuoc/mini-commerce-analytics/issues/32) | GPT-6 Luna, medium   | feat/m1-32-browser     | Implementing screens from e3449e4. Integrated browser acceptance awaits #30/#31.                     |
+
+Terra high is implementing the shared journal/operation keys in feat/m1-28-journal. Luna high owns the local proxy path in feat/v1-local-browser-proxy. Deployment topology evidence remains under #26.
 
 The lead reviews and integrates each local handoff, records its commit, interface,
 commands and limitations here or in linked evidence, then starts dependents from

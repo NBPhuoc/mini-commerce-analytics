@@ -1,6 +1,6 @@
 # Mini E-commerce & Analytics Platform
 
-A local engineering demo for online-only commerce and batch analytics. The current milestone is [G3-E scaffolding](docs/tasks/status.md). The [CR-001 baseline](docs/baseline/index.md) records requirements and acceptance criteria.
+A local engineering demo for online-only commerce and batch analytics. See the [current implementation status](docs/tasks/status.md) for milestone and acceptance evidence. The [CR-001 baseline](docs/baseline/index.md) records requirements and acceptance criteria.
 
 ## Install and verify
 
