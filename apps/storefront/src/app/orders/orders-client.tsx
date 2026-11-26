@@ -21,6 +21,11 @@ const eventLabels: Record<string, string> = {
   OrderPlaced: 'Đã đặt đơn',
   OrderExpired: 'Đơn đã hết hạn',
   OrderCancelled: 'Đã hủy đơn',
+  CancellationRequested: 'Đã gửi yêu cầu hủy',
+  CancellationApproved: 'Yêu cầu hủy đã được duyệt',
+  CancellationRejected: 'Yêu cầu hủy bị từ chối',
+  ShipmentRetried: 'Đã yêu cầu giao lại',
+  ReturnInspected: 'Đã kiểm nhận hàng trả',
   PaymentSettled: 'Đã xác nhận thanh toán',
   OrderConfirmed: 'Đã xác nhận đơn',
   OrderProcessing: 'Đang chuẩn bị',
@@ -56,7 +61,8 @@ export default function OrdersClient({ orderId }: { orderId?: string }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const cancellation = useRef<{ version: string; key: string } | undefined>(undefined);
+  const cancellation = useRef<{ version: string; key: string; action: string } | undefined>(undefined);
+  const [actionReason, setActionReason] = useState('');
   const paymentDraft = useRef<PaymentDraft | undefined>(undefined);
   const path = orderId ? `/orders/${encodeURIComponent(orderId)}` : undefined;
 
@@ -128,16 +134,28 @@ export default function OrdersClient({ orderId }: { orderId?: string }) {
   }
 
   async function cancel() {
-    if (!order || !path || !window.confirm(`Hủy đơn ${order.orderCode} chưa thanh toán?`)) return;
+    if (!order || !path) return;
+    const direct = order.status === 'AWAITING_PAYMENT' || order.status === 'AWAITING_CONFIRMATION';
+    if (!actionReason.trim()) { setError('Vui lòng nhập lý do.'); return; }
+    const action = direct ? 'cancel' : 'cancellation-requests';
+    if (!window.confirm(direct ? `Hủy đơn ${order.orderCode}?` : `Gửi yêu cầu hủy đơn ${order.orderCode}?`)) return;
     setBusy(true);
     setError('');
-    if (cancellation.current?.version !== order.version)
-      cancellation.current = { version: order.version, key: crypto.randomUUID() };
-    const operation = cancellation.current;
+    const storageKey = `mec-order-cancel-v1:${order.id}:${order.version}:${action}`;
+    let savedKey = cancellation.current?.version === order.version && cancellation.current.action === action ? cancellation.current.key : undefined;
+    if (!savedKey) {
+      try { savedKey = sessionStorage.getItem(storageKey) ?? undefined; } catch { /* Browser storage can be unavailable; in-memory retry remains available. */ }
+    }
+    const operation = { version: order.version, key: savedKey ?? crypto.randomUUID(), action };
+    cancellation.current = operation;
+    try { sessionStorage.setItem(storageKey, operation.key); } catch { /* The in-memory key remains stable for this page. */ }
     try {
-      setOrder(await request<Order>(path + '/cancel', 'POST', { expectedVersion: order.version }, operation.key));
-      void load();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không thể hủy đơn hàng.'); }
+      await request(path + (direct ? '/cancel' : '/cancellation-requests'), 'POST',
+        { expectedVersion: order.version, reason: actionReason.trim() }, operation.key);
+      setActionReason('');
+      try { sessionStorage.removeItem(storageKey); } catch { /* The order reload remains authoritative. */ }
+      await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không thể gửi yêu cầu hủy đơn.'); }
     finally { setBusy(false); }
   }
 
@@ -185,8 +203,12 @@ export default function OrdersClient({ orderId }: { orderId?: string }) {
             <li key={`${event.version}:${event.type}`}>{eventLabels[event.type] ?? 'Cập nhật đơn hàng'} · {time(event.occurredAt)}</li>)}</ul></section> : null}
           {order.status === 'AWAITING_PAYMENT' && payment?.paymentStatus === 'UNPAID' && !verifying && attemptStatus !== 'CAPTURE_MISMATCH' &&
             <button type="button" disabled={busy} onClick={() => void pay()}>{attemptStatus === 'FAILED' || attemptStatus === 'CANCELLED' || attemptStatus === 'EXPIRED' ? 'Thử thanh toán lại' : 'Thanh toán trực tuyến (ONLINE_MOCK)'}</button>}
-          {order.status === 'AWAITING_PAYMENT' && payment?.paymentStatus === 'UNPAID' &&
-            <button type="button" disabled={busy || verifying || attemptStatus === 'CAPTURE_MISMATCH'} onClick={() => void cancel()}>Hủy đơn chưa thanh toán</button>}
+          {(order.status === 'AWAITING_PAYMENT' || order.status === 'AWAITING_CONFIRMATION') &&
+            <><label>Lý do hủy đơn <input value={actionReason} maxLength={500} onChange={(event) => setActionReason(event.target.value)} /></label>
+              <button type="button" disabled={busy || (order.status === 'AWAITING_PAYMENT' && (verifying || attemptStatus === 'CAPTURE_MISMATCH')) || !actionReason.trim()} onClick={() => void cancel()}>{order.status === 'AWAITING_PAYMENT' ? 'Hủy đơn chưa thanh toán' : 'Hủy đơn đã thanh toán và tạo nghĩa vụ hoàn tiền'}</button></>}
+          {['CONFIRMED', 'PROCESSING'].includes(order.status) &&
+            <><label>Lý do yêu cầu hủy <input value={actionReason} maxLength={500} onChange={(event) => setActionReason(event.target.value)} /></label>
+              <button type="button" disabled={busy || !actionReason.trim()} onClick={() => void cancel()}>Yêu cầu hủy đơn</button></>}
         </article>}
       </section>
     </main>
