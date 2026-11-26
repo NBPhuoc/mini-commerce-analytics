@@ -128,7 +128,7 @@ function urlFor(resources, name) {
   return url.origin;
 }
 
-export function createRun() {
+export function createRun({ customerHmacKey } = {}) {
   const id = token();
   const volume = 'mec-rustfs-recovery-' + id;
   const appSecret = token();
@@ -142,6 +142,7 @@ export function createRun() {
     MEC_DEMO_MOCK_SESSION_WRITER: randomBytes(32).toString('hex'),
     MEC_DEMO_MOCK_TRANSACTION_READER: randomBytes(32).toString('hex'),
     MEC_RECOVERY_RUN_ID: id,
+    ...(customerHmacKey ? { MEC_CUSTOMER_HMAC_KEY: customerHmacKey } : {}),
   };
   const preexisting = new Set(
     docker(['volume', 'ls', '--format', '{{.Name}}']).split(/\r?\n/u),

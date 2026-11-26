@@ -38,7 +38,7 @@ while (!available && Date.now() < deadline) {
   if (!available) await wait(500);
 }
 assert(available, 'Dagster could not load the operational job');
-function runPipeline({ broken = false } = {}) {
+function runPipeline({ broken = false, fullRefresh = false } = {}) {
   const args = [
     'exec',
     ...(broken
@@ -48,13 +48,21 @@ function runPipeline({ broken = false } = {}) {
         ]
       : []),
     codeContainer,
-    'dagster',
-    'job',
-    'execute',
-    '-m',
-    'mec_elt.definitions',
-    '-j',
-    'operational_pipeline_job',
+    ...(fullRefresh
+      ? [
+          'python',
+          '-c',
+          'from dagster import DagsterInstance; from mec_elt.definitions import operational_pipeline_job; result = operational_pipeline_job.execute_in_process(instance=DagsterInstance.get(), run_config={"ops":{"operational_pipeline":{"config":{"full_refresh":True}}}}); raise SystemExit(0 if result.success else 1)',
+        ]
+      : [
+          'dagster',
+          'job',
+          'execute',
+          '-m',
+          'mec_elt.definitions',
+          '-j',
+          'operational_pipeline_job',
+        ]),
   ];
   return new Promise((resolve, reject) => {
     const job = spawn('docker', args, {
@@ -470,6 +478,27 @@ assert.equal(
 assert.deepEqual(replay.data.items, afterRecovery.data.items);
 console.log(
   'PASS M5 no-change replay preserves same-cutoff aggregates without double counting',
+);
+
+assert.equal(
+  await runPipeline({ fullRefresh: true }),
+  0,
+  'Full re-extraction must succeed',
+);
+const backfill = await call(
+  admin,
+  'GET',
+  '/analytics/orders?' + range,
+  staffAccess,
+);
+assert.equal(backfill.status, 200);
+assert.equal(
+  backfill.data.publication.cutoffRevision,
+  replay.data.publication.cutoffRevision,
+);
+assert.deepEqual(backfill.data.items, replay.data.items);
+console.log(
+  'PASS M5 controlled full backfill reproduces the incremental published aggregates',
 );
 
 if (process.env.MEC_TEST_BI_PASSWORD)

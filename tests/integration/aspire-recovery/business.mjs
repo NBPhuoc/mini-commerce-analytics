@@ -77,11 +77,12 @@ export async function businessSnapshot(ctx) {
       'merchant.inventory_balance_projection',
       'merchant.stock_movement_projection',
     ],
-    warehouse: ['published.status', 'published.mart_daily_orders_cash'],
+    warehouse: ['published.mart_daily_orders_cash'],
+    publication: ['published.status'],
   };
   const snapshot = {};
   for (const [section, tables] of Object.entries(sections)) {
-    const warehouse = section === 'warehouse';
+    const warehouse = ['warehouse', 'publication'].includes(section);
     const statement = tables
       .map(
         (table) =>
@@ -97,4 +98,33 @@ export async function businessSnapshot(ctx) {
     snapshot[section] = createHash('sha256').update(value).digest('hex');
   }
   return snapshot;
+}
+
+export async function verifyBusinessPipelineResume(ctx, expected) {
+  await ctx.docker(
+    [
+      'exec',
+      ctx.containers.dagsterCode,
+      'dagster',
+      'job',
+      'execute',
+      '-m',
+      'mec_elt.definitions',
+      '-j',
+      'operational_pipeline_job',
+    ],
+    { timeout: 120_000 },
+  );
+  const resumed = await businessSnapshot(ctx);
+  for (const section of ['orders', 'cash', 'inventory', 'warehouse'])
+    assert.equal(
+      resumed[section],
+      expected[section],
+      section + ' changed after restored pipeline ran',
+    );
+  assert.notEqual(
+    resumed.publication,
+    expected.publication,
+    'The restored pipeline must publish a new version',
+  );
 }

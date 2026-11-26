@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readArchive, writeArchive } from './archive.mjs';
-import { businessSnapshot, seedBusiness } from './business.mjs';
+import {
+  businessSnapshot,
+  seedBusiness,
+  verifyBusinessPipelineResume,
+} from './business.mjs';
 import {
   backupPostgres,
   restorePostgres,
@@ -29,7 +33,10 @@ import {
 } from './storage.mjs';
 
 async function drill(path, business) {
-  const source = createRun();
+  const fixture = business
+    ? { customerHmacKey: randomBytes(32).toString('hex') }
+    : {};
+  const source = createRun(fixture);
   const marker = randomBytes(16).toString('hex');
   const operatorPassword = 'Aa1!' + randomBytes(24).toString('hex');
   let target;
@@ -69,7 +76,7 @@ async function drill(path, business) {
     );
 
     const backup = await readArchive(path);
-    target = createRun();
+    target = createRun(fixture);
     assert.notEqual(target.id, source.id);
     const to = await target.start();
     assert.notEqual(to.s3.secret, from.s3.secret);
@@ -86,6 +93,10 @@ async function drill(path, business) {
     await verifyServices(to, backup.serviceEvidence, operatorPassword);
     if (business) {
       assert.deepEqual(await businessSnapshot(to), expectedBusiness);
+      await verifyBusinessPipelineResume(to, expectedBusiness);
+      console.log(
+        'PASS restored Dagster pipeline publishes again with identical business totals',
+      );
       const ready = new Date();
       const elapsed = performance.now() - incidentClock;
       const rpoUpperBound = incident - recoveryPoint;
@@ -107,7 +118,7 @@ async function drill(path, business) {
       // Restore the same verified pre-change archive into another fresh graph;
       // never roll back a graph with unknown writers or pre-existing resources.
       await target.reset(target.id);
-      rollback = createRun();
+      rollback = createRun(fixture);
       const reverted = await rollback.start();
       await verifyFreshPostgres(reverted, backup.marker);
       await verifyFreshStorage(reverted, backup.marker);
@@ -124,7 +135,7 @@ async function drill(path, business) {
         'Safe rollback by independent restore matched the captured business snapshot',
       );
       console.log(
-        'Not verified: scheduled retention, pending provider replay, product media, production writer coordination, pipeline resume and owner signoff.',
+        'Not verified: scheduled retention, pending provider replay, product media, production writer coordination and owner signoff.',
       );
     }
     console.log(
