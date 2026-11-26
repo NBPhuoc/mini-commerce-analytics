@@ -31,6 +31,7 @@ let accessToken: string | undefined;
 let refreshing: Promise<boolean> | undefined;
 const pendingKeys = new Map<string, string>();
 const fileCommandIds = new WeakMap<File, string>();
+const invalidSkuAttributes = 'Nhập thuộc tính theo dạng màu=đen, cỡ=M.';
 
 function csrf() {
   return (
@@ -311,7 +312,7 @@ function CatalogInventory() {
         .map((entry) => {
           const [name, ...values] = entry.split('=');
           if (!name?.trim() || !values.join('=').trim())
-            throw new Error('Nhập thuộc tính theo dạng màu=đen, cỡ=M.');
+            throw new Error(invalidSkuAttributes);
           return { name: name.trim(), value: values.join('=').trim() };
         });
     } catch (cause) {
@@ -484,9 +485,7 @@ function CatalogInventory() {
       {error && (
         <p
           id={
-            error === 'Nhập thuộc tính theo dạng màu=đen, cỡ=M.'
-              ? 'sku-attributes-error'
-              : undefined
+            error === invalidSkuAttributes ? 'sku-attributes-error' : undefined
           }
           className="operation-error"
           role="alert"
@@ -688,8 +687,9 @@ function CatalogInventory() {
                   <Input
                     name="attributes"
                     maxLength={700}
+                    aria-invalid={error === invalidSkuAttributes || undefined}
                     aria-describedby={
-                      error === 'Nhập thuộc tính theo dạng màu=đen, cỡ=M.'
+                      error === invalidSkuAttributes
                         ? 'sku-attributes-error'
                         : undefined
                     }

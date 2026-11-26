@@ -60,18 +60,25 @@ try {
 
   await page.getByLabel('Mã SKU').fill(skuCode);
   const attributes = page.getByLabel('Thuộc tính (ví dụ màu=đen, cỡ=M)');
+  await page.keyboard.press('Tab');
+  assert(
+    await attributes.evaluate((element) => element === document.activeElement),
+  );
   await attributes.fill('thiếu giá trị=');
+  await page.getByLabel('Giá (VND)').fill('59000');
   await activateByKeyboard(page, page.getByRole('button', { name: 'Lưu SKU' }));
-  const skuError = page.getByRole('alert');
+  await page
+    .getByRole('alert')
+    .filter({ hasText: 'Nhập thuộc tính' })
+    .waitFor();
   const errorId = await attributes.getAttribute('aria-describedby');
   assert.equal(errorId, 'sku-attributes-error');
-  await skuError.waitFor();
+  assert.equal(await attributes.getAttribute('aria-invalid'), 'true');
   assert.match(
     await page.locator(`#${errorId}`).innerText(),
     /Nhập thuộc tính theo dạng màu=đen/u,
   );
   await attributes.fill('màu=xanh, cỡ=M');
-  await page.getByLabel('Giá (VND)').fill('59000');
   await activateByKeyboard(page, page.getByRole('button', { name: 'Lưu SKU' }));
   await page.getByText(skuCode, { exact: false }).waitFor();
 

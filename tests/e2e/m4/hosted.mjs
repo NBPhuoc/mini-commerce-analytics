@@ -18,7 +18,6 @@ async function activateByKeyboard(page, control, key = 'Enter') {
   await page.keyboard.press(key);
 }
 
-
 const order = new URL('/orders/' + placed.id, shop);
 const landing = new URL('/', shop);
 landing.searchParams.set('returnTo', '/orders');
@@ -57,7 +56,10 @@ try {
       response.request().method() === 'POST' &&
       new URL(response.url()).origin === api.origin,
   );
-  await activateByKeyboard(page, page.getByRole('button', { name: 'Pay', exact: true }));
+  await activateByKeyboard(
+    page,
+    page.getByRole('button', { name: 'Pay', exact: true }),
+  );
   const redirect = await submitted;
   assert.equal(redirect.status(), 303);
   assert.equal(redirect.headers().location, order.href);

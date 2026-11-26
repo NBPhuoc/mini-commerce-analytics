@@ -85,7 +85,9 @@ try {
   await page
     .getByRole('combobox', { name: 'Chọn biến thể' })
     .selectOption({ index: 0 });
-  await page.getByRole('spinbutton', { name: 'Số lượng', exact: true }).fill('7');
+  await page
+    .getByRole('spinbutton', { name: 'Số lượng', exact: true })
+    .fill('7');
   await activateByKeyboard(
     page,
     page.getByRole('button', { name: 'Thêm vào giỏ hàng', exact: true }),
