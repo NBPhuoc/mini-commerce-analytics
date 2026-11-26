@@ -11,12 +11,14 @@ const { setTimeout: delay } = require('node:timers/promises');
 const requireApi = createRequire(path.resolve('apps/merchant-api/package.json'));
 const { Pool } = requireApi('pg');
 
-const pgImage = 'postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73';
-const redisImage = 'redis@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483';
-const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const { images } = require('../../../infra/versions.lock.json');
+const image = ({ repository, digest }) => `${repository}@${digest}`;
+const pgImage = image(images.postgres), redisImage = image(images.redis);
+const randomSecret = () => randomBytes(32).toString('hex');
+const password = randomSecret(), merchantPassword = randomSecret(), providerPassword = randomSecret(), restorePassword = randomSecret();
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000, env: { ...process.env, POSTGRES_PASSWORD: password, PGPASSWORD: restorePassword } }).trim();
 const secret = randomBytes(32);
-const token = randomBytes(32).toString('hex');
-const password = randomBytes(20).toString('hex');
+const token = randomSecret();
 const sign = (ts, body) => createHmac('sha256', secret).update(ts + '.').update(body).digest('hex');
 const port = (name, containerPort) => Number(docker('port', name, `${containerPort}/tcp`).split(':').pop());
 const json = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
@@ -40,16 +42,16 @@ test('embedded provider boundaries, recovery and signed callbacks', { timeout: 1
   let providerDown = false, loseResponse = false;
   try {
     resources.push(pgName);
-    docker('run', '-d', '--name', pgName, '--platform', 'linux/amd64', '--tmpfs', '/var/lib/postgresql/data', '-e', `POSTGRES_PASSWORD=${password}`, '-e', 'POSTGRES_DB=fixture', '-p', '127.0.0.1::5432', pgImage);
+    docker('run', '-d', '--name', pgName, '--platform', images.postgres.platform, '--tmpfs', '/var/lib/postgresql/data', '-e', 'POSTGRES_PASSWORD', '-e', 'POSTGRES_DB=fixture', '-p', '127.0.0.1::5432', pgImage);
     resources.push(redisName);
-    docker('run', '-d', '--name', redisName, '--platform', 'linux/amd64', '--tmpfs', '/data', '-p', '127.0.0.1::6379', redisImage);
+    docker('run', '-d', '--name', redisName, '--platform', images.redis.platform, '--tmpfs', '/data', '-p', '127.0.0.1::6379', redisImage);
     const pgPort = port(pgName, 5432);
     let redisPort = port(redisName, 6379);
-    const config = { host: '127.0.0.1', port: pgPort, database: 'fixture', password };
-    admin = new Pool({ ...config, user: 'postgres' }); pools.push(admin);
+    const config = { host: '127.0.0.1', port: pgPort, database: 'fixture', connectionTimeoutMillis: 2000 };
+    admin = new Pool({ ...config, user: 'postgres', password }); pools.push(admin);
     await waitFor(async () => (await admin.query('SELECT 1')).rowCount === 1);
     await waitFor(() => redisPing(redisPort));
-    await admin.query(`CREATE ROLE merchant_role LOGIN PASSWORD '${password}'; CREATE ROLE provider_role LOGIN PASSWORD '${password}';
+    await admin.query(`CREATE ROLE merchant_role LOGIN PASSWORD '${merchantPassword}'; CREATE ROLE provider_role LOGIN PASSWORD '${providerPassword}';
       CREATE SCHEMA merchant AUTHORIZATION merchant_role; CREATE SCHEMA mock_payment AUTHORIZATION provider_role;
       CREATE TABLE merchant.attempts (ref text PRIMARY KEY, state text NOT NULL);
       CREATE TABLE merchant.inbox (event_id text PRIMARY KEY, version integer NOT NULL);
@@ -57,7 +59,9 @@ test('embedded provider boundaries, recovery and signed callbacks', { timeout: 1
       CREATE TABLE mock_payment.outbox (event_id text PRIMARY KEY, attempt_ref text NOT NULL, delivered boolean NOT NULL DEFAULT false);
       ALTER TABLE merchant.attempts OWNER TO merchant_role; ALTER TABLE merchant.inbox OWNER TO merchant_role;
       ALTER TABLE mock_payment.sessions OWNER TO provider_role; ALTER TABLE mock_payment.outbox OWNER TO provider_role`);
-    merchant = new Pool({ ...config, user: 'merchant_role' }); provider = new Pool({ ...config, user: 'provider_role' }); pools.push(merchant, provider);
+    const merchantConfig = { ...config, user: 'merchant_role', password: merchantPassword };
+    const providerConfig = { ...config, user: 'provider_role', password: providerPassword };
+    merchant = new Pool(merchantConfig); provider = new Pool(providerConfig); pools.push(merchant, provider);
     await assert.rejects(merchant.query('SELECT * FROM mock_payment.sessions'), { code: '42501' });
     await assert.rejects(provider.query("INSERT INTO merchant.attempts VALUES ('forbidden','x')"), { code: '42501' });
 
@@ -148,6 +152,39 @@ test('embedded provider boundaries, recovery and signed callbacks', { timeout: 1
     await provider.query('UPDATE mock_payment.outbox SET delivered=true WHERE event_id=$1', [event.id]);
     assert.equal((await merchant.query('SELECT state FROM merchant.attempts')).rows[0].state, 'EVIDENCE_RECEIVED');
     assert.equal((await merchant.query('SELECT count(*)::int AS n FROM merchant.inbox')).rows[0].n, 2);
+
+    // A child API process commits provider state and exits before dispatch. The same
+    // executable is started again and dispatches over its own signed HTTP route.
+    const ref = 'restart-attempt', eventId = 'restart-event', transaction = 'restart-transaction';
+    await merchant.query("INSERT INTO merchant.attempts VALUES ($1,'UNKNOWN')", [ref]);
+    const childConfig = { merchant: merchantConfig, provider: providerConfig, secret: randomSecret(), ref, event: eventId, transaction };
+    const runChild = mode => JSON.parse(execFileSync(process.execPath, [path.join(__dirname, 'restart-child.cjs')], {
+      env: { ...process.env, SPIKE_CHILD_CONFIG: JSON.stringify({ ...childConfig, mode }) },
+      encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'],
+    }));
+    const producer = runChild('commit');
+    assert.deepEqual((await provider.query('SELECT attempt_ref, delivered FROM mock_payment.outbox WHERE event_id=$1', [eventId])).rows, [{ attempt_ref: ref, delivered: false }]);
+    assert.equal((await merchant.query('SELECT count(*)::int AS n FROM merchant.inbox WHERE event_id=$1', [eventId])).rows[0].n, 0);
+
+    // One consistent pg_dump includes both schemas; restore with a distinct role
+    // into a fresh database in this already isolated PostgreSQL container.
+    await admin.query(`CREATE ROLE restore_role LOGIN PASSWORD '${restorePassword}'`);
+    await admin.query('CREATE DATABASE restored OWNER restore_role');
+    const dump = execFileSync('docker', ['exec', pgName, 'pg_dump', '-U', 'postgres', '--no-owner', '--no-privileges', '-n', 'merchant', '-n', 'mock_payment', 'fixture'], { timeout: 30000, maxBuffer: 5 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    execFileSync('docker', ['exec', '-i', '-e', 'PGPASSWORD', pgName, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-U', 'restore_role', '-d', 'restored'], { input: dump, timeout: 30000, maxBuffer: 5 * 1024 * 1024, env: { ...process.env, PGPASSWORD: restorePassword }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const restored = new Pool({ ...config, database: 'restored', user: 'restore_role', password: restorePassword }); pools.push(restored);
+    assert.deepEqual((await restored.query('SELECT attempt_ref, transaction_id FROM mock_payment.sessions WHERE attempt_ref=$1', [ref])).rows, [{ attempt_ref: ref, transaction_id: transaction }]);
+    assert.deepEqual((await restored.query('SELECT event_id, attempt_ref, delivered FROM mock_payment.outbox WHERE event_id=$1', [eventId])).rows, [{ event_id: eventId, attempt_ref: ref, delivered: false }]);
+    assert.deepEqual((await restored.query('SELECT ref, state FROM merchant.attempts WHERE ref=$1', [ref])).rows, [{ ref, state: 'UNKNOWN' }]);
+
+    const consumer = runChild('consume');
+    assert.notEqual(consumer.pid, producer.pid);
+    assert.equal(consumer.delivered, 1);
+    assert.deepEqual((await provider.query('SELECT event_id, attempt_ref, delivered FROM mock_payment.outbox WHERE event_id=$1', [eventId])).rows, [{ event_id: eventId, attempt_ref: ref, delivered: true }]);
+    assert.deepEqual((await merchant.query('SELECT ref, state FROM merchant.attempts WHERE ref=$1', [ref])).rows, [{ ref, state: 'EVIDENCE_RECEIVED' }]);
+    assert.equal((await merchant.query('SELECT count(*)::int AS n FROM merchant.inbox WHERE event_id=$1', [eventId])).rows[0].n, 1);
+    assert.equal(runChild('consume').delivered, 0);
+    assert.equal((await merchant.query('SELECT count(*)::int AS n FROM merchant.inbox WHERE event_id=$1', [eventId])).rows[0].n, 1);
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
     for (const pool of pools) await pool.end();
