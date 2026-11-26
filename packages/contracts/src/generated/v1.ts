@@ -1101,6 +1101,7 @@ export interface components {
             version: components["schemas"]["Version"];
             lines: components["schemas"]["CartLine"][];
             unresolvedMerge: boolean;
+            unresolvedMerges: components["schemas"]["PendingCartMerge"][];
             /** Format: date-time */
             updatedAt: string;
         };
@@ -1117,6 +1118,11 @@ export interface components {
             reason: "QUANTITY_LIMIT" | "LINE_LIMIT" | "UNAVAILABLE" | "PRICE_CHANGED";
             guestQuantity: number;
             customerQuantity: number;
+        };
+        PendingCartMerge: {
+            /** Format: uuid */
+            mergeId: string;
+            conflicts: components["schemas"]["CartMergeConflict"][];
         };
         CartMergeResult: {
             /** Format: uuid */
@@ -1456,13 +1462,14 @@ export interface components {
         };
         ApiError: {
             /** @enum {string} */
-            code: "INVALID_INPUT" | "ZERO_TOTAL_NOT_ALLOWED" | "INVALID_ADDRESS" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "QUOTE_CHANGED" | "QUOTE_EXPIRED" | "OUT_OF_STOCK" | "NOT_AVAILABLE" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID_TRANSITION" | "INSUFFICIENT_AVAILABLE" | "IDEMPOTENCY_CONFLICT";
+            code: "INVALID_INPUT" | "ZERO_TOTAL_NOT_ALLOWED" | "INVALID_ADDRESS" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "QUOTE_CHANGED" | "PRICE_CHANGED" | "QUOTE_EXPIRED" | "OUT_OF_STOCK" | "NOT_AVAILABLE" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID_TRANSITION" | "INSUFFICIENT_AVAILABLE" | "IDEMPOTENCY_CONFLICT";
             /** @description Safe localized message; no stack, credentials, or personal data. */
             message: string;
             fieldErrors?: components["schemas"]["FieldError"][];
             /** Format: uuid */
             correlationId: string;
             retryable: boolean;
+            currentCart?: components["schemas"]["Cart"];
         };
     };
     responses: {
@@ -2823,6 +2830,8 @@ export interface operations {
             /** @description Current cart, including authoritative line warnings. */
             200: {
                 headers: {
+                    /** @description Issued only for a new anonymous cart. Opaque HttpOnly guest capability scoped to /api/v1/cart. */
+                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content: {

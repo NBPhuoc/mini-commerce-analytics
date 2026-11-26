@@ -32,8 +32,9 @@ tags:
   - name: Orders
     description: Customer-owned order history and unpaid cancellation.
   - name: Admin orders
-  - name: Admin settings
     description: Order reads scoped by explicit current order permissions.
+  - name: Admin settings
+    description: Versioned shipping configuration managed by Admin.
 paths:
   /health/live:
     get:
@@ -1125,6 +1126,10 @@ paths:
       responses:
         '200':
           description: Current cart, including authoritative line warnings.
+          headers:
+            Set-Cookie:
+              description: Issued only for a new anonymous cart. Opaque HttpOnly guest capability scoped to /api/v1/cart.
+              schema: { type: string }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Cart' }
@@ -1848,7 +1853,16 @@ components:
     Cart:
       type: object
       additionalProperties: false
-      required: [id, ownership, version, lines, unresolvedMerge, updatedAt]
+      required:
+        [
+          id,
+          ownership,
+          version,
+          lines,
+          unresolvedMerge,
+          unresolvedMerges,
+          updatedAt,
+        ]
       properties:
         id: { type: string, format: uuid }
         ownership: { type: string, enum: [GUEST, CUSTOMER] }
@@ -1860,6 +1874,9 @@ components:
             items: { $ref: '#/components/schemas/CartLine' },
           }
         unresolvedMerge: { type: boolean }
+        unresolvedMerges:
+          type: array
+          items: { $ref: '#/components/schemas/PendingCartMerge' }
         updatedAt: { type: string, format: date-time }
     CartLineMutation:
       type: object
@@ -1882,6 +1899,15 @@ components:
           }
         guestQuantity: { type: integer, minimum: 0, maximum: 99 }
         customerQuantity: { type: integer, minimum: 0, maximum: 99 }
+    PendingCartMerge:
+      type: object
+      additionalProperties: false
+      required: [mergeId, conflicts]
+      properties:
+        mergeId: { type: string, format: uuid }
+        conflicts:
+          type: array
+          items: { $ref: '#/components/schemas/CartMergeConflict' }
     CartMergeResult:
       type: object
       additionalProperties: false
@@ -2442,6 +2468,7 @@ components:
               NOT_FOUND,
               CONFLICT,
               QUOTE_CHANGED,
+              PRICE_CHANGED,
               QUOTE_EXPIRED,
               OUT_OF_STOCK,
               NOT_AVAILABLE,
@@ -2458,3 +2485,5 @@ components:
           { type: array, items: { $ref: '#/components/schemas/FieldError' } }
         correlationId: { type: string, format: uuid }
         retryable: { type: boolean }
+        currentCart:
+          $ref: '#/components/schemas/Cart'

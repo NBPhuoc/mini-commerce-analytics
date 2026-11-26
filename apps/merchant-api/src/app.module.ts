@@ -7,6 +7,7 @@ import { CatalogDiscoveryModule } from './modules/catalog-discovery/catalog-disc
 import { CatalogMediaModule } from './modules/catalog-media/catalog-media.module.js';
 import { CatalogProductsModule } from './modules/catalog-products/catalog-products.module.js';
 import { CatalogSkusModule } from './modules/catalog-skus/catalog-skus.module.js';
+import { CartModule } from './modules/cart/cart.module.js';
 import { CustomerModule } from './modules/customer/customer.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
@@ -20,6 +21,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     CatalogMediaModule,
     CatalogProductsModule,
     CatalogSkusModule,
+    CartModule,
     InventoryModule,
     SettingsModule,
   ],
