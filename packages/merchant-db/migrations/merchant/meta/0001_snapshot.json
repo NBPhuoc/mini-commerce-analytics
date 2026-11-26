@@ -1,0 +1,39 @@
+{
+  "id": "005692fd-1bed-44ca-84d1-e0c5999cb2e4",
+  "prevId": "7c0e2a23-bc53-4ab1-bdea-2767f733c980",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "merchant.scaffold_items": {
+      "name": "scaffold_items",
+      "schema": "merchant",
+      "columns": {
+        "id": { "name": "id", "type": "text", "primaryKey": true, "notNull": true },
+        "label": { "name": "label", "type": "text", "primaryKey": false, "notNull": true }
+      },
+      "indexes": {
+        "scaffold_items_label_idx": {
+          "name": "scaffold_items_label_idx",
+          "columns": [{ "expression": "label", "isExpression": false, "asc": true, "nulls": "last" }],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": { "merchant": "merchant" },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": { "columns": {}, "schemas": {}, "tables": {} }
+}
