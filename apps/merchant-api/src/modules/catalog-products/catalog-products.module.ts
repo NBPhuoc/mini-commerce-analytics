@@ -17,7 +17,7 @@ function object(input: unknown, allowed: string[], required: string[]): Record<s
 function text(input: unknown, max: number, multiline = false, empty = false): string {
   if (typeof input !== 'string') fail('INVALID_INPUT', 400);
   const value = input.trim().normalize('NFC');
-  if ((!empty && !value) || [...value].length > max || (multiline ? /[\p{Cf}\p{Cs}\p{Cc}&&[^\n\r\t]]/v : /[\p{Cc}\p{Cf}\p{Cs}]/u).test(value)) fail('INVALID_INPUT', 400);
+  if ((!empty && !value) || [...value].length > max || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(multiline ? value.replace(/[\n\r\t]/gu, '') : value)) fail('INVALID_INPUT', 400);
   return value;
 }
 function id(input: unknown): string {
@@ -39,7 +39,7 @@ function productInput(input: unknown, update: boolean) {
   const value = object(input, ['name', 'description', 'categoryId', 'expectedVersion'], update ? ['name', 'categoryId', 'expectedVersion'] : ['name', 'categoryId']);
   return {
     name: text(value.name, 200),
-    description: value.description === undefined ? '' : text(value.description, 5000, true, true),
+    ...(value.description === undefined && update ? {} : { description: value.description === undefined ? '' : text(value.description, 5000, true, true) }),
     categoryId: id(value.categoryId),
     ...(update || value.expectedVersion !== undefined ? { expectedVersion: version(value.expectedVersion) } : {}),
   };
