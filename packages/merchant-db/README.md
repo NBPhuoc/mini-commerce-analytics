@@ -241,11 +241,8 @@ delivery state and attempt status/timestamps; extractor has no access.
 
 Migration `0009` is merchant-only. It does not implement provider storage,
 settlement commands, refunds, fulfillment, reconciliation workers or HTTP.
-Migration `0010` (owned by the integration lead) must add refund obligations
-and attempts, confirmed refunds, fulfillment and their projections. In
-particular, every verified distinct LATE, EXCESS or MISMATCH receipt needs its
-own full-refund obligation atomically with its classification; until that
-migration and its writer exist, this schema alone is not an operational M4.
+Migration `0010` adds refund and fulfillment persistence. It does not implement
+their business commands; the protocol below is mandatory for runtime writers.
 
 `payment_attempts` stores merchant UUID attempt/idempotency references and an
 optional opaque provider transaction reference. The partial unique index blocks
@@ -318,3 +315,95 @@ uniqueness, commit evidence, receipt guards, projections and role boundaries.
 It does not prove real callback authentication, crash recovery, expiry races,
 history loss, refunds or fulfillment; SP-01 and integrated M4 acceptance remain
 release gates.
+
+## M4 refund and fulfillment protocol (#15, migration 0010)
+
+All identifiers are merchant UUIDs except opaque provider references. All times
+are UTC; money is positive bigint VND. SQL migration 0010 is authoritative for
+constraints, grants, triggers and views. The Drizzle table declarations expose
+columns; the 0010 snapshot and full Drizzle constraint metadata still require
+regeneration/review before generating another migration.
+
+`refund_obligations`: `id`, unique `receipt_id`, immutable `amount_vnd`,
+`currency`, `reason_code` (`LATE`, `EXCESS`, `MISMATCH`,
+`PAID_CANCELLATION`, `FAILED_DELIVERY`), `status` (`REQUIRED`, `APPROVED`,
+`PROCESSING`, `VERIFYING`, `FAILED`, `CONFIRMED`), `approved_by`,
+`approved_at`, `approval_reason`, `version`, `created_at`, `updated_at`.
+Insert one REQUIRED obligation in the same transaction as each distinct
+verified LATE/EXCESS/MISMATCH receipt. For a settlement receipt, cancel the
+eligible paid order first in the same transaction; create the full obligation
+only for pre-handover cancellation or an entirely inspected failed-delivery
+closure. The database checks the cancelled settled order, not which of those
+two workflows occurred. MANUAL receipts are not refundable until a reviewed
+evidence-resolution design exists. Approval and each retry require Admin,
+reason and audit; overwrite approval fields only when recording a new approval
+and retain all approvals in immutable audit events.
+
+`refund_attempts`: `id`, `refund_id`, unique UUID `attempt_ref` and
+`idempotency_key`, optional unique opaque `provider_ref`, `status` (`CREATED`,
+`PENDING`, `VERIFYING`, `SUCCEEDED`, `FAILED`), `evidence_source` (`WEBHOOK`
+or `QUERY`), opaque `evidence_ref`, SHA-256 `evidence_fingerprint`,
+`finished_at`, `version`, `created_at`, `updated_at`. Persist attempt/ref/key
+before network I/O. Provider UNKNOWN or timeout means VERIFYING; query the
+same reference, never start another attempt. Terminal SUCCEEDED/FAILED requires
+verified evidence, all three evidence fields and `finished_at`; terminal rows
+cannot be edited. Only authoritative FAILED with no confirmation and a new
+Admin approval permits another attempt. Partial unique index blocks simultaneous
+active/unknown/succeeded attempts, but does not enforce retry approval.
+
+`confirmed_refunds`: `id`, unique `refund_id`, unique `attempt_id`, unique
+`provider_refund_ref`, `amount_vnd`, `currency`, `provider_effective_at`,
+`confirmed_at`. After authenticated evidence verify original receipt, full
+amount, currency and reference, set attempt SUCCEEDED and insert this immutable
+row once in the same transaction, then set obligation CONFIRMED. The provider
+refund reference must equal the attempt's `provider_ref`. Never infer money
+movement from APPROVED/PROCESSING/VERIFYING/FAILED. Preserve the original
+SETTLED payment obligation. Status transitions, provider authentication,
+replay and audit are writer responsibilities.
+
+`shipments`: `id`, unique `order_id`, `status` (`NOT_PREPARED`, `PREPARING`,
+`PACKED`, `HANDED_OVER`, `FAILED`, `RETURN_RECEIVED`, `DELIVERED`), optional
+`tracking_ref`, `handed_over_at`, `delivered_at`, `version`, `created_at`,
+`updated_at`. First handover requires paid settled order, PACKED, active
+reservations and no pending cancellation; atomically consume each reservation
+and stock with existing CONSUME effect. Retry FAILED to HANDED_OVER only before
+any physical return and never consume again. Delivery sets immutable delivery
+time and order COMPLETED atomically. Shipment state must remain frozen on
+pre-handover cancellation. DB timestamp guards do not implement these
+cross-state rules.
+
+`shipment_events`: immutable `id`, `shipment_id`, unique operation
+`effect_ref`, `from_status`, `to_status`, `actor_id`, optional `reason`,
+`occurred_at`. `return_inspections`: immutable `id`, `shipment_id`, unique
+`effect_ref`, `actor_id`, `inspected_at`. `return_inspection_lines`:
+immutable `id`, `inspection_id`, `order_line_id`, `sellable_quantity`,
+`unsellable_quantity`, `reason`; one line per inspection/order line. Database
+serializes on shipment and limits cumulative inspection to the consumed
+reservation quantity. For each positive sellable quantity, lock the balance and
+insert one stock movement with `effect_type='RETURN'`, `effect_ref` equal to
+inspection line ID, delta physical `+sellable_quantity`, delta reserved 0;
+unsellable has no stock effect. Failed delivery itself has no stock effect.
+Only mark RETURN_RECEIVED when every order line is fully accounted; only
+Admin may close it and create the settlement refund. Validate effect code
+against the stock movement constraint before integration.
+
+`cancellation_requests`: `id`, `order_id`, `requested_by`, `request_reason`,
+`status` (`PENDING`, `APPROVED`, `REJECTED`, `SUPERSEDED`), `decided_by`,
+`decision_reason`, `decided_at`, `version`, `created_at`, `updated_at`.
+At most one PENDING per order; terminal decisions are immutable. Lock order
+and request for handover/decision races; pending blocks handover, not stock
+release. Approve only eligible confirmed/processing orders and release once;
+reject leaves order unchanged. Supersede atomically if another valid action
+terminates the order. Ownership, role checks and request eligibility remain
+writer guards.
+
+For every mutation, follow A02 lock order, use the existing durable operation
+key, audit, business event and outbox, then call `record_changes` once as the
+last operation. Journal `shipment` keyed by shipment ID and current version;
+`refund` is keyed by **confirmed_refunds.id** at version 1, not obligation ID.
+Extractor `refund_projection(id,receipt_id,amount_vnd,currency,confirmed_at)`
+and `shipment_projection(id,order_id,status,handed_over_at,delivered_at,version,
+created_at,updated_at)` exclude provider references, actors, tracking and all
+freeform reasons. Runtime and mock-provider roles are not extractor roles.
+Never put PII, raw callbacks or freeform reasons in journal, projections,
+outbox payloads or logs. No business route or provider call is added here.
