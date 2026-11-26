@@ -1,6 +1,6 @@
 requirement_id,fr_acceptance_suffix,spec_id,adr_id,test_id,milestone,suite,path,status,evidence_path,reason
-FR-01,FR-01.A,S12,ADR-02,T01,M1,integration,,planned,,
-FR-01,FR-01.A,S12,ADR-02,T28,M1,integration,,planned,,
+FR-01,FR-01.A,S12,ADR-02,T01,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m1.md,
+FR-01,FR-01.A,S12,ADR-02,T28,M1,integration,tests/e2e/m1/live.mjs,passed,docs/evidence/m1.md,
 FR-01,FR-01.A,S12,ADR-02,T57,M1,integration,,planned,,
 FR-01,FR-01.B,S12,ADR-02,T57,M1,integration,,planned,,
 FR-01,FR-01.B,S12,ADR-02,AX-04,M1,integration,,planned,,
