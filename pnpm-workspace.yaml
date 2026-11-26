@@ -2,3 +2,4 @@ packages:
   - apps/*
   - packages/*
   - infra/apphost
+  - tests/e2e

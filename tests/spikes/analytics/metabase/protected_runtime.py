@@ -114,7 +114,7 @@ def main() -> None:
     host_port = None
     try:
         pinned_image = f"{IMAGE}@{IMAGE_DIGEST}"
-        docker("image", "inspect", PG_IMAGE)
+        docker("pull", pinned_image)
         inspect = json.loads(docker("image", "inspect", pinned_image))[0]
         digests = inspect.get("RepoDigests", [])
         if not any(item.endswith("@" + IMAGE_DIGEST) for item in digests):
@@ -130,7 +130,6 @@ def main() -> None:
         docker(
             "run",
             "-d",
-            "--pull=never",
             "--name",
             names["source"],
             "--network",
@@ -159,7 +158,6 @@ def main() -> None:
             "-d",
             "--name",
             names["meta"],
-            "--pull=never",
             "--network",
             names["net"],
             "--network-alias",
@@ -293,7 +291,6 @@ GRANT SELECT ON published.daily_sales TO bi_reader;
         docker(
             "run",
             "-d",
-            "--pull=never",
             "--name",
             names["mb"],
             "--network",

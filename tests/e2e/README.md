@@ -6,16 +6,15 @@ From the repository root, with Node 24.22.3 and pnpm 10.27.0:
 
 ```sh
 pnpm install --frozen-lockfile
-npm install --prefix tests/e2e --ignore-scripts --no-package-lock --no-audit --no-fund
 pnpm --filter @mec/config build
 pnpm --filter @mec/merchant-api build
 pnpm --filter @mec/storefront build
 pnpm --filter @mec/admin build
-npx --prefix tests/e2e playwright-core install chromium
-npm --prefix tests/e2e run smoke
+pnpm --filter mec-shell-browser-smoke exec playwright-core install chromium
+pnpm test:e2e
 ```
 
-The standalone package pins `playwright-core` 1.64.1 (no npm dependencies); it pins Chromium revision 1248, version 156.0.8078.4. The test asserts the launched browser version. The install command reuses the Playwright cache when present. Windows uses `%LOCALAPPDATA%\ms-playwright`; Linux uses `~/.cache/ms-playwright`. On Linux, browser OS packages may additionally require the Playwright `install-deps chromium` command. Host processes and browser contexts are disposable; no Docker resources or AppHost are used. Ephemeral-port selection for Next/Vite has a small release/rebind race; a collision fails the run.
+The workspace package pins `playwright-core` 1.64.1 (no npm dependencies); it pins Chromium revision 1248, version 156.0.8078.4. The test asserts the launched browser version. The install command reuses the Playwright cache when present. Windows uses `%LOCALAPPDATA%\ms-playwright`; Linux uses `~/.cache/ms-playwright`. On Linux, browser OS packages may additionally require the Playwright `install-deps chromium` command. Host processes and browser contexts are disposable; no Docker resources or AppHost are used. Ephemeral-port selection for Next/Vite has a small release/rebind race; a collision fails the run.
 
 This tests representative internal paths with `Accept: application/json`, not a complete security assessment. Vite preview may return its SPA shell for HTML navigation to unknown paths; a JSON 404 is not proof of an HTTP 404 for every navigation. No merchant proxy exists in these shells, so future allowlist, internal-service authorization, proxy routing and business journeys remain unverified. The sentinel detects only forwarding to the configured upstream, and browser observation covers the exercised paths, not arbitrary server egress. Readiness with a migrated database and contract lint/generation are separate SC-T04 checks; full accessibility, permission, error, and M6 journey acceptance remain open.
 

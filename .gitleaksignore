@@ -1,0 +1,2 @@
+# Historical false positive on an environment-property reference, with no literal credential.
+8864fca74a227d7e434cbe8a483b9b678e82aa6a:infra/object-storage/s3.mjs:generic-api-key:18

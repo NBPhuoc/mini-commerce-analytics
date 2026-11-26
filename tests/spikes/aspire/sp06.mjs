@@ -1,6 +1,8 @@
 const assert = (await import('node:assert/strict')).default;
 const { spawnSync } = await import('node:child_process');
 const { randomBytes } = await import('node:crypto');
+const { createConnection } = await import('node:net');
+const { createInterface } = await import('node:readline');
 const { setTimeout: delay } = await import('node:timers/promises');
 const { config, expect, request } =
   await import('../../../infra/object-storage/s3.mjs');
@@ -229,6 +231,66 @@ function verifyStorage(resources) {
     }),
   );
 }
+async function verifyMailpit({ urls }) {
+  const smtp = new URL(urls.find(({ name }) => name === 'smtp').url);
+  const http = urls.find(({ name }) => name === 'http').url;
+  const subject = 'g3-smoke-' + token();
+  const socket = createConnection({
+    host: '127.0.0.1',
+    port: Number(smtp.port),
+  });
+  socket.setTimeout(5000, () =>
+    socket.destroy(new Error('Mailpit SMTP timed out')),
+  );
+  const replies = createInterface({ input: socket, crlfDelay: Infinity });
+  const lines = replies[Symbol.asyncIterator]();
+  async function reply(expected) {
+    for (;;) {
+      const { value, done } = await lines.next();
+      assert(!done, 'Mailpit closed SMTP before replying');
+      assert.equal(
+        Number(value.slice(0, 3)),
+        expected,
+        'unexpected Mailpit SMTP status',
+      );
+      if (value[3] !== '-') return;
+    }
+  }
+  try {
+    await reply(220);
+    for (const [command, status] of [
+      ['EHLO local.invalid', 250],
+      ['MAIL FROM:<sender@local.invalid>', 250],
+      ['RCPT TO:<recipient@local.invalid>', 250],
+      ['DATA', 354],
+      ['Subject: ' + subject + '\r\n\r\nG3 synthetic smoke\r\n.', 250],
+      ['QUIT', 221],
+    ]) {
+      socket.write(command + '\r\n');
+      await reply(status);
+    }
+  } finally {
+    replies.close();
+    socket.destroy();
+  }
+  await until(
+    'Mailpit SMTP delivery',
+    async () => {
+      const response = await fetch(http + '/api/v1/messages', {
+        signal: AbortSignal.timeout(3000),
+      });
+      return (
+        response.ok &&
+        (await response.json()).messages.some(
+          (message) => message.Subject === subject,
+        )
+      );
+    },
+    15,
+  );
+  console.log('Mailpit received the synthetic SMTP message');
+}
+
 async function verifyFull(resources) {
   const code = resources['dagster-code'].name;
   const daemon = resources['dagster-daemon'].name;
@@ -295,6 +357,7 @@ try {
   const resources = await start();
   verifyStorage(resources);
   await verifyTrace(resources);
+  await verifyMailpit(resources.mailpit);
   if (profile === 'full') await verifyFull(resources);
   const bytes = randomBytes(1091);
   const path = `/mec-media/sp06-restart-${token()}`;

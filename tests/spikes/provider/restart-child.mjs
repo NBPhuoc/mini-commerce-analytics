@@ -41,7 +41,8 @@ const server = createServer(async (req, res) => {
       return send(res, result.rowCount ? 200 : 404, result.rows[0] ?? {});
     }
     if (req.method === 'POST' && req.url === '/fixture/commit') {
-      if (req.headers.authorization !== `Bearer ${config.control}`) return send(res, 403);
+      if (req.headers.authorization !== `Bearer ${config.control}`)
+        return send(res, 403);
       const client = await provider.connect();
       try {
         await client.query('BEGIN');
@@ -63,23 +64,31 @@ const server = createServer(async (req, res) => {
       return send(res, 200);
     }
     if (req.method === 'POST' && req.url === '/fixture/sweep') {
-      if (req.headers.authorization !== `Bearer ${config.control}`) return send(res, 403);
+      if (req.headers.authorization !== `Bearer ${config.control}`)
+        return send(res, 403);
       const pending = await provider.query(
         'SELECT event_id, attempt_ref FROM mock_payment.outbox WHERE event_id=$1 AND NOT delivered',
         [config.event],
       );
       for (const row of pending.rows) {
-        const raw = JSON.stringify({ id: row.event_id, ref: row.attempt_ref, version: 2 });
-        const timestamp = Math.floor(Date.now() / 1000).toString();
-        const response = await fetch(`http://127.0.0.1:${server.address().port}/webhook`, {
-          method: 'POST',
-          headers: {
-            'x-mock-timestamp': timestamp,
-            'x-mock-signature': sign(timestamp, raw),
-          },
-          body: raw,
-          signal: AbortSignal.timeout(5000),
+        const raw = JSON.stringify({
+          id: row.event_id,
+          ref: row.attempt_ref,
+          version: 2,
         });
+        const timestamp = Math.floor(Date.now() / 1000).toString();
+        const response = await fetch(
+          `http://127.0.0.1:${server.address().port}/webhook`,
+          {
+            method: 'POST',
+            headers: {
+              'x-mock-timestamp': timestamp,
+              'x-mock-signature': sign(timestamp, raw),
+            },
+            body: raw,
+            signal: AbortSignal.timeout(5000),
+          },
+        );
         if (response.status !== 200) throw new Error('callback failed');
         await provider.query(
           'UPDATE mock_payment.outbox SET delivered=true WHERE event_id=$1',
@@ -101,8 +110,12 @@ const server = createServer(async (req, res) => {
         Math.abs(Date.now() / 1000 - Number(timestamp)) > 300 ||
         typeof signature !== 'string' ||
         !/^[a-f0-9]{64}$/.test(signature) ||
-        !timingSafeEqual(Buffer.from(signature, 'hex'), Buffer.from(sign(timestamp, raw), 'hex'))
-      ) return send(res, 403);
+        !timingSafeEqual(
+          Buffer.from(signature, 'hex'),
+          Buffer.from(sign(timestamp, raw), 'hex'),
+        )
+      )
+        return send(res, 403);
       const event = JSON.parse(raw);
       const client = await merchant.connect();
       try {
@@ -131,5 +144,7 @@ const server = createServer(async (req, res) => {
   }
 });
 server.listen(0, '127.0.0.1', () => {
-  console.log(JSON.stringify({ pid: process.pid, port: server.address().port }));
+  console.log(
+    JSON.stringify({ pid: process.pid, port: server.address().port }),
+  );
 });

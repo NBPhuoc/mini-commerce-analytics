@@ -44,8 +44,20 @@ function resetFixtureTarget(database, fixtureDatabase, destroy) {
 
 function psql(container, database, sql) {
   return docker(
-    'exec', '-i', container, 'psql', '-X', '-v', 'ON_ERROR_STOP=1',
-    '-U', 'postgres', '-d', database, '-At', '-c', sql,
+    'exec',
+    '-i',
+    container,
+    'psql',
+    '-X',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-U',
+    'postgres',
+    '-d',
+    database,
+    '-At',
+    '-c',
+    sql,
   ).trim();
 }
 
@@ -55,10 +67,16 @@ function createDatabase(container, database) {
 
 function start(name) {
   docker(
-    'run', '-d', '--name', name,
-    '--platform', pins.images.postgres.platform,
-    '--tmpfs', '/var/lib/postgresql/data:rw,noexec,nosuid,size=512m',
-    '-e', 'POSTGRES_PASSWORD',
+    'run',
+    '-d',
+    '--name',
+    name,
+    '--platform',
+    pins.images.postgres.platform,
+    '--tmpfs',
+    '/var/lib/postgresql/data:rw,noexec,nosuid,size=512m',
+    '-e',
+    'POSTGRES_PASSWORD',
     image,
   );
   started.add(name);
@@ -66,9 +84,15 @@ function start(name) {
 
 function ready(name) {
   for (let attempt = 0; attempt < 60; attempt += 1) {
-    const result = spawnSync('docker', ['exec', name, 'pg_isready', '-U', 'postgres'], {
-      encoding: 'utf8', timeout: 5_000, maxBuffer: 1024 * 1024,
-    });
+    const result = spawnSync(
+      'docker',
+      ['exec', name, 'pg_isready', '-U', 'postgres'],
+      {
+        encoding: 'utf8',
+        timeout: 5_000,
+        maxBuffer: 1024 * 1024,
+      },
+    );
     if (result.status === 0) return;
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
   }
@@ -81,50 +105,126 @@ try {
   ready(source);
   ready(target);
   createDatabase(source, sourceDb);
-  psql(source, sourceDb, `CREATE TABLE recovery_sample (id integer PRIMARY KEY, payload text NOT NULL); INSERT INTO recovery_sample VALUES (1, 'synthetic-sample-${suffix}');`);
+  psql(
+    source,
+    sourceDb,
+    `CREATE TABLE recovery_sample (id integer PRIMARY KEY, payload text NOT NULL); INSERT INTO recovery_sample VALUES (1, 'synthetic-sample-${suffix}');`,
+  );
 
-  archive = spawnSync('docker', ['exec', source, 'pg_dump', '-U', 'postgres', '-Fc', '-d', sourceDb], {
-    encoding: null, timeout: 120_000, maxBuffer: 16 * 1024 * 1024,
-  });
+  archive = spawnSync(
+    'docker',
+    ['exec', source, 'pg_dump', '-U', 'postgres', '-Fc', '-d', sourceDb],
+    {
+      encoding: null,
+      timeout: 120_000,
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
   if (archive.error) throw archive.error;
-  assert.equal(archive.status, 0, `pg_dump failed: ${archive.stderr?.toString()}`);
+  assert.equal(
+    archive.status,
+    0,
+    `pg_dump failed: ${archive.stderr?.toString()}`,
+  );
   archive = archive.stdout;
   assert.ok(archive.length > 0, 'pg_dump emitted an empty archive');
 
   for (const database of [restoreA, restoreB]) {
     createDatabase(target, database);
-    docker('exec', '-i', target, 'pg_restore', '-U', 'postgres', '-d', database, '--no-owner', '--no-privileges');
+    docker(
+      'exec',
+      '-i',
+      target,
+      'pg_restore',
+      '-U',
+      'postgres',
+      '-d',
+      database,
+      '--no-owner',
+      '--no-privileges',
+    );
   }
   const expected = `1|synthetic-sample-${suffix}`;
-  assert.equal(psql(target, restoreA, 'SELECT id || \'|\' || payload FROM recovery_sample'), expected);
-  assert.equal(psql(target, restoreB, 'SELECT id || \'|\' || payload FROM recovery_sample'), expected);
-  assert.equal(psql(source, sourceDb, 'SELECT id || \'|\' || payload FROM recovery_sample'), expected);
+  assert.equal(
+    psql(target, restoreA, "SELECT id || '|' || payload FROM recovery_sample"),
+    expected,
+  );
+  assert.equal(
+    psql(target, restoreB, "SELECT id || '|' || payload FROM recovery_sample"),
+    expected,
+  );
+  assert.equal(
+    psql(source, sourceDb, "SELECT id || '|' || payload FROM recovery_sample"),
+    expected,
+  );
 
-  psql(target, restoreA, "UPDATE recovery_sample SET payload = 'target-only-change' WHERE id = 1");
-  assert.equal(psql(target, restoreB, 'SELECT payload FROM recovery_sample'), `synthetic-sample-${suffix}`);
-  assert.equal(psql(source, sourceDb, 'SELECT payload FROM recovery_sample'), `synthetic-sample-${suffix}`);
+  psql(
+    target,
+    restoreA,
+    "UPDATE recovery_sample SET payload = 'target-only-change' WHERE id = 1",
+  );
+  assert.equal(
+    psql(target, restoreB, 'SELECT payload FROM recovery_sample'),
+    `synthetic-sample-${suffix}`,
+  );
+  assert.equal(
+    psql(source, sourceDb, 'SELECT payload FROM recovery_sample'),
+    `synthetic-sample-${suffix}`,
+  );
 
   let destructiveCalls = 0;
   assert.throws(
-    () => resetFixtureTarget('postgres', restoreA, () => { destructiveCalls += 1; }),
+    () =>
+      resetFixtureTarget('postgres', restoreA, () => {
+        destructiveCalls += 1;
+      }),
     /refusing reset outside this fixture/,
   );
-  assert.equal(destructiveCalls, 0, 'unsafe reset invoked a destructive action');
-  assert.equal(psql(target, 'postgres', 'SELECT 1'), '1', 'unsafe reset altered the protected postgres database');
-  assert.equal(psql(source, sourceDb, 'SELECT payload FROM recovery_sample'), `synthetic-sample-${suffix}`);
-  console.log(`PASS SC-T07: pinned ${pins.images.postgres.tag} PostgreSQL source + target; two isolated restores; unsafe reset refused before action; ${archive.length} archive bytes`);
+  assert.equal(
+    destructiveCalls,
+    0,
+    'unsafe reset invoked a destructive action',
+  );
+  assert.equal(
+    psql(target, 'postgres', 'SELECT 1'),
+    '1',
+    'unsafe reset altered the protected postgres database',
+  );
+  assert.equal(
+    psql(source, sourceDb, 'SELECT payload FROM recovery_sample'),
+    `synthetic-sample-${suffix}`,
+  );
+  console.log(
+    `PASS SC-T07: pinned ${pins.images.postgres.tag} PostgreSQL source + target; two isolated restores; unsafe reset refused before action; ${archive.length} archive bytes`,
+  );
 } finally {
   for (const name of [...started].reverse()) {
-    assert.ok(children.includes(name) && name.startsWith(prefix), `refusing cleanup outside fixture: ${name}`);
+    assert.ok(
+      children.includes(name) && name.startsWith(prefix),
+      `refusing cleanup outside fixture: ${name}`,
+    );
     const result = spawnSync('docker', ['rm', '-f', '-v', name], {
-      encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024,
+      encoding: 'utf8',
+      timeout: 30_000,
+      maxBuffer: 1024 * 1024,
     });
     if (result.status !== 0)
-      throw new Error(`cleanup of fixture container ${name} failed: ${result.stderr}`);
+      throw new Error(
+        `cleanup of fixture container ${name} failed: ${result.stderr}`,
+      );
   }
   for (const name of children) {
-    const inspect = spawnSync('docker', ['inspect', name], { encoding: 'utf8', timeout: 10_000 });
-    assert.notEqual(inspect.status, 0, `fixture container remains after cleanup: ${name}`);
+    const inspect = spawnSync('docker', ['inspect', name], {
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    assert.notEqual(
+      inspect.status,
+      0,
+      `fixture container remains after cleanup: ${name}`,
+    );
   }
-  console.log(`CLEANUP PASS: removed only fixture-owned containers ${[...started].join(', ')}; no pre-existing container or volume was targeted; PostgreSQL data used tmpfs`);
+  console.log(
+    `CLEANUP PASS: removed only fixture-owned containers ${[...started].join(', ')}; no pre-existing container or volume was targeted; PostgreSQL data used tmpfs`,
+  );
 }

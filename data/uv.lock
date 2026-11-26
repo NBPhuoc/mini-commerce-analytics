@@ -859,14 +859,10 @@ dependencies = [
     { name = "dagster-dbt" },
     { name = "dagster-postgres" },
     { name = "dagster-webserver" },
-    { name = "dbt-common" },
     { name = "dbt-core" },
     { name = "dbt-postgres" },
-    { name = "deepdiff" },
-    { name = "graphql-core" },
     { name = "polars" },
     { name = "psycopg", extra = ["binary"] },
-    { name = "sqlparse" },
 ]
 
 [package.dev-dependencies]
@@ -881,14 +877,10 @@ requires-dist = [
     { name = "dagster-dbt", specifier = "==0.29.31" },
     { name = "dagster-postgres", specifier = "==0.29.31" },
     { name = "dagster-webserver", specifier = "==1.13.31" },
-    { name = "dbt-common", specifier = "==1.37.5" },
     { name = "dbt-core", specifier = "==1.12.7" },
     { name = "dbt-postgres", specifier = "==1.11.0" },
-    { name = "deepdiff", specifier = "==8.6.2" },
-    { name = "graphql-core", specifier = "==3.2.12" },
     { name = "polars", specifier = "==1.35.2" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.2.12" },
-    { name = "sqlparse", specifier = "==0.6.0" },
 ]
 
 [package.metadata.requires-dev]

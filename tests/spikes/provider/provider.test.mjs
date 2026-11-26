@@ -136,7 +136,6 @@ test(
       docker(
         'run',
         '-d',
-        '--pull=never',
         '--name',
         pgName,
         '--platform',
@@ -155,7 +154,6 @@ test(
       docker(
         'run',
         '-d',
-        '--pull=never',
         '--name',
         redisName,
         '--platform',
@@ -500,12 +498,21 @@ test(
         transaction,
       };
       const startChild = async () => {
-        child = spawn(process.execPath, [path.join(import.meta.dirname, 'restart-child.mjs')], {
-          env: { ...process.env, SPIKE_CHILD_CONFIG: JSON.stringify(childConfig) },
-          stdio: ['ignore', 'pipe', 'ignore'],
-        });
+        child = spawn(
+          process.execPath,
+          [path.join(import.meta.dirname, 'restart-child.mjs')],
+          {
+            env: {
+              ...process.env,
+              SPIKE_CHILD_CONFIG: JSON.stringify(childConfig),
+            },
+            stdio: ['ignore', 'pipe', 'ignore'],
+          },
+        );
         childExit = once(child, 'exit');
-        const [output] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(10000) });
+        const [output] = await once(child.stdout, 'data', {
+          signal: AbortSignal.timeout(10000),
+        });
         const ready = JSON.parse(output.toString());
         return { ...ready, base: `http://127.0.0.1:${ready.port}` };
       };
@@ -526,12 +533,32 @@ test(
           headers: worker ? { authorization: `Bearer ${worker}` } : {},
         });
       assert.equal((await lookupChild(producer.base)).status, 403);
-      assert.equal((await lookupChild(producer.base, randomSecret())).status, 403);
-      assert.equal((await lookupChild(producer.base, childConfig.workers[1].token)).status, 404);
-      assert.equal((await lookupChild(producer.base, childConfig.workers[1].token, 'missing')).status, 404);
-      const scopedLookup = await lookupChild(producer.base, childConfig.workers[0].token);
+      assert.equal(
+        (await lookupChild(producer.base, randomSecret())).status,
+        403,
+      );
+      assert.equal(
+        (await lookupChild(producer.base, childConfig.workers[1].token)).status,
+        404,
+      );
+      assert.equal(
+        (
+          await lookupChild(
+            producer.base,
+            childConfig.workers[1].token,
+            'missing',
+          )
+        ).status,
+        404,
+      );
+      const scopedLookup = await lookupChild(
+        producer.base,
+        childConfig.workers[0].token,
+      );
       assert.equal(scopedLookup.status, 200);
-      assert.deepEqual(await scopedLookup.json(), { transaction_id: transaction });
+      assert.deepEqual(await scopedLookup.json(), {
+        transaction_id: transaction,
+      });
       await stopChild();
       assert.deepEqual(
         (
@@ -644,7 +671,9 @@ test(
 
       const consumer = await startChild();
       assert.notEqual(consumer.pid, producer.pid);
-      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), { delivered: 1 });
+      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), {
+        delivered: 1,
+      });
       assert.deepEqual(
         (
           await provider.query(
@@ -673,9 +702,16 @@ test(
         1,
       );
       // Simulate a lost delivery acknowledgement: replay the same event after inbox commit.
-      await provider.query('UPDATE mock_payment.outbox SET delivered=false WHERE event_id=$1', [eventId]);
-      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), { delivered: 1 });
-      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), { delivered: 0 });
+      await provider.query(
+        'UPDATE mock_payment.outbox SET delivered=false WHERE event_id=$1',
+        [eventId],
+      );
+      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), {
+        delivered: 1,
+      });
+      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), {
+        delivered: 0,
+      });
       assert.equal(
         (
           await merchant.query(
