@@ -196,6 +196,11 @@ class AnalyticsService implements OnApplicationShutdown {
   }
 
   async status(client: pg.PoolClient) {
+    const relation = await client.query<{ present: boolean }>(
+      "SELECT to_regclass('published.status') IS NOT NULL AS present",
+    );
+    if (!relation.rows[0]?.present)
+      return { state: 'no-data', publication: null };
     const result = await client.query(
       'SELECT current_version, cutoff_revision::text AS cutoff_revision, last_success_at, stale, source_cutoff_at FROM published.status',
     );

@@ -20,20 +20,44 @@ try {
   process.env.MERCHANT_API_BASE_URL = ctx.urls.api;
   process.env.MEC_DEMO_ADMIN_PASSWORD = ctx.adminPassword;
 
-  const read = await ctx.withAnalyticsPaused(async () => {
-    const { admin, call, productId, shop, staff } =
-      await import('../m3-live/cart-quote.mjs');
-    const bi = () =>
-      call(admin, 'GET', '/analytics/status', { token: staff.accessToken });
-    assert.equal((await bi()).status, 503);
+  const login = await fetch(new URL('/api/v1/auth/login', ctx.urls.admin), {
+    method: 'POST',
+    headers: { Origin: ctx.urls.admin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'admin@example.test',
+      password: ctx.adminPassword,
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(login.status, 200);
+  const { accessToken } = await login.json();
+  const read = (path = 'status') =>
+    fetch(new URL('/api/v1/analytics/' + path, ctx.urls.admin), {
+      headers: { Authorization: 'Bearer ' + accessToken },
+      signal: AbortSignal.timeout(12_000),
+    });
+  const empty = await read();
+  assert.equal(empty.status, 200);
+  assert.deepEqual(await empty.json(), { state: 'no-data', publication: null });
+  const emptyOrders = await read('orders?from=2026-01-01&to=2026-01-02');
+  assert.equal(emptyOrders.status, 200);
+  assert.deepEqual(await emptyOrders.json(), {
+    state: 'no-data',
+    publication: null,
+    dataState: 'no-data',
+    items: [],
+  });
+
+  await ctx.withAnalyticsPaused(async () => {
+    assert.equal((await read()).status, 503);
+    const { call, productId, shop } = await import('../m3-live/cart-quote.mjs');
     assert.equal(
       (await call(shop, 'GET', '/products/' + productId)).status,
       200,
     );
     const { observed } = await import('../m4-commerce/run.mjs');
     assert.equal(observed.status, 'COMPLETED');
-    assert.equal((await bi()).status, 503);
-    return bi;
+    assert.equal((await read()).status, 503);
   });
   ctx.docker(
     [
@@ -51,8 +75,9 @@ try {
   );
   const current = await read();
   assert.equal(current.status, 200);
-  assert.equal(current.data.state, 'current');
-  assert(BigInt(current.data.publication.cutoffRevision) > 0n);
+  const publication = await current.json();
+  assert.equal(publication.state, 'current');
+  assert(BigInt(publication.publication.cutoffRevision) > 0n);
   console.log(
     'PASS T46 real BI database outage left catalog, checkout, verified payment and paid fulfillment available',
   );
