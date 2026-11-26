@@ -46,6 +46,8 @@ try {
     '-d',
     '--name',
     container,
+    '--tmpfs',
+    '/var/lib/postgresql/data',
     '-e',
     'POSTGRES_PASSWORD',
     '-p',
@@ -227,12 +229,42 @@ try {
     return { status: r.status, body: await r.json() };
   }
   const unpaid = await order(false);
-  for (const action of ['confirm', 'prepare', 'pack', 'handover', 'deliver'])
-    assert.equal(
-      (await command(unpaid.id, action, operator, { expectedVersion: '1' }))
-        .body.code,
-      'INVALID_TRANSITION',
-    );
+  const unpaidState = async () =>
+    (
+      await admin.query(
+        `SELECT o.status,o.version::text,p.status AS payment,r.status AS reservation,
+         b.physical,b.reserved,
+         (SELECT count(*)::int FROM merchant.shipments WHERE order_id=o.id) AS shipments,
+         (SELECT count(*)::int FROM merchant.business_events WHERE order_id=o.id) AS events,
+         (SELECT count(*)::int FROM merchant.stock_movements WHERE sku_id=$3) AS stock_movements,
+         (SELECT count(*)::int FROM merchant.receipts WHERE obligation_id=p.id) AS receipts
+        FROM merchant.orders o JOIN merchant.payment_obligations p ON p.order_id=o.id
+        JOIN merchant.reservations r ON r.id=$2 JOIN merchant.inventory_balances b ON b.sku_id=$3
+        WHERE o.id=$1`,
+        [unpaid.id, unpaid.reservation, sku],
+      )
+    ).rows[0];
+  const before = await unpaidState();
+  assert.deepEqual(before, {
+    status: 'AWAITING_PAYMENT',
+    version: '1',
+    payment: 'UNPAID',
+    reservation: 'ACTIVE',
+    physical: 10,
+    reserved: 1,
+    shipments: 0,
+    events: 0,
+    stock_movements: 0,
+    receipts: 0,
+  });
+  for (const action of ['confirm', 'prepare', 'pack', 'handover', 'deliver']) {
+    const denied = await command(unpaid.id, action, operator, {
+      expectedVersion: '1',
+    });
+    assert.equal(denied.status, 409);
+    assert.equal(denied.body.code, 'INVALID_TRANSITION');
+    assert.deepEqual(await unpaidState(), before, action);
+  }
   assert.equal(
     (await command(unpaid.id, 'confirm', analyst, { expectedVersion: '1' }))
       .status,

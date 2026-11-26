@@ -48,6 +48,8 @@ try {
     '-d',
     '--name',
     container,
+    '--tmpfs',
+    '/var/lib/postgresql/data',
     '-e',
     'POSTGRES_PASSWORD',
     '-p',
@@ -239,10 +241,31 @@ try {
     (await quote({ ...base, total: '1' })).body.code,
     'INVALID_INPUT',
   );
+  async function orderEffects() {
+    return (
+      await admin.query(
+        `SELECT (SELECT count(*)::int FROM merchant.orders) AS orders,
+        (SELECT count(*)::int FROM merchant.reservations) AS reservations,
+        (SELECT count(*)::int FROM merchant.stock_movements) AS movements,
+        (SELECT count(*)::int FROM merchant.payment_attempts) AS attempts,
+        (SELECT count(*)::int FROM merchant.receipts) AS receipts,
+        (SELECT count(*)::int FROM mock_payment.transactions) AS transactions`,
+      )
+    ).rows[0];
+  }
+  const empty = {
+    orders: 0,
+    reservations: 0,
+    movements: 0,
+    attempts: 0,
+    receipts: 0,
+    transactions: 0,
+  };
   assert.equal(
     (await quote({ ...base, paymentMethod: 'COD' })).body.code,
     'INVALID_INPUT',
   );
+  assert.deepEqual(await orderEffects(), empty);
   await admin.query(
     'UPDATE merchant.skus SET price_vnd=150, version=version+1 WHERE id=$1',
     [sku],
@@ -288,6 +311,7 @@ try {
     'UPDATE merchant.store_settings SET shipping_fee_vnd=0,version=version+1',
   );
   assert.equal((await quote(next)).body.code, 'ZERO_TOTAL_NOT_ALLOWED');
+  assert.deepEqual(await orderEffects(), empty);
   const effects = await admin.query(
     'SELECT (SELECT count(*) FROM merchant.checkout_quotes)::int AS quotes, (SELECT count(*) FROM merchant.stock_movements)::int AS movements, (SELECT count(*) FROM merchant.reservations)::int AS reservations, (SELECT reserved FROM merchant.inventory_balances WHERE sku_id=$1) AS reserved',
     [sku],

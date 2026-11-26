@@ -199,6 +199,28 @@ try {
     quoteVersion: '1',
     confirmFingerprint: body.fingerprint,
   }));
+  const unsupported = await request(
+    orderUrl,
+    customers[0],
+    { ...bodies[0], paymentMethod: 'COD' },
+    randomUUID(),
+  );
+  assert.equal(unsupported.status, 400);
+  assert.equal(unsupported.body.code, 'INVALID_INPUT');
+  const rejected = await admin.query(
+    `SELECT (SELECT count(*)::int FROM merchant.orders) AS orders,
+       (SELECT count(*)::int FROM merchant.reservations) AS reservations,
+       (SELECT count(*)::int FROM merchant.stock_movements) AS movements,
+       (SELECT count(*)::int FROM merchant.payment_obligations) AS obligations,
+       (SELECT count(*)::int FROM mock_payment.transactions) AS provider_transactions`,
+  );
+  assert.deepEqual(rejected.rows[0], {
+    orders: 0,
+    reservations: 0,
+    movements: 0,
+    obligations: 0,
+    provider_transactions: 0,
+  });
   const results = await Promise.all(
     customers.map((c, i) => request(orderUrl, c, bodies[i], keys[i])),
   );
