@@ -33,6 +33,10 @@ export type CatalogResult = {
   changes?: CatalogChange[];
 };
 
+function fingerprintOf(payload: Record<string, unknown>): string {
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+}
+
 @Injectable()
 export class CatalogCommands {
   constructor(
@@ -52,6 +56,32 @@ export class CatalogCommands {
     return drizzle(this.pool);
   }
 
+  async committedResult(
+    authorization: string | undefined,
+    key: string,
+    action: string,
+    payload: Record<string, unknown>,
+  ): Promise<CatalogResult | undefined> {
+    const actor = await this.requireActor(authorization);
+    const [previous] = await this.db()
+      .select()
+      .from(operationKeys)
+      .where(
+        and(
+          eq(operationKeys.actorId, actor.accountId),
+          eq(operationKeys.action, action),
+          eq(operationKeys.key, key.toLowerCase()),
+        ),
+      );
+    if (!previous) return undefined;
+    if (previous.fingerprint !== fingerprintOf(payload))
+      catalogError('IDEMPOTENCY_CONFLICT', 409);
+    if (!previous.resultBody) throw unavailable();
+    const result = previous.resultBody as CatalogResult;
+    if (result.error) catalogError(result.error, result.status);
+    return result;
+  }
+
   async run(
     authorization: string | undefined,
     key: string | undefined,
@@ -65,9 +95,7 @@ export class CatalogCommands {
     const actor = await this.requireActor(authorization);
     if (!key || !catalogUuid.test(key)) catalogError('INVALID_INPUT', 400);
     const operationKey = key.toLowerCase();
-    const fingerprint = createHash('sha256')
-      .update(JSON.stringify(payload))
-      .digest('hex');
+    const fingerprint = fingerprintOf(payload);
 
     const output = await this.db().transaction(async (tx) => {
       const lock = actor.accountId + ':' + action + ':' + operationKey;
