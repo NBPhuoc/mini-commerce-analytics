@@ -1,0 +1,271 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import pins from '../../../infra/versions.lock.json' with { type: 'json' };
+import pg from '../../../apps/merchant-api/node_modules/pg/lib/index.js';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const secret = () => randomBytes(24).toString('hex');
+const passwords = Object.fromEntries(
+  [
+    'postgres',
+    'merchant_migrator',
+    'merchant_runtime',
+    'merchant_extractor',
+    'mock_migrator',
+    'mock_runtime',
+  ].map((role) => [role, secret()]),
+);
+const container = `mec-m2-inventory-${randomBytes(8).toString('hex')}`;
+const docker = (...args) => {
+  const result = spawnSync('docker', args, {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, POSTGRES_PASSWORD: passwords.postgres },
+  });
+  if (result.status !== 0)
+    throw new Error(`docker ${args[0]} failed: ${result.stderr}`);
+  return result.stdout.trim();
+};
+const run = (file, env) => {
+  const result = spawnSync(process.execPath, [file], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+  if (result.status !== 0) throw new Error(`${file} failed: ${result.stderr}`);
+};
+const url = (role, port) =>
+  `postgresql://${role}:${passwords[role]}@127.0.0.1:${port}/postgres`;
+let started = false,
+  admin,
+  app;
+try {
+  const image = pins.images.postgres;
+  docker(
+    'run',
+    '-d',
+    '--name',
+    container,
+    '-e',
+    'POSTGRES_PASSWORD',
+    '-p',
+    '127.0.0.1::5432',
+    `${image.repository}:${image.tag}@${image.digest}`,
+  );
+  started = true;
+  const port = docker('port', container, '5432/tcp').split(':').at(-1);
+  const adminUrl = url('postgres', port);
+  for (let attempt = 0; attempt < 60; attempt++) {
+    admin = new pg.Client({ connectionString: adminUrl });
+    try {
+      await admin.connect();
+      break;
+    } catch (e) {
+      await admin.end().catch(() => {});
+      admin = undefined;
+      if (attempt === 59) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  const env = {
+    APP_ENV: 'test',
+    BOOTSTRAP_ADMIN_DATABASE_URL: adminUrl,
+    MERCHANT_MIGRATOR_PASSWORD: passwords.merchant_migrator,
+    MERCHANT_RUNTIME_PASSWORD: passwords.merchant_runtime,
+    MERCHANT_EXTRACTOR_PASSWORD: passwords.merchant_extractor,
+    MOCK_MIGRATOR_PASSWORD: passwords.mock_migrator,
+    MOCK_RUNTIME_PASSWORD: passwords.mock_runtime,
+  };
+  run('infra/postgres/oltp/bootstrap.mjs', env);
+  run('scripts/migrate.mjs', {
+    ...env,
+    MERCHANT_MIGRATOR_DATABASE_URL: url('merchant_migrator', port),
+    MOCK_MIGRATOR_DATABASE_URL: url('mock_migrator', port),
+  });
+  process.env.APP_ENV = 'test';
+  process.env.MERCHANT_DATABASE_URL = url('merchant_runtime', port);
+  process.env.JWT_SECRET = randomBytes(32).toString('hex');
+  process.env.JWT_ISSUER = 'm2-inventory-fixture';
+  process.env.JWT_AUDIENCE = 'm2-inventory-fixture';
+  const { NestFactory } =
+    await import('../../../apps/merchant-api/node_modules/@nestjs/core/index.js');
+  const { InventoryModule } =
+    await import('../../../apps/merchant-api/dist/modules/inventory/inventory.module.js');
+  const { signAccessToken } =
+    await import('../../../apps/merchant-api/dist/modules/identity/identity-token.js');
+  const makeActor = async (role) => {
+    const id = randomUUID();
+    await admin.query(
+      "INSERT INTO merchant.accounts (id,email_normalized,password_hash,display_name) VALUES ($1,$2,'synthetic','Synthetic')",
+      [id, `${id}@example.invalid`],
+    );
+    await admin.query(
+      'INSERT INTO merchant.account_roles (account_id,role_code) VALUES ($1,$2)',
+      [id, role],
+    );
+    const session = await admin.query(
+      "INSERT INTO merchant.sessions (account_id,expires_at) VALUES ($1,clock_timestamp()+interval '1 day') RETURNING id",
+      [id],
+    );
+    return { id, sessionId: session.rows[0].id };
+  };
+  const operator = await makeActor('OPERATOR');
+  const otherOperator = await makeActor('OPERATOR');
+  const customer = await makeActor('CUSTOMER');
+  const analyst = await makeActor('ANALYST');
+  const administrator = await makeActor('ADMIN');
+  const category = randomUUID(),
+    product = randomUUID(),
+    sku = randomUUID();
+  await admin.query(
+    "INSERT INTO merchant.categories (id,name) VALUES ($1,'Synthetic category')",
+    [category],
+  );
+  await admin.query(
+    "INSERT INTO merchant.products (id,category_id,name,description) VALUES ($1,$2,'Synthetic product','')",
+    [product, category],
+  );
+  await admin.query(
+    "INSERT INTO merchant.skus (id,product_id,code,attributes,price_vnd) VALUES ($1,$2,'SYNTHETIC-1','{}',100)",
+    [sku, product],
+  );
+  await admin.query(
+    'INSERT INTO merchant.inventory_balances (sku_id,physical,reserved) VALUES ($1,10,4)',
+    [sku],
+  );
+  app = await NestFactory.create(InventoryModule, { logger: false });
+  await app.listen(0, '127.0.0.1');
+  const origin = `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1/admin/inventory`;
+  const request = async (actor, path = '', body, key) => {
+    const response = await fetch(origin + path, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        authorization: `Bearer ${signAccessToken(actor.id, actor.sessionId)}`,
+        ...(body
+          ? { 'content-type': 'application/json', 'idempotency-key': key }
+          : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const command = (actor, delta, version, key = randomUUID()) =>
+    request(
+      actor,
+      `/${sku}/adjustments`,
+      {
+        deltaPhysical: delta,
+        expectedVersion: version,
+        reason: 'Synthetic stock count',
+      },
+      key,
+    );
+  assert.equal((await request(customer)).status, 403);
+  assert.equal((await request(analyst)).status, 403);
+  assert.equal((await command(customer, 1, '1')).status, 403);
+  const list = await request(operator, '?lowStock=false');
+  assert.equal(list.status, 200);
+  assert.deepEqual(
+    [
+      list.body.items[0].physical,
+      list.body.items[0].reserved,
+      list.body.items[0].available,
+      list.body.items[0].lowStockThreshold,
+    ],
+    [10, 4, 6, 5],
+  );
+  const rejectedKey = randomUUID();
+  const rejected = await command(operator, -7, '1', rejectedKey);
+  assert.equal(rejected.status, 409);
+  assert.equal(rejected.body.code, 'INSUFFICIENT_AVAILABLE');
+  assert.deepEqual(await command(operator, -7, '1', rejectedKey), rejected);
+  const key = randomUUID();
+  const first = await command(operator, -2, '1', key);
+  assert.equal(first.status, 200);
+  assert.deepEqual(
+    [
+      first.body.balance.physical,
+      first.body.balance.reserved,
+      first.body.balance.available,
+      first.body.balance.version,
+    ],
+    [8, 4, 4, '2'],
+  );
+  assert.equal(first.body.movement.effectType, 'ADJUSTMENT');
+  const race = await Promise.all([
+    command(operator, 1, '2'),
+    command(otherOperator, 1, '2'),
+  ]);
+  assert.deepEqual(race.map((x) => x.status).sort(), [200, 409]);
+  assert.deepEqual(await command(operator, -2, '1', key), first);
+  assert.equal(
+    (await command(operator, -1, '1', key)).body.code,
+    'IDEMPOTENCY_CONFLICT',
+  );
+  assert.equal((await request(operator, `/${sku}/movements`)).body.total, 2);
+  const ledger = await admin.query(
+    'SELECT physical,reserved,version::text FROM merchant.inventory_balances WHERE sku_id=$1',
+    [sku],
+  );
+  assert.deepEqual(ledger.rows[0], { physical: 9, reserved: 4, version: '3' });
+  const journal = await admin.query(
+    "SELECT revision,count(*)::int AS n FROM merchant.change_journal WHERE entity IN ('inventory_balance','stock_movement') GROUP BY revision ORDER BY revision",
+  );
+  assert.deepEqual(
+    journal.rows.map((x) => x.n),
+    [2, 2],
+  );
+  const audits = await admin.query(
+    "SELECT outcome,before_state,after_state,reason FROM merchant.audit_events WHERE action='inventory.adjust'",
+  );
+  assert(audits.rows.some((x) => x.outcome === 'INSUFFICIENT_AVAILABLE'));
+  assert(
+    audits.rows.some(
+      (x) =>
+        x.outcome === 'SUCCESS' &&
+        x.before_state &&
+        x.after_state &&
+        x.reason === null,
+    ),
+  );
+  await admin.query(
+    'REVOKE INSERT ON merchant.audit_events FROM merchant_runtime',
+  );
+  const failed = await command(operator, 1, '3');
+  assert.equal(failed.status, 500);
+  await admin.query(
+    'GRANT INSERT ON merchant.audit_events TO merchant_runtime',
+  );
+  assert.equal(
+    (
+      await admin.query(
+        'SELECT version::text FROM merchant.inventory_balances WHERE sku_id=$1',
+        [sku],
+      )
+    ).rows[0].version,
+    '3',
+  );
+  await admin.query(
+    "DELETE FROM merchant.account_roles WHERE account_id=$1 AND role_code='OPERATOR'",
+    [operator.id],
+  );
+  assert.equal((await command(operator, 1, '3')).status, 403);
+  const simultaneousKey = randomUUID();
+  const duplicates = await Promise.all([
+    command(administrator, 1, '3', simultaneousKey),
+    command(administrator, 1, '3', simultaneousKey),
+  ]);
+  assert.equal(duplicates[0].status, 200);
+  assert.deepEqual(duplicates[1], duplicates[0]);
+  assert.equal(
+    (await request(administrator, `/${sku}/movements`)).body.total,
+    3,
+  );
+  console.log('M2 inventory isolated PostgreSQL integration passed');
+} finally {
+  if (app) await app.close();
+  if (admin) await admin.end();
+  if (started) docker('rm', '-f', '-v', container);
+}
