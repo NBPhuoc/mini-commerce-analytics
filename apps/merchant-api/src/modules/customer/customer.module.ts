@@ -138,16 +138,24 @@ class CustomerController {
   ) {
     const actor = await this.actor(authorization);
     const displayName = text(object(input, ['displayName']).displayName, 120);
-    const [row] = await this.db()
-      .update(accounts)
-      .set({
-        displayName,
-        version: sql`${accounts.version} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(eq(accounts.id, actor.accountId))
-      .returning();
-    if (!row) fail('UNAUTHENTICATED', 401);
+    const row = await this.db().transaction(async (tx) => {
+      const [updated] = await tx
+        .update(accounts)
+        .set({
+          displayName,
+          version: sql`${accounts.version} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(eq(accounts.id, actor.accountId), eq(accounts.status, 'ACTIVE')),
+        )
+        .returning();
+      if (!updated) fail('UNAUTHENTICATED', 401);
+      await tx.execute(
+        sql`select merchant.record_change('customer', ${updated.id}::text, ${updated.version.toString()}::bigint, 'upsert')`,
+      );
+      return updated;
+    });
     return {
       id: row.id,
       email: row.emailNormalized,
