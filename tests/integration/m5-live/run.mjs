@@ -97,6 +97,28 @@ function runPipeline({ broken = false, fullRefresh = false } = {}) {
   });
 }
 
+function freshnessSignal() {
+  const result = spawnSync(
+    'docker',
+    ['exec', '-i', codeContainer, 'python', '-'],
+    {
+      input: `from dagster import build_sensor_context
+from mec_elt.definitions import operational_pipeline_freshness
+with build_sensor_context() as context:
+    operational_pipeline_freshness(context)`,
+      encoding: 'utf8',
+      timeout: 12000,
+      windowsHide: true,
+    },
+  );
+  assert.equal(result.status, 0, 'Could not evaluate the freshness sensor');
+  const output = result.stdout + result.stderr;
+  assert(!output.includes('pipeline_freshness_check_failed'));
+  assert(!/postgresql:\/\//u.test(output));
+  const signal = output.match(/\{"event": "pipeline_stale"[^}]+\}/u);
+  return signal ? JSON.parse(signal[0]) : undefined;
+}
+
 const owned = { token: customer.accessToken };
 const request = async (method, path, expected, body) => {
   const response = await call(shop, method, path, { ...owned, body });
@@ -502,6 +524,18 @@ assert.equal(beforeRecovery.data.publication.version, publication.version);
 const cancelled = (body) =>
   body.items.reduce((sum, row) => sum + BigInt(row.cancelledOrders), 0n);
 assert.equal(cancelled(beforeRecovery.data), 0n);
+const staleSignal = freshnessSignal();
+assert(staleSignal);
+assert.match(staleSignal.run_id, /^[0-9a-f-]{36}$/u);
+assert.deepEqual(staleSignal, {
+  event: 'pipeline_stale',
+  severity: 'error',
+  job: 'operational_pipeline_job',
+  reason: 'publication_stale',
+  action: 'inspect_pipeline_and_publication',
+  run_id: staleSignal.run_id,
+});
+
 console.log(
   'PASS M5 queryable prior publication remains visible and stale after the failed job',
 );
@@ -533,6 +567,10 @@ const afterRecovery = await call(
 );
 assert.equal(afterRecovery.status, 200);
 assert.equal(afterRecovery.data.state, 'current');
+assert.equal(freshnessSignal(), undefined);
+console.log(
+  'PASS Dagster freshness sensor reported the real stale publication with a safe run ID and cleared after recovery',
+);
 assert.notEqual(afterRecovery.data.publication.version, publication.version);
 assert(
   BigInt(afterRecovery.data.publication.cutoffRevision) >
