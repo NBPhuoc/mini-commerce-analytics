@@ -60,3 +60,5 @@ This check covers the local Storefront and Admin proxies and their shared Mercha
 ## Observed result
 
 `pnpm test:m6:proxy` passed on 27 November at `9251356` on `integration/v1-demo` with Aspire 13.6.5 and the pinned PostgreSQL image. The production-built Storefront and Admin origins both allowed the public catalog and authorized sessions, denied absent, expired, revoked and wrong-role sessions, and returned exact 404s for private paths. The shared proxy fixture verified upstream non-arrival. Captured Storefront, Admin and Merchant logs omitted the synthetic Admin password and test signing key.
+
+The restored catalog media check at diagnostic commit `b50f5ec` exposed that the shared proxy dropped `X-Content-Type-Options: nosniff` from a valid PNG. A focused HTTP fixture reproduced the loss. The response allowlist fix at `0c5e814` preserved the MIME type, header and bytes. All ten proxy tests passed. `pnpm verify` and `pnpm test:integration` passed at `1ab2064`, including the real PostgreSQL role and Redis/Mailpit checks. The pinned project Gitleaks scan from a normal clone of `1ab2064` scanned 232 commits and reported zero leaks.
