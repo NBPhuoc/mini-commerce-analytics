@@ -85,7 +85,7 @@ function allowed(method: string, pathname: string): boolean {
   if (ADDRESS.test(pathname)) return method === 'PATCH' || method === 'DELETE';
   if (ADDRESS_DEFAULT.test(pathname) || ACCOUNT_ACTION.test(pathname))
     return method === 'POST';
-  if (ACCOUNT_ROLES.test(pathname)) return method === 'PUT';
+  if (ACCOUNT_ROLES.test(pathname)) return method === 'POST';
   return false;
 }
 
@@ -105,9 +105,6 @@ async function readJsonBody(
     ?.split(';', 1)[0]
     ?.trim()
     .toLowerCase();
-  if (contentType !== 'application/json')
-    return json(415, 'UNSUPPORTED_MEDIA_TYPE');
-
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -125,6 +122,9 @@ async function readJsonBody(
   } finally {
     reader.releaseLock();
   }
+  if (size === 0) return undefined;
+  if (contentType !== 'application/json')
+    return json(415, 'UNSUPPORTED_MEDIA_TYPE');
 
   const body = new Uint8Array(size);
   let offset = 0;

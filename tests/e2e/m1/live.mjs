@@ -110,7 +110,13 @@ try {
     201,
     'Storefront address creation',
   );
+  const handleDefault = responseTo(
+    shopper,
+    '/me/addresses/' + ownAddress.id + '/default',
+    'POST',
+  );
   await shopper.getByRole('button', { name: 'Đặt mặc định' }).click();
+  await expectResponse(await handleDefault, 200, 'Set the default address');
   await shopper.getByText('(Mặc định)', { exact: false }).waitFor();
   await shopper.reload();
   await shopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();

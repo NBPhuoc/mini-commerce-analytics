@@ -179,7 +179,7 @@ function App() {
     )
       return;
     try {
-      await api(`/admin/accounts/${account.id}/roles`, 'PUT', {
+      await api(`/admin/accounts/${account.id}/roles`, 'POST', {
         roles: selected[account.id] ?? account.roles,
         reason: reason.trim(),
       });

@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { relative } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const appHost = fileURLToPath(
+  new URL('../../../infra/apphost/apphost.mts', import.meta.url),
+);
+const volume = 'mec-rustfs-m1-' + randomBytes(12).toString('hex');
+const env = {
+  ...process.env,
+  APP_PROFILE: 'core',
+  MEC_S3_VOLUME: volume,
+  MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
+};
+
+function run(executable, args, options = {}) {
+  const result = spawnSync(executable, args, {
+    cwd: root,
+    env,
+    encoding: 'utf8',
+    timeout: 240_000,
+    windowsHide: true,
+    ...options,
+  });
+  assert.equal(result.status, 0, executable + ' ' + args[0] + ' failed');
+  return result.stdout;
+}
+
+const flags = ['--non-interactive', '--nologo'];
+const aspire = (...args) =>
+  run('aspire', [...args, '--apphost', appHost, ...flags]);
+const sessions = JSON.parse(
+  run('aspire', ['ps', '--format', 'Json', ...flags]),
+);
+assert(
+  !sessions.some(
+    (session) =>
+      typeof session.appHostPath === 'string' &&
+      relative(appHost, session.appHostPath) === '',
+  ),
+  'Stop the existing Aspire session in this worktree first',
+);
+const volumes = run('docker', ['volume', 'ls', '--format', '{{.Name}}']).split(
+  /\r?\n/u,
+);
+assert(!volumes.includes(volume), 'The test volume already exists');
+
+const services = ['storefront', 'admin', 'merchant-api', 'mailpit'];
+let launched = false;
+try {
+  launched = true;
+  aspire('run', '--detach', '--isolated', '--no-build', '--format', 'Json');
+  const deadline = Date.now() + 180_000;
+  let resources;
+  while (Date.now() < deadline) {
+    resources = new Map(
+      JSON.parse(aspire('describe', '--format', 'Json')).resources.map(
+        (resource) => [resource.displayName, resource],
+      ),
+    );
+    if (
+      services.every(
+        (name) =>
+          resources.get(name)?.state === 'Running' &&
+          resources.get(name)?.healthStatus === 'Healthy',
+      )
+    )
+      break;
+    resources = undefined;
+    await delay(500);
+  }
+  assert(resources, 'M1 Aspire services did not become healthy');
+  const origin = (name) => {
+    const value = resources
+      .get(name)
+      .urls.find(({ url }) => url.startsWith('http://')).url;
+    const address = new URL(value);
+    assert(['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname));
+    return address.origin;
+  };
+  const browserEnv = {
+    ...env,
+    STOREFRONT_BASE_URL: origin('storefront'),
+    ADMIN_BASE_URL: origin('admin'),
+    MAILPIT_BASE_URL: origin('mailpit'),
+  };
+  run(process.execPath, ['tests/e2e/m1/live.mjs'], {
+    env: browserEnv,
+    stdio: 'inherit',
+  });
+} finally {
+  if (launched) {
+    aspire('stop');
+    const cleanupDeadline = Date.now() + 30_000;
+    while (
+      run('docker', ['ps', '-aq', '--filter', 'volume=' + volume]).trim() &&
+      Date.now() < cleanupDeadline
+    ) {
+      await delay(500);
+    }
+    if (
+      run('docker', ['volume', 'ls', '--format', '{{.Name}}'])
+        .split(/\r?\n/u)
+        .includes(volume)
+    ) {
+      run('docker', ['volume', 'rm', volume]);
+    }
+  }
+}

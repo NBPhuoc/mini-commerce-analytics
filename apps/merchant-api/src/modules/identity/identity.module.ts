@@ -1,8 +1,11 @@
+import { IdentityAuthController } from './identity-auth.controller.js';
+import { IdentityAuthService } from './identity-auth.service.js';
 import { Module } from '@nestjs/common';
 import { IdentityAccess } from './identity-access.service.js';
 import { IdentityDatabase, MERCHANT_POOL } from './identity-db.js';
 
 @Module({
+  controllers: [IdentityAuthController],
   providers: [
     IdentityDatabase,
     {
@@ -11,7 +14,8 @@ import { IdentityDatabase, MERCHANT_POOL } from './identity-db.js';
       useFactory: (db: IdentityDatabase) => db.pool,
     },
     IdentityAccess,
+    IdentityAuthService,
   ],
-  exports: [MERCHANT_POOL, IdentityAccess],
+  exports: [MERCHANT_POOL, IdentityAccess, IdentityAuthService],
 })
 export class IdentityModule {}

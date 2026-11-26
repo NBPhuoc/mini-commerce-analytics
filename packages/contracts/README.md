@@ -35,6 +35,9 @@ Customer only. Admin alone manages account access and reads audit; Operator
 does not gain account/role administration. Grants default-deny, and no role
 implicitly grants Analyst/DataOperator. Lock, unlock, and role changes require
 a reason, idempotency key, audit, and last-active-Admin protection.
+Successful account commands return only the account ID, status and grants.
+Replays return the same safe result. Reload the account list for the current
+profile data.
 
 Own profile/address routes use `/api/v1/me`; foreign address identifiers return
 the same generic `404 NOT_FOUND` as absent resources. Authenticated actors

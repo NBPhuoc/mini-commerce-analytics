@@ -318,9 +318,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        put?: never;
         /** Replace an account's explicit role grants, preserving last-Admin safety. */
-        put: operations["replaceAdminAccountRoles"];
-        post?: never;
+        post: operations["replaceAdminAccountRoles"];
         delete?: never;
         options?: never;
         head?: never;
@@ -438,6 +438,12 @@ export interface components {
             /** Format: email */
             email: string;
             displayName: string;
+            status: components["schemas"]["AccountStatus"];
+            roles: components["schemas"]["Role"][];
+        };
+        AdminAccountChange: {
+            /** Format: uuid */
+            id: string;
             status: components["schemas"]["AccountStatus"];
             roles: components["schemas"]["Role"][];
         };
@@ -990,7 +996,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminAccount"];
+                    "application/json": components["schemas"]["AdminAccountChange"];
                 };
             };
             400: components["responses"]["InvalidInput"];
@@ -1023,7 +1029,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminAccount"];
+                    "application/json": components["schemas"]["AdminAccountChange"];
                 };
             };
             400: components["responses"]["InvalidInput"];
@@ -1056,7 +1062,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminAccount"];
+                    "application/json": components["schemas"]["AdminAccountChange"];
                 };
             };
             400: components["responses"]["InvalidInput"];
@@ -1089,7 +1095,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminAccount"];
+                    "application/json": components["schemas"]["AdminAccountChange"];
                 };
             };
             400: components["responses"]["InvalidInput"];
@@ -1122,7 +1128,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminAccount"];
+                    "application/json": components["schemas"]["AdminAccountChange"];
                 };
             };
             400: components["responses"]["InvalidInput"];

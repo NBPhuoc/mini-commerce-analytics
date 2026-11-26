@@ -383,7 +383,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdminAccount'
+                $ref: '#/components/schemas/AdminAccountChange'
         '400':
           $ref: '#/components/responses/InvalidInput'
         '401':
@@ -417,7 +417,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdminAccount'
+                $ref: '#/components/schemas/AdminAccountChange'
         '400':
           $ref: '#/components/responses/InvalidInput'
         '401':
@@ -451,7 +451,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdminAccount'
+                $ref: '#/components/schemas/AdminAccountChange'
         '400':
           $ref: '#/components/responses/InvalidInput'
         '401':
@@ -485,7 +485,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdminAccount'
+                $ref: '#/components/schemas/AdminAccountChange'
         '400':
           $ref: '#/components/responses/InvalidInput'
         '401':
@@ -499,7 +499,7 @@ paths:
   /api/v1/admin/accounts/{accountId}/roles:
     parameters:
       - $ref: '#/components/parameters/AccountId'
-    put:
+    post:
       operationId: replaceAdminAccountRoles
       tags: [Admin access]
       summary: Replace an account's explicit role grants, preserving last-Admin safety.
@@ -519,7 +519,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AdminAccount'
+                $ref: '#/components/schemas/AdminAccountChange'
         '400':
           $ref: '#/components/responses/InvalidInput'
         '401':
@@ -784,6 +784,17 @@ components:
             items: { $ref: '#/components/schemas/Role' },
             uniqueItems: true,
           }
+    AdminAccountChange:
+      type: object
+      additionalProperties: false
+      required: [id, status, roles]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/AccountStatus' }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/Role' }
+          uniqueItems: true
     AccountPage:
       type: object
       additionalProperties: false

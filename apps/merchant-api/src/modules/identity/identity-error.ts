@@ -11,7 +11,7 @@ export function identityError(
     {
       code,
       message,
-      ...(fieldErrors ? { fieldErrors } : {}),
+      fieldErrors: fieldErrors ?? [],
       correlationId: randomUUID(),
       retryable: status === 429 || status === 503,
     },
@@ -24,3 +24,24 @@ export const unauthorized = () =>
 
 export const unavailable = () =>
   identityError(503, 'UNAVAILABLE', 'Tạm thời không thể xử lý yêu cầu.');
+
+export const conflict = () =>
+  identityError(
+    409,
+    'CONFLICT',
+    'Yêu cầu không thể hoàn tất do trạng thái hiện tại.',
+  );
+export class RateLimitError extends HttpException {
+  constructor(readonly retryAfterSeconds: number) {
+    super(
+      {
+        code: 'RATE_LIMITED',
+        message: 'Quá nhiều yêu cầu. Vui lòng thử lại sau.',
+        fieldErrors: [],
+        correlationId: randomUUID(),
+        retryable: true,
+      },
+      429,
+    );
+  }
+}
