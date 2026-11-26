@@ -1,0 +1,120 @@
+"""Run only against a disposable database. Reads the independent S05 JSON oracle."""
+import json
+import os
+import subprocess
+from decimal import Decimal
+from pathlib import Path
+
+import psycopg
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = ROOT.parent / 'elt/tests/fixtures/s05-prepaid.json'
+DATA = json.loads(FIXTURE.read_text(encoding='utf-8'))
+CONN = dict(host=os.environ['DBT_FIXTURE_HOST'], port=os.environ.get('DBT_FIXTURE_PORT', '5432'),
+            user=os.environ['DBT_FIXTURE_USER'], password=os.environ['DBT_FIXTURE_PASSWORD'],
+            dbname=os.environ['DBT_FIXTURE_DB'])
+
+
+def dbt(*args, success=True):
+    cmd = ['dbt', *args, '--project-dir', str(ROOT), '--profiles-dir', str(ROOT / 'tests/integration'),
+           '--vars', '{candidate_run_id: fixture}']
+    result = subprocess.run(cmd, check=False)
+    if (result.returncode == 0) != success:
+        raise AssertionError(f'{cmd} returned {result.returncode}')
+
+
+def insert_order(cur, order):
+    cur.execute('insert into analytics_candidate_raw.orders values (%s,%s,%s,%s,%s,%s,%s)',
+                ('fixture', order['id'], order.get('placedAt', '2026-11-26T08:00:00Z'),
+                 order.get('deliveredAt'), order['state'], 'ONLINE_MOCK', order['totalVnd']))
+    for index, line in enumerate(order.get('lines', [])):
+        cur.execute('insert into analytics_candidate_raw.order_lines values (%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+                    ('fixture', order['id'] + str(index), order['id'], line['sku'],
+                     'Historical ' + line['sku'], 'old-category', 'Old category',
+                     line['quantity'], line['quantity'] * line['unitPriceVnd']))
+
+
+def insert_receipt(cur, receipt):
+    cur.execute('insert into analytics_candidate_raw.receipts values (%s,%s,%s,%s,%s,%s)',
+                ('fixture', receipt['reference'], receipt['orderId'], receipt['confirmedAt'],
+                 receipt['amountVnd'], receipt['disposition']))
+
+
+def insert_refund(cur, refund):
+    cur.execute('insert into analytics_candidate_raw.refunds values (%s,%s,%s,%s,%s)',
+                ('fixture', refund['reference'], refund['receiptRef'], refund['confirmedAt'], refund['amountVnd']))
+
+
+def daily(cur, day):
+    cur.execute('select placed_orders, delivered_orders, completed_orders, ordered_merchandise_vnd, '
+                'delivered_merchandise_vnd, aov_vnd, collected_vnd, refunded_vnd, net_cash_vnd '
+                'from fixture_candidate.mart_daily_orders_cash where business_date = %s', (DATA['businessDays'][day],))
+    row = cur.fetchone()
+    return dict(zip(('placed', 'delivered', 'completed', 'orderedMerchandiseVnd',
+                     'deliveredMerchandiseVnd', 'aovVnd', 'collectedVnd', 'refundedVnd', 'netCashVnd'), row)) if row else {}
+
+
+def main():
+    with psycopg.connect(**CONN, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute('create schema analytics_candidate_raw')
+        cur.execute('create table analytics_candidate_raw.orders (run_id text, order_id text, placed_at timestamptz, delivered_at timestamptz, state text, payment_method text, total_vnd bigint)')
+        cur.execute('create table analytics_candidate_raw.order_lines (run_id text, line_id text, order_id text, sku_id text, sku_name text, category_id text, category_name text, quantity bigint, line_subtotal_vnd bigint)')
+        cur.execute('create table analytics_candidate_raw.receipts (run_id text, receipt_id text, order_id text, confirmed_at timestamptz, amount_vnd bigint, disposition text)')
+        cur.execute('create table analytics_candidate_raw.refunds (run_id text, refund_id text, receipt_id text, confirmed_at timestamptz, amount_vnd bigint)')
+        for order in DATA['baselineOrders']:
+            insert_order(cur, order)
+        for receipt in DATA['baselineReceipts']:
+            insert_receipt(cur, receipt)
+        for refund in DATA['baselineRefunds']:
+            insert_refund(cur, refund)
+        # Same identity in another run must not enter the selected candidate.
+        cur.execute("insert into analytics_candidate_raw.receipts select 'other', receipt_id, order_id, confirmed_at, amount_vnd, disposition from analytics_candidate_raw.receipts where receipt_id = 'capture-B'")
+        dbt('build')
+        for day, expected in DATA['expected'].items():
+            actual = daily(cur, day)
+            for key, value in expected.items():
+                if key not in ('cancelled', 'placedCohortCancelRate'):
+                    assert actual[key] == value, (day, key, actual[key], value)
+            cur.execute('select cancelled_orders, cancellation_rate from fixture_candidate.mart_daily_cancellation_cohort where business_date = %s', (DATA['businessDays'][day],))
+            cohort = cur.fetchone()
+            if expected['placed']:
+                assert cohort == (expected['cancelled'], Decimal(expected['placedCohortCancelRate']))
+            else:
+                assert cohort is None
+        cur.execute('select sku_id, sku_name, category_id, category_name, delivered_quantity, delivered_merchandise_vnd from fixture_candidate.mart_daily_delivered_sku')
+        assert cur.fetchall() == [('A-1', 'Historical A-1', 'old-category', 'Old category', 2, 200000)]
+        # Every case starts from the baseline, so deltas are independent.
+        for case in DATA['independentCases']:
+            if case['id'] in ('duplicate', 'zero-total'):
+                continue
+            before = {d: daily(cur, d) for d in ('D', 'D1', 'D2')}
+            if 'order' in case:
+                insert_order(cur, case['order'])
+            insert_receipt(cur, case['receipt'])
+            insert_refund(cur, case['refund'])
+            for day, metrics in case['expected'].items():
+                if day not in before:
+                    continue
+                actual = daily(cur, day)
+                for key, value in metrics.items():
+                    metric = key.replace('DeltaVnd', 'Vnd').replace('deliveredSales', 'deliveredMerchandise').replace('refundVnd', 'refundedVnd')
+                    if key.endswith('DeltaVnd'):
+                        assert actual.get(metric, 0) - before[day].get(metric, 0) == value, (case['id'], day, key, actual)
+                    else:
+                        assert actual[metric] == value, (case['id'], day, key, actual)
+            cur.execute('delete from analytics_candidate_raw.refunds where run_id = %s and refund_id = %s', ('fixture', case['refund']['reference']))
+            cur.execute('delete from analytics_candidate_raw.receipts where run_id = %s and receipt_id = %s', ('fixture', case['receipt']['reference']))
+            if 'order' in case:
+                cur.execute('delete from analytics_candidate_raw.orders where run_id = %s and order_id = %s', ('fixture', case['order']['id']))
+        # Duplicate input and zero total are rejected, never silently counted or dropped.
+        cur.execute("insert into analytics_candidate_raw.receipts select * from analytics_candidate_raw.receipts where run_id = 'fixture' and receipt_id = 'capture-B'")
+        dbt('test', '--select', 'candidate_receipts', success=False)
+        cur.execute("delete from analytics_candidate_raw.receipts where run_id = 'fixture' and receipt_id = 'capture-B'")
+        insert_receipt(cur, DATA['baselineReceipts'][1])
+        cur.execute("update analytics_candidate_raw.orders set total_vnd = 0 where order_id = 'A'")
+        dbt('test', '--select', 'candidate_invariants', success=False)
+        print('S05 baseline, excess, late, mismatch, run isolation, historical SKU, duplicate and zero-total rejection: PASS', flush=True)
+
+
+if __name__ == '__main__':
+    main()

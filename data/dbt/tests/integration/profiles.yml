@@ -1,0 +1,12 @@
+mec_analytics:
+  target: fixture
+  outputs:
+    fixture:
+      type: postgres
+      host: "{{ env_var('DBT_FIXTURE_HOST') }}"
+      port: "{{ env_var('DBT_FIXTURE_PORT', '5432') | int }}"
+      user: "{{ env_var('DBT_FIXTURE_USER') }}"
+      password: "{{ env_var('DBT_FIXTURE_PASSWORD') }}"
+      dbname: "{{ env_var('DBT_FIXTURE_DB') }}"
+      schema: fixture_candidate
+      threads: 1

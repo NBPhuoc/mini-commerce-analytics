@@ -1,0 +1,47 @@
+version: 2
+sources:
+  - name: candidate_raw
+    schema: "{{ var('candidate_raw_schema', 'analytics_candidate_raw') }}"
+    tables:
+      - name: orders
+      - name: order_lines
+      - name: receipts
+      - name: refunds
+models:
+  - name: candidate_orders
+    columns:
+      - name: order_id
+        tests: [not_null, unique]
+  - name: candidate_order_lines
+    columns:
+      - name: line_id
+        tests: [not_null, unique]
+      - name: order_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('candidate_orders')
+                field: order_id
+  - name: candidate_receipts
+    columns:
+      - name: receipt_id
+        tests: [not_null, unique]
+      - name: order_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('candidate_orders')
+                field: order_id
+  - name: candidate_refunds
+    columns:
+      - name: refund_id
+        tests: [not_null, unique]
+      - name: receipt_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('candidate_receipts')
+                field: receipt_id
