@@ -24,12 +24,16 @@ if (
   );
 }
 
+const recoveryArgs = recoveryRunId
+  ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
+  : [];
 const builder = await createBuilder();
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const image = (name: string, pin: (typeof lock.images)['postgres']) =>
   builder
     .addContainer(name, { image: pin.repository, tag: pin.tag })
-    .withImageSHA256(pin.digest.replace(/^sha256:/, ''));
+    .withImageSHA256(pin.digest.replace(/^sha256:/, ''))
+    .withContainerRuntimeArgs(recoveryArgs);
 const secret = (name: string) =>
   builder.addParameter(name, {
     value: randomBytes(24).toString('hex'),
@@ -40,7 +44,6 @@ const pgPassword = await secret('local-postgres-password');
 const postgres = await image('oltp-postgres', lock.images.postgres)
   .withEnvironment('POSTGRES_PASSWORD', pgPassword)
   .withEnvironment('POSTGRES_DB', 'mec')
-  .withEnvironment('MEC_RECOVERY_RUN_ID', recoveryRunId ?? '')
   .withArgs(['-c', 'track_commit_timestamp=on'])
   .withEndpoint({ name: 'postgres', targetPort: 5432 });
 const postgresPort = await postgres
@@ -118,7 +121,6 @@ const storage = await image('object-storage', lock.images.rustfs)
   .withEnvironment('RUSTFS_ACCESS_KEY', storageRootKey)
   .withEnvironment('RUSTFS_SECRET_KEY', storageRootSecret)
   .withEnvironment('RUSTFS_CONSOLE_ENABLE', 'false')
-  .withEnvironment('MEC_RECOVERY_RUN_ID', recoveryRunId ?? '')
   .withEnvironment('RUSTFS_ADDRESS', ':9000')
   .withEnvironment('RUSTFS_REGION', 'us-east-1')
   .withVolume('/data', { name: storageVolume })

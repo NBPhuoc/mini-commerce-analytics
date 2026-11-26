@@ -16,13 +16,13 @@ const profile = {
   dagsterDaemon: 'dagster-daemon',
   dagsterWeb: 'dagster-web',
   metabase: 'metabase',
+  redis: 'redis',
+  mailpit: 'mailpit',
 };
 const health = [
   ...Object.values(profile),
   'merchant-api',
   'merchant-worker',
-  'redis',
-  'mailpit',
   'storefront',
   'admin',
 ];
@@ -34,7 +34,7 @@ const jobs = [
 ];
 const consumers = ['dagsterDaemon', 'dagsterWeb', 'dagsterCode', 'metabase'];
 const token = () => randomBytes(16).toString('hex');
-const markerKey = 'MEC_RECOVERY_RUN_ID';
+const ownerLabel = 'com.mec.recovery-run';
 
 function execute(
   bin,
@@ -96,21 +96,12 @@ function inspect(id) {
   return JSON.parse(docker(['container', 'inspect', id]))[0];
 }
 
-function envValue(container, key) {
-  return (container.Config.Env ?? [])
-    .find((item) => item.startsWith(key + '='))
-    ?.slice(key.length + 1);
-}
-
-function ownedContainer(resource, runId) {
-  assert(
-    resource && /^[a-z0-9-]+$/u.test(resource.name),
-    'expected an Aspire container resource',
-  );
-  const container = inspect(resource.name);
+function ownedContainer(name, runId) {
+  assert(/^[a-z0-9-]+$/u.test(name), 'expected an Aspire container resource');
+  const container = inspect(name);
   assert(/^[a-f0-9]{64}$/u.test(container.Id), 'expected Docker container ID');
   assert(
-    envValue(container, markerKey) === runId,
+    container.Config.Labels?.[ownerLabel] === runId,
     'container belongs to a different recovery run',
   );
   return container;
@@ -152,7 +143,6 @@ export function createRun() {
   );
   assert(!preexisting.has(volume), 'recovery volume already exists');
   const volumes = new Set();
-  const observedIds = new Set();
   const describe = () =>
     new Map(
       JSON.parse(aspire(['describe', '--format', 'Json'], env)).resources.map(
@@ -174,25 +164,38 @@ export function createRun() {
         relative(resolve(root, apphost), appHostPath) === '',
     );
 
-  function capture(resources, required) {
+  function record(container) {
+    for (const mount of container.Mounts) {
+      if (mount.Type !== 'volume') continue;
+      assert(
+        mount.Name === volume || /^[a-f0-9]{64}$/u.test(mount.Name),
+        'unexpected volume name',
+      );
+      assert(!preexisting.has(mount.Name), 'refusing a pre-existing volume');
+      volumes.add(mount.Name);
+    }
+  }
+
+  function ownedIds() {
+    return docker([
+      'container',
+      'ls',
+      '-aq',
+      '--no-trunc',
+      '--filter',
+      'label=' + ownerLabel + '=' + id,
+    ])
+      .split(/\r?\n/u)
+      .filter(Boolean);
+  }
+
+  function capture(resources) {
     const ids = {};
     for (const [key, name] of Object.entries(profile)) {
-      const resource = resources.get(name);
-      if (!required && resource?.state !== 'Running') continue;
-      const container = ownedContainer(resource, id);
-      if (required)
-        assert(container.State.Running, 'recovery container must be running');
+      const container = ownedContainer(resources.get(name)?.name ?? '', id);
+      assert(container.State.Running, 'recovery container must be running');
       ids[key] = container.Id;
-      observedIds.add(container.Id);
-      for (const mount of container.Mounts) {
-        if (mount.Type !== 'volume') continue;
-        assert(
-          mount.Name === volume || /^[a-f0-9]{64}$/u.test(mount.Name),
-          'unexpected volume name',
-        );
-        assert(!preexisting.has(mount.Name), 'refusing a pre-existing volume');
-        volumes.add(mount.Name);
-      }
+      record(container);
       if (key === 'storage') {
         assert(
           container.Mounts.some(
@@ -237,18 +240,20 @@ export function createRun() {
       );
       launched = true;
       const start = Date.now();
-      aspire(
-        ['run', '--detach', '--isolated', '--no-build', '--format', 'Json'],
-        env,
+      const detached = JSON.parse(
+        aspire(
+          ['run', '--detach', '--isolated', '--no-build', '--format', 'Json'],
+          env,
+        ),
       );
-      const current = sessions();
       assert(
-        current.length === 1 &&
-          Number.isSafeInteger(current[0].appHostPid) &&
-          Number.isSafeInteger(current[0].cliPid),
-        'expected one dedicated Aspire session',
+        typeof detached.appHostPath === 'string' &&
+          relative(resolve(root, apphost), detached.appHostPath) === '' &&
+          Number.isSafeInteger(detached.appHostPid) &&
+          Number.isSafeInteger(detached.cliPid),
+        'run did not return a dedicated Aspire session',
       );
-      session = current[0];
+      session = detached;
       const resources = await until(
         'full profile',
         () => {
@@ -274,7 +279,7 @@ export function createRun() {
         ![...resources.keys()].some((name) => /gateway/i.test(name)),
         'unexpected gateway resource',
       );
-      const containers = capture(resources, true);
+      const containers = capture(resources);
       const urls = {
         api: urlFor(resources, 'merchant-api'),
         storage: urlFor(resources, 'object-storage'),
@@ -286,10 +291,7 @@ export function createRun() {
           Object.values(containers).includes(containerId),
           'operation requires an owned container ID',
         );
-        assert(
-          envValue(inspect(containerId), markerKey) === id,
-          'recovery container ownership changed',
-        );
+        ownedContainer(containerId, id);
       }
       console.log(
         'Aspire full ready in ' +
@@ -375,24 +377,16 @@ export function createRun() {
     },
     async cleanup() {
       if (launched) {
+        for (const containerId of ownedIds())
+          record(ownedContainer(containerId, id));
         const current = sessions();
         if (current.length) {
-          assert.equal(
-            current.length,
-            1,
-            'ambiguous Aspire session during reset',
-          );
-          if (session) {
-            assert(
-              current[0].appHostPid === session.appHostPid &&
-                current[0].cliPid === session.cliPid,
-              'refusing to stop a different Aspire session',
-            );
-          }
-          const owned = capture(describe(), false);
           assert(
-            session || Object.keys(owned).length,
-            'refusing to stop an unowned Aspire session',
+            current.length === 1 &&
+              session &&
+              current[0].appHostPid === session.appHostPid &&
+              current[0].cliPid === session.cliPid,
+            'refusing to stop a different or unverified Aspire session',
           );
           aspire(['stop'], env);
           await until(
@@ -401,20 +395,14 @@ export function createRun() {
             30,
           );
         }
-        await until(
-          'owned containers removed',
-          () => {
-            const existing = docker([
-              'container',
-              'ls',
-              '-aq',
-              '--no-trunc',
-            ]).split(/\r?\n/u);
-            return existing.every(
-              (containerId) => !observedIds.has(containerId),
-            );
-          },
-          40,
+        for (const containerId of ownedIds()) {
+          record(ownedContainer(containerId, id));
+          docker(['container', 'rm', '--force', containerId]);
+        }
+        assert.equal(
+          ownedIds().length,
+          0,
+          'owned containers remain after reset',
         );
         launched = false;
       }

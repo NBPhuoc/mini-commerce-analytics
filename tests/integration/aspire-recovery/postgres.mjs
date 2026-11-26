@@ -94,7 +94,11 @@ export async function backupPostgres(ctx) {
         '-d',
         database,
         ...(key === 'metabase'
-          ? ['--exclude-table-data=public.core_session']
+          ? [
+              // Login history references the session rows that are not portable.
+              '--exclude-table-data=public.core_session',
+              '--exclude-table-data=public.login_history',
+            ]
           : []),
       ],
       { encoding: null },
