@@ -31,7 +31,7 @@ const inMemoryTestStorage = process.env.MEC_TEST_MEMORY_STORAGE === '1';
 if (
   inMemoryTestStorage &&
   (recoveryRunId ||
-    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m4-expiry|m5-full)-[0-9a-f]{24}$/u.test(
+    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m4-expiry|m5-full|m5-scheduled)-[0-9a-f]{24}$/u.test(
       process.env.MEC_S3_VOLUME ?? '',
     ))
 ) {

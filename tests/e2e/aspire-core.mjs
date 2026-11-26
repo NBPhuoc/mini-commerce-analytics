@@ -23,10 +23,12 @@ const suites = {
   'm4-exceptions': ['tests/integration/m4-live-exceptions/run.mjs'],
   'm4-expiry': ['tests/integration/m4-live-expiry/run.mjs'],
   'm5-full': ['tests/integration/m5-live/run.mjs'],
+  'm5-scheduled': ['tests/integration/m5-live/scheduled.mjs'],
 };
 const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
-const full = suite === 'm5-full';
+const scheduled = suite === 'm5-scheduled';
+const full = suite === 'm5-full' || scheduled;
 const tester = ['m4-exceptions', 'm4-expiry'].includes(suite);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const appHost = fileURLToPath(
@@ -39,7 +41,8 @@ const env = {
   MEC_S3_VOLUME: volume,
   MEC_TEST_MEMORY_STORAGE: process.env.MEC_TEST_MEMORY_STORAGE ?? '1',
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
-  MEC_TEST_BI_PASSWORD: full ? randomBytes(32).toString('hex') : '',
+  MEC_TEST_BI_PASSWORD:
+    suite === 'm5-full' ? randomBytes(32).toString('hex') : '',
   MEC_TEST_PROVIDER_SECRET: tester ? randomBytes(32).toString('hex') : '',
   MERCHANT_JOB_POLL_MS: '1000',
   MEC_DEMO_MOCK_SESSION_WRITER: randomBytes(32).toString('hex'),
@@ -89,6 +92,7 @@ if (
     'm4-exceptions',
     'm4-expiry',
     'm5-full',
+    'm5-scheduled',
   ].includes(suite)
 ) {
   services.push('object-storage');
@@ -175,7 +179,11 @@ try {
     run(process.execPath, [script], {
       env: browserEnv,
       stdio: 'inherit',
-      timeout: suite === 'm4-expiry' ? 20 * 60_000 : 240_000,
+      timeout: scheduled
+        ? 31 * 60_000
+        : suite === 'm4-expiry'
+          ? 20 * 60_000
+          : 240_000,
     });
   }
 } finally {

@@ -58,6 +58,11 @@ export async function registerFull(
       secret: true,
     },
   );
+  const scheduledFixture = /^mec-rustfs-m5-scheduled-[0-9a-f]{24}$/u.test(
+    process.env.MEC_S3_VOLUME ?? '',
+  );
+  const stopSchedule =
+    recoveryRunId || (postgresArgs.length > 0 && !scheduledFixture);
   const database = `analytics_${randomBytes(12).toString('hex')}`;
 
   const pg = await builder
@@ -145,7 +150,7 @@ export async function registerFull(
     .withEnvironment('MEC_CUSTOMER_HMAC_KEY', customerKey)
     .withEnvironment(
       'MEC_DAGSTER_SCHEDULE',
-      recoveryRunId || postgresArgs.length ? 'stopped' : 'running',
+      stopSchedule ? 'stopped' : 'running',
     )
     .waitForCompletion(sourceReady)
     .withEndpoint({ name: 'grpc', targetPort: 4000 });

@@ -35,6 +35,7 @@
     "test:m4:exceptions": "node tests/e2e/aspire-core.mjs m4-exceptions",
     "test:m4:expiry": "node tests/e2e/aspire-core.mjs m4-expiry",
     "test:m5:full": "node tests/e2e/aspire-core.mjs m5-full",
+    "test:m5:schedule": "node tests/e2e/aspire-core.mjs m5-scheduled",
     "test:recovery:business": "node tests/integration/aspire-recovery/run.mjs --business-recovery",
     "test:m1:browser": "node tests/e2e/aspire-core.mjs m1",
     "test:m2:demo": "node tests/e2e/aspire-core.mjs m2",
