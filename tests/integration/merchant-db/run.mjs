@@ -268,12 +268,7 @@ try {
       await mockPrevious.query(mockSql);
       for (const [client, sql, when, schema] of [
         [previous, merchantSql, merchantJournal.entries[0].when, 'merchant'],
-        [
-          mockPrevious,
-          mockSql,
-          mockJournal.entries[0].when,
-          'mock_payment',
-        ],
+        [mockPrevious, mockSql, mockJournal.entries[0].when, 'mock_payment'],
       ]) {
         await client.query(
           `CREATE TABLE ${schema}.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)`,
@@ -330,11 +325,7 @@ try {
       1,
     );
     for (const [schema, journal, dir] of [
-      [
-        'merchant',
-        merchantJournal,
-        'packages/merchant-db/migrations/merchant',
-      ],
+      ['merchant', merchantJournal, 'packages/merchant-db/migrations/merchant'],
       [
         'mock_payment',
         mockJournal,
@@ -397,10 +388,17 @@ try {
           );
         }
       } finally {
-        await Promise.all([runtime.end(), gatewayRuntime.end(), extractor.end()]);
+        await Promise.all([
+          runtime.end(),
+          gatewayRuntime.end(),
+          extractor.end(),
+        ]);
       }
     };
-    await verifyRoleBoundaries('upgrade_fixture', merchantJournal.entries.length);
+    await verifyRoleBoundaries(
+      'upgrade_fixture',
+      merchantJournal.entries.length,
+    );
 
     // Roll back by restoring the real pre-upgrade archive into a separate empty database.
     await admin.query('CREATE DATABASE rollback_fixture');
@@ -463,11 +461,7 @@ try {
           [
             {
               hash: createHash('sha256')
-                .update(
-                  await readFile(
-                    `${dir}/${journal.entries[0].tag}.sql`,
-                  ),
-                )
+                .update(await readFile(`${dir}/${journal.entries[0].tag}.sql`))
                 .digest('hex'),
               created_at: String(journal.entries[0].when),
             },

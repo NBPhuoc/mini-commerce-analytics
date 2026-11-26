@@ -165,4 +165,8 @@ The final diagnostic run restored and republished exact V1 figures. The schedule
 
 GPT-6 Luna (medium) delivered the keyboard accessibility slice as `3991cc6`, integrated as `31d5eee`. It adds keyboard actions at 360px and desktop and links visible SKU validation to the field. Formatting, lint and Admin type checks passed. The [accessibility handoff](m6-accessibility.md) tracks live checks.
 
+GPT-6 Luna (high) delivered `075e03f` for AX-09, integrated as `d58f0a5`. It takes a pre-upgrade dump, runs both Drizzle streams, and restores into a separate database to assert retained rows, checked history and scoped grants. The Docker run follows the benchmark.
+
+GPT-6.1 Terra (high) delivered `113ac64` for observability, integrated as `0fdf762`. Seven signal tests passed with the pinned Python environment after preserving warehouse publication IDs. The [observability runbook](../runbooks/observability.md) tracks live alert and end-to-end correlation checks.
+
 The load harness uses an Aspire-owned synthetic graph, independently checks source row counts and inventory and payment ledgers, sends the workload through Storefront and Admin proxies, and starts Dagster while the workload is active. It records server p95 and same-graph warehouse reconciliation in a separate evidence file. `a413f2e`, `ae8640c` and `99e723e` corrected launch ordering, accounted for the Drizzle journal and paced real sign-in. The regular refresh path renews a prepared session during the load. The first scale launch verified 10,000 active SKUs, 10,000 Customers and 100,000 historical orders with zero source reconciliation errors. Seed time was 93.224 seconds. The measured run remains in progress. See [M6](../evidence/m6.md).
