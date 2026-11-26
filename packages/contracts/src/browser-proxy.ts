@@ -18,7 +18,7 @@ const ADDRESS_DEFAULT = new RegExp(`^/api/v1/me/addresses/${ID}/default$`);
 const PRODUCT_IMAGE_UPLOAD = new RegExp(
   `^/api/v1/admin/products/${ID}/images$`,
 );
-const CATALOG_ROUTES: [RegExp, string[]][] = [
+const RESOURCE_ROUTES: [RegExp, string[]][] = [
   [new RegExp(`^/api/v1/products/${ID}$`), ['GET']],
   [new RegExp(`^/api/v1/catalog/images/${ID}$`), ['GET']],
   [new RegExp(`^/api/v1/admin/categories/${ID}$`), ['PATCH']],
@@ -32,6 +32,13 @@ const CATALOG_ROUTES: [RegExp, string[]][] = [
   [new RegExp(`^/api/v1/admin/products/${ID}/images/${ID}$`), ['DELETE']],
   [new RegExp(`^/api/v1/admin/inventory/${ID}/movements$`), ['GET']],
   [new RegExp(`^/api/v1/admin/inventory/${ID}/adjustments$`), ['POST']],
+  [new RegExp(`^/api/v1/cart/lines/${ID}$`), ['PUT', 'DELETE']],
+  [new RegExp(`^/api/v1/cart/merge/${ID}/resolution$`), ['PUT']],
+  [new RegExp(`^/api/v1/orders/operations/${ID}$`), ['GET']],
+  [new RegExp(`^/api/v1/orders/${ID}$`), ['GET']],
+  [new RegExp(`^/api/v1/orders/${ID}/cancel$`), ['POST']],
+  [new RegExp(`^/api/v1/admin/orders/${ID}$`), ['GET']],
+  [new RegExp(`^/api/v1/admin/orders/${ID}/actions/cancel$`), ['POST']],
 ];
 const STATIC_ROUTES: Record<string, string> = {
   '/api/v1/auth/register': 'POST',
@@ -49,6 +56,11 @@ const STATIC_ROUTES: Record<string, string> = {
   '/api/v1/admin/categories': 'GET POST',
   '/api/v1/admin/products': 'GET POST',
   '/api/v1/admin/inventory': 'GET',
+  '/api/v1/cart': 'GET',
+  '/api/v1/cart/merge': 'POST',
+  '/api/v1/checkout/quotes': 'POST',
+  '/api/v1/orders': 'GET POST',
+  '/api/v1/admin/orders': 'GET',
 };
 const MUTATIONS: Record<string, true> = {
   POST: true,
@@ -106,7 +118,7 @@ function allowed(method: string, pathname: string): boolean {
   if (ADDRESS_DEFAULT.test(pathname) || ACCOUNT_ACTION.test(pathname))
     return method === 'POST';
   if (ACCOUNT_ROLES.test(pathname)) return method === 'POST';
-  return CATALOG_ROUTES.some(
+  return RESOURCE_ROUTES.some(
     ([route, modes]) => modes.includes(method) && route.test(pathname),
   );
 }

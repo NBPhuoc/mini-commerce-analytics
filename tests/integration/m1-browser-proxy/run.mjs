@@ -149,6 +149,37 @@ test('preserves upstream authentication status and denies when the API URL is un
   assert.equal(upstreamRequests.length, beforeCount);
 });
 
+test('cart and order allowlists preserve guest scope, version and operation lookup', async () => {
+  const id = randomUUID();
+  const cookie = 'guestCart=synthetic-guest';
+  const base = '/api/v1';
+  const routes = [
+    ['GET', `${base}/cart`],
+    ['DELETE', `${base}/cart/lines/${id}?expectedVersion=3`],
+    ['GET', `${base}/orders/operations/${id}`],
+    ['POST', `${base}/admin/orders/${id}/actions/cancel`],
+  ];
+  for (const [method, path] of routes) {
+    const response = await fetch(proxyOrigin + path, {
+      method,
+      headers: { cookie, origin: browserOrigin },
+    });
+    assert.equal(response.status, 200, path);
+    assert.equal(upstreamRequests.at(-1).url, path);
+    assert.equal(upstreamRequests.at(-1).headers.cookie, cookie);
+  }
+  const beforeCount = upstreamRequests.length;
+  for (const [method, path] of [
+    ['PATCH', `${base}/cart/lines/${id}`],
+    ['GET', `${base}/orders/operations/unknown-key`],
+    ['POST', `${base}/admin/orders/${id}/actions/mark-paid`],
+  ]) {
+    const response = await fetch(proxyOrigin + path, { method });
+    assert.equal(response.status, 404, path);
+  }
+  assert.equal(upstreamRequests.length, beforeCount);
+});
+
 test('upstream redirects are denied and not followed', async () => {
   const beforeCount = upstreamRequests.length;
   const response = await fetch(
