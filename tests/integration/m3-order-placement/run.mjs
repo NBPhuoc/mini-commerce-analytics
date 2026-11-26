@@ -229,6 +229,7 @@ try {
     loser = 1 - winner;
   const created = results[winner].body;
   assert.equal(created.total, '110');
+  assert.equal(created.orderNote, 'synthetic note');
   assert.equal(created.status, 'AWAITING_PAYMENT');
   assert.equal(
     Date.parse(created.paymentDeadline) - Date.parse(created.createdAt),
