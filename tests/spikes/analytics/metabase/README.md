@@ -6,7 +6,7 @@ Run from the repository root with Docker available.
 uv run --no-project --python 3.12.16 python tests/spikes/analytics/metabase/protected_runtime.py
 ```
 
-The fixture pins Metabase v0.65.6 and reads the PostgreSQL 17.12 image pin from the repo lock. It uses a dedicated Docker network, distinct source and metadata PostgreSQL containers, a random loopback HTTP port and disposable secrets. Durability tuning is disabled only for the disposable Metabase metadata database to shorten migration startup.
+The fixture pins Metabase v0.65.6 and reads the PostgreSQL 17.12 image pin from the repo lock. It uses a dedicated Docker network, distinct source and metadata PostgreSQL containers, a random loopback HTTP port and disposable secrets. PostgreSQL readiness is checked over TCP so bootstrap never targets the temporary socket-only initialization server. Durability tuning is disabled only for the disposable Metabase metadata database to shorten migration startup.
 
 Observed local run on 26/11/2026 passed these checks.
 

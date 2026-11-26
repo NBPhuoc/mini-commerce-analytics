@@ -187,7 +187,17 @@ def main() -> None:
             deadline = time.monotonic() + 90
             while time.monotonic() < deadline:
                 probe = subprocess.run(
-                    ["docker", "exec", container, "pg_isready", "-U", "postgres"],
+                    [
+                        "docker",
+                        "exec",
+                        container,
+                        "pg_isready",
+                        "-h",
+                        "127.0.0.1",
+                        "-U",
+                        "postgres",
+                    ],
+                    timeout=10,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
