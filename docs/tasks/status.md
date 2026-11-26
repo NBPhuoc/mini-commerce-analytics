@@ -30,3 +30,7 @@ The [current exit review](../evidence/g3-exit.md) maps SC-T01–08 and SP-01–0
 ## M0 blocker follow-up · 26 November 2026
 
 The [blocker handoff scopes](m0-blockers.md), [verified evidence](../evidence/m0-blockers.md) and [exit checklist](../evidence/g3-exit.md#m0-checklist) cover #7, #9 and #10. Start follow-ups from the merged main commit. G3-E remains subject to the owner's final decision in issue #11.
+
+## Live Aspire recovery follow-up · 26 November 2026
+
+Issue #10 passed the isolated full-profile backup, reset and restore at commit `47a618b`. Four OMP writers stayed within their assigned files, and independent reviewers covered standards and spec. Start follow-ups from main using the [live evidence](../evidence/aspire-full-recovery.md) and [recovery runbook](../runbooks/recovery.md). Issue #11 retains the owner's G3-E sign-off and M0 decision.
