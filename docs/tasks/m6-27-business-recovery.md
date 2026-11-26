@@ -17,3 +17,5 @@ Gaps for #27: daily scheduling and seven-day retention/purge need the approved p
 ## Verified diagnostic runs
 
 The [M6 record](../evidence/m6.md#measured-business-recovery) records the successful initial and refund-inclusive restores and independent rollback, with the commits, storage profile and timings. The business fixture generates one customer HMAC key in memory and reuses it across its three graphs. The archive remains free of credentials and the original and restored roles retain their scoped ownership.
+
+The latest diagnostic run also tested a new Dagster publication after restoring the archive. The report digests stayed equal and the publication digest advanced. Its incident-to-readiness clock includes checking this resumed run.
