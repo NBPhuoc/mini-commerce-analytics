@@ -226,3 +226,5 @@ GPT-6 Luna (high) delivered PG-01/02 as `49039e5`, integrated as `90960fa` and r
 GPT-6.1 Terra (high) delivered PG-18 as `6cb3c14`. Integration at `6005674` and relay hardening at `7e0dca3` passed actual provider post-commit response loss, authenticated recovery and real signed callback redelivery with one confirmed refund and one journal entry. Focused order and attempt fixtures also reconfirmed PG-24 on the same integration commit. [Refund and idempotency evidence](../evidence/m6.md#refund-verification)
 
 PG-27 and PG-28 passed at `bda368c`. Zero total and COD left both schemas free of order, inventory and payment effects, and all five unpaid fulfillment commands preserved the exact snapshot. The verified prepaid path completed normally. [Prepayment boundary evidence](../evidence/m6.md#prepayment-boundaries)
+
+PG-11 and PG-32 passed in the pinned capture runner at `11d7dc9`, together with the earlier signed amount mismatch and expiry/cancellation evidence. Invalid identity, currency and amount paths preserved the required ledger, stock and audit behavior. [Receipt validation](../evidence/m6.md#receipt-validation-and-late-capture)

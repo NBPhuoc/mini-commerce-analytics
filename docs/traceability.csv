@@ -108,7 +108,7 @@ FR-09,FR-09.A,S12,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/r
 FR-09,FR-09.B,S12,ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
 FR-09,FR-09.B,S12,ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
 FR-09,FR-09.B,S12,ADR-16,PG-10,M4,integration,,planned,,
-FR-09,FR-09.B,S12,ADR-16,PG-11,M4,integration,,planned,,
+FR-09,FR-09.B,S12,ADR-16,PG-11,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Wrong currency and known mismatched order or attempt references were quarantined; verified wrong amount produced a single full refund with no settlement.
 FR-09,FR-09.B,S12,ADR-16,T53,M4,integration,,planned,,
 FR-09,FR-09.C,S12,ADR-16,T14,M4,integration,,planned,,
 FR-09,FR-09.C,S12,ADR-16,PG-08,M4,integration,,planned,,
@@ -140,7 +140,7 @@ FR-09,FR-09.H,S12,ADR-16,T53,M4,integration,,planned,,
 FR-09,FR-09.H,S12,ADR-16,T54,M4,integration,,planned,,
 FR-09,FR-09.H,S12,ADR-16,T55,M4,integration,,planned,,
 FR-09,FR-09.H,S12,ADR-16,PG-31,M4,integration,,planned,,
-FR-09,FR-09.H,S12,ADR-16,PG-32,M4,integration,,planned,,
+FR-09,FR-09.H,S12,ADR-16,PG-32,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Replay of mismatched capture produced one receipt and full refund while late capture after expiry/cancellation never occupied released stock again.
 FR-09,FR-09.I,S12,ADR-16,T15,M4,integration,,planned,,
 FR-09,FR-09.I,S12,ADR-16,T53,M4,integration,,planned,,
 FR-09,FR-09.I,S12,ADR-16,PG-14,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
@@ -290,7 +290,7 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-07,M4,integration,tests/integration/m4
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-08,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-09,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-10,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-11,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-11,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Wrong currency and known mismatched order or attempt references were quarantined; verified wrong amount produced a single full refund with no settlement.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-12,M4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-14,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
@@ -308,7 +308,7 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-28,M4,integration,tests/integration/m4
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-30,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Distinct approval and retry keys contended on real order locks with one obligation and one full confirmation.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-31,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-32,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-32,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Replay of mismatched capture produced one receipt and full refund while late capture after expiry/cancellation never occupied released stock again.
 FR-10,,"S06/SPEC-09,28",ADR-16,T11,M4,integration,,planned,,
 FR-10,,"S06/SPEC-09,28",ADR-16,T17,M4,integration,,planned,,
 FR-10,,"S06/SPEC-09,28",ADR-16,T19,M4,integration,,planned,,
@@ -501,7 +501,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S08,ADR-16,PG-08,M4,integration,,planned,,
 ,,S08,ADR-16,PG-09,M4,integration,,planned,,
 ,,S08,ADR-16,PG-10,M4,integration,,planned,,
-,,S08,ADR-16,PG-11,M4,integration,,planned,,
+,,S08,ADR-16,PG-11,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Wrong currency and known mismatched order or attempt references were quarantined; verified wrong amount produced a single full refund with no settlement.
 ,,S08,ADR-16,PG-12,M4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
 ,,S08,ADR-16,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 ,,S08,ADR-16,PG-14,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
@@ -522,7 +522,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S08,ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
 ,,S08,ADR-16,PG-30,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Distinct approval and retry keys contended on real order locks with one obligation and one full confirmation.
 ,,S08,ADR-16,PG-31,M4,integration,,planned,,
-,,S08,ADR-16,PG-32,M4,integration,,planned,,
+,,S08,ADR-16,PG-32,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Replay of mismatched capture produced one receipt and full refund while late capture after expiry/cancellation never occupied released stock again.
 ,,A07,,AX-01,M1–6,integration,,planned,,
 ,,A07,,AX-02,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual commit boundary and expiry race plus process restart and fail-closed handling of a missing timestamp.
 ,,A07,,AX-03,M1–6,integration,,planned,,
