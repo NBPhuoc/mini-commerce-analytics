@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "resolvedAtUtc": "2026-11-26",
+  "toolchain": {
+    "node": "24.22.3",
+    "pnpm": "10.27.0",
+    "python": "3.12.16",
+    "uv": "0.13.10",
+    "aspire": "13.6.5",
+    "docker": "29.8.2"
+  },
+  "images": {
+    "postgres": {
+      "repository": "postgres",
+      "tag": "17.12-alpine",
+      "digest": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+      "platform": "linux/amd64"
+    },
+    "redis": {
+      "repository": "redis",
+      "tag": "8.12.0-alpine",
+      "digest": "sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483",
+      "platform": "linux/amd64"
+    },
+    "mailpit": {
+      "repository": "axllent/mailpit",
+      "tag": "v1.34.0",
+      "digest": "sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e",
+      "platform": "linux/amd64"
+    }
+  },
+  "sources": {},
+  "verification": {
+    "status": "partial",
+    "evidencePath": "docs/evidence/bootstrap.md"
+  }
+}

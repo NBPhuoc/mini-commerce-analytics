@@ -1,0 +1,42 @@
+name: Bootstrap CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  workspace:
+    runs-on: ubuntu-24.04
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - run: node tests/integration/merchant-db/run.mjs
+  data:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: '0.13.10'
+          enable-cache: true
+          cache-dependency-glob: data/uv.lock
+      - run: uv sync --locked
+        working-directory: data
+      - run: uv run --locked --package mec-elt --group dev ruff check elt && uv run --locked --package mec-elt --group dev ruff format --check elt && uv run --locked --package mec-elt --group dev pytest elt/tests
+        working-directory: data
+      - run: uv run --locked --package mec-elt dagster definitions validate -d elt/src -m mec_elt.definitions
+        working-directory: data
+      - run: uv run --locked --package mec-elt dbt parse --project-dir dbt --profiles-dir dbt/profiles
+        working-directory: data

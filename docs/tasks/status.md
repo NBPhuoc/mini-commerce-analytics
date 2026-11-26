@@ -1,3 +1,18 @@
 # G3-E status
 
-G3-E and M0 are open. Issue briefs define write ownership and acceptance criteria. Use the latest integrated commit before starting dependent work. Active agents use separate OMP worktrees and hand off commits for serial review and integration.
+The [Notion baseline](../baseline/index.md) requires G3-E evidence and M0 approval before M1. The [GitHub backlog](https://github.com/NBPhuoc/mini-commerce-analytics/issues) contains 17 issues. Each brief records dependencies, acceptance and an exclusive write scope. Read the [evidence](../evidence/bootstrap.md) before dispatching the next issue.
+
+| GitHub issue                                                               | OMP model and effort  | Handoff commit | Integration                                                       |
+| -------------------------------------------------------------------------- | --------------------- | -------------- | ----------------------------------------------------------------- |
+| [#2 · G3-02A](https://github.com/NBPhuoc/mini-commerce-analytics/issues/2) | GPT-6.1 Terra, medium | `efaf690`      | Vietnamese shells, with app routes and browser acceptance pending |
+| [#3 · G3-02B](https://github.com/NBPhuoc/mini-commerce-analytics/issues/3) | GPT-6.1 Terra, high   | `eb55ce5`      | API/worker, database and Redis probes                             |
+| [#5 · G3-04A](https://github.com/NBPhuoc/mini-commerce-analytics/issues/5) | GPT-6 Luna, medium    | `b6037d8`      | OpenAPI health, generated types and live check                    |
+| [#6 · G3-04B](https://github.com/NBPhuoc/mini-commerce-analytics/issues/6) | GPT-6.1 Terra, high   | `afda594`      | Scoped migrations, grants and repeatable seed                     |
+| [#8 · G3-06A](https://github.com/NBPhuoc/mini-commerce-analytics/issues/8) | GPT-6 Luna, medium    | `23f2082`      | Locked Python workspace, synthetic transformation, dbt parse      |
+
+Review was read-only and ran independently with Terra high for standards and Luna medium for spec. The integration owner corrected findings serially after writers exited. Git diff verified 82 distinct changed paths across the five writer branches, with zero overlap. The root lockfile was regenerated once for the combined workspace. Start dependent work from the integrated commit and update this file after the next handoff.
+
+- [#4 · G3-03](https://github.com/NBPhuoc/mini-commerce-analytics/issues/4) tracks the complete Aspire profiles and the archived MinIO CE dependency. Upstream's [CVE-2026-39414 advisory](https://github.com/minio/minio/security/advisories/GHSA-h749-fxx7-pwpg) lists a fix for AIStor. A replacement or differently maintained source needs a decision through the baseline's ADR/CR process.
+- [#7 · G3-05](https://github.com/NBPhuoc/mini-commerce-analytics/issues/7) tracks SP-01–04. [#9 · G3-06B](https://github.com/NBPhuoc/mini-commerce-analytics/issues/9) tracks the warehouse, BI publication and SP-05.
+- [#10 · G3-07](https://github.com/NBPhuoc/mini-commerce-analytics/issues/10) tracks remaining telemetry, UI E2E, backup/restore, clean setup timing, security and integration proof.
+- [#11 · G3-08](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11) tracks G3-E sign-off after SC-T01–08 and SP-01–06. FR, AT, NFR, E, T, PG and AX business coverage remains planned in the [traceability matrix](../traceability.csv).

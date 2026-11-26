@@ -1,0 +1,13 @@
+{
+  "name": "@mec/apphost",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "vscode-jsonrpc": "8.2.1"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  },
+  "packageManager": "pnpm@10.27.0"
+}

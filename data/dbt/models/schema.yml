@@ -1,0 +1,9 @@
+version: 2
+models:
+  - name: synthetic_orders
+    description: 'Local-only fixture model; not a production warehouse publication.'
+    columns:
+      - name: order_id
+        description: 'Synthetic fixture identifier. Never an OLTP source ID.'
+      - name: payment_method
+        description: 'Fixture payment method; production scope is ONLINE_MOCK only.'

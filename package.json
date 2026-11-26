@@ -10,18 +10,28 @@
   "scripts": {
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
-    "test": "vitest run --passWithNoTests",
-    "lint": "eslint .",
-    "format": "prettier --check .",
+    "test": "pnpm -r --if-present test",
+    "lint": "eslint . && pnpm -r --if-present lint",
+    "format": "prettier --check --ignore-path .gitignore --ignore-path .prettierignore .",
     "baseline:verify": "node scripts/verify-baseline.mjs",
-    "doctor": "node scripts/doctor.mjs"
+    "doctor": "node scripts/doctor.mjs",
+    "dev": "node scripts/dev.mjs",
+    "verify": "pnpm baseline:verify && pnpm traceability:verify && pnpm lint && pnpm format && pnpm build && pnpm typecheck && pnpm test && pnpm --filter @mec/contracts check:generated",
+    "traceability:verify": "node scripts/verify-traceability.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:seed": "node scripts/seed.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
-    "eslint": "9.39.5",
+    "eslint": "10.15.0",
     "prettier": "3.10.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0",
     "vitest": "4.1.12"
+  },
+  "pnpm": {
+    "overrides": {
+      "@esbuild-kit/core-utils>esbuild": "0.25.12"
+    }
   }
 }
