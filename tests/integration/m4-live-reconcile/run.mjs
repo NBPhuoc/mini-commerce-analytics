@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { open, rm } from 'node:fs/promises';
+import { lstat, open, rm } from 'node:fs/promises';
 import { createRun } from '../aspire-recovery/runtime.mjs';
 
-const lockPath = new URL('../../../infra/apphost/.aspire/mec-recovery.lock', import.meta.url);
+const lockPath = new URL(
+  '../../../infra/apphost/.aspire/mec-recovery.lock',
+  import.meta.url,
+);
+assert(
+  (await lstat(new URL('../../../.git', import.meta.url))).isFile(),
+  'Run from a dedicated Git worktree',
+);
 const lock = await open(lockPath, 'wx');
-const run = createRun({
-  customerHmacKey: randomBytes(32).toString('hex'),
-  pendingReplay: true,
-});
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
 function checked(result, status, path) {
@@ -76,24 +79,31 @@ async function persisted(ctx, orderId) {
     },
   );
   const rows = output.trim().split(/\r?\n/u).filter(Boolean);
-  assert.equal(rows.length, 1, 'expected one provider transaction, receipt and event');
+  assert.equal(
+    rows.length,
+    1,
+    'expected one provider transaction, receipt and event',
+  );
   return JSON.parse(rows[0]);
 }
 
-let ctx;
+let run;
 const previous = Object.fromEntries(
   ['STOREFRONT_BASE_URL', 'ADMIN_BASE_URL', 'MEC_DEMO_ADMIN_PASSWORD'].map(
     (key) => [key, process.env[key]],
   ),
 );
 try {
-  ctx = await run.start();
+  run = createRun({
+    customerHmacKey: randomBytes(32).toString('hex'),
+    pendingReplay: true,
+  });
+  const ctx = await run.start();
   process.env.STOREFRONT_BASE_URL = ctx.urls.storefront;
   process.env.ADMIN_BASE_URL = ctx.urls.admin;
   process.env.MEC_DEMO_ADMIN_PASSWORD = ctx.adminPassword;
-  const { admin, shop, call, customer, staff, placed } = await import(
-    '../m3-live/cart-quote.mjs'
-  );
+  const { admin, shop, call, customer, staff, placed } =
+    await import('../m3-live/cart-quote.mjs');
   assert.equal(placed.total, '20000');
   const own = (method, path, body) =>
     call(shop, method, path, { token: customer.accessToken, body });
@@ -116,7 +126,10 @@ try {
     signal: AbortSignal.timeout(12_000),
   });
   assert.equal(pay.status, 303);
-  assert.equal(pay.headers.get('location'), new URL('/orders/' + placed.id, shop).href);
+  assert.equal(
+    pay.headers.get('location'),
+    new URL('/orders/' + placed.id, shop).href,
+  );
   const redirectOnly = checked(
     await own('GET', orderPath + '/payment-status'),
     200,
@@ -135,13 +148,23 @@ try {
       state.deliveryAttempts > 0,
   );
   assert.deepEqual(
-    [pending.amount, pending.currency, pending.orderStatus, pending.paymentStatus, pending.ingressCount, pending.receiptCount],
+    [
+      pending.amount,
+      pending.currency,
+      pending.orderStatus,
+      pending.paymentStatus,
+      pending.ingressCount,
+      pending.receiptCount,
+    ],
     ['20000', 'VND', 'AWAITING_PAYMENT', 'UNPAID', 0, 0],
   );
   assert.equal(
-    checked(await own('GET', orderPath + '/payment-status'), 200, 'pre-reconcile status').paymentStatus,
+    checked(
+      await own('GET', orderPath + '/payment-status'),
+      200,
+      'pre-reconcile status',
+    ).paymentStatus,
     'UNPAID',
-
   );
   // The relay keeps signed callbacks closed and permits only its job allowlist.
   // The hosted-page redirect is never followed; the real worker's reconciliation
@@ -160,7 +183,11 @@ try {
     Boolean,
   );
   assert.equal(settled.orderStatus, 'AWAITING_CONFIRMATION');
-  const detail = checked(await own('GET', orderPath), 200, 'customer order history');
+  const detail = checked(
+    await own('GET', orderPath),
+    200,
+    'customer order history',
+  );
   const adminDetail = checked(
     await call(admin, 'GET', '/admin/orders/' + placed.id, {
       token: staff.accessToken,
@@ -171,17 +198,43 @@ try {
   for (const history of [detail, adminDetail]) {
     assert.equal(history.paymentStatus, 'SETTLED');
     assert.equal(
-      history.timeline.filter((event) => event.type === 'PaymentSettled').length,
+      history.timeline.filter((event) => event.type === 'PaymentSettled')
+        .length,
       1,
     );
   }
   const final = await persisted(ctx, placed.id);
   assert.deepEqual(
-    [final.transactionId, final.transactionState, final.receiptId, final.amount, final.currency, final.providerEventAt, final.eventId, final.payloadHash],
-    [pending.transactionId, pending.transactionState, pending.receiptId, pending.amount, pending.currency, pending.providerEventAt, pending.eventId, pending.payloadHash],
+    [
+      final.transactionId,
+      final.transactionState,
+      final.receiptId,
+      final.amount,
+      final.currency,
+      final.providerEventAt,
+      final.eventId,
+      final.payloadHash,
+    ],
+    [
+      pending.transactionId,
+      pending.transactionState,
+      pending.receiptId,
+      pending.amount,
+      pending.currency,
+      pending.providerEventAt,
+      pending.eventId,
+      pending.payloadHash,
+    ],
   );
   assert.deepEqual(
-    [final.orderStatus, final.paymentStatus, final.ingressCount, final.ingressSources, final.receiptCount, final.settlementCount],
+    [
+      final.orderStatus,
+      final.paymentStatus,
+      final.ingressCount,
+      final.ingressSources,
+      final.receiptCount,
+      final.settlementCount,
+    ],
     ['AWAITING_CONFIRMATION', 'SETTLED', 1, ['QUERY'], 1, 1],
   );
   assert.equal(final.deliveryState, 'PENDING');
@@ -193,21 +246,28 @@ try {
     200,
     'repeat payment-status read',
   );
-  const stableHistory = checked(await own('GET', orderPath), 200, 'repeat order history');
+  const stableHistory = checked(
+    await own('GET', orderPath),
+    200,
+    'repeat order history',
+  );
   assert.deepEqual(stableStatus, settled);
   assert.deepEqual(stableHistory, detail);
   assert.equal(
-    stableHistory.timeline.filter((event) => event.type === 'PaymentSettled').length,
+    stableHistory.timeline.filter((event) => event.type === 'PaymentSettled')
+      .length,
     1,
   );
-  console.log('PASS PG-07: lost signed webhook and unfollowed redirect recovered by QUERY reconciliation once');
+  console.log(
+    'PASS PG-07: lost signed webhook and unfollowed redirect recovered by QUERY reconciliation once',
+  );
 } finally {
   for (const [key, value] of Object.entries(previous)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
   try {
-    await ctx?.cleanup();
+    await run?.cleanup();
   } finally {
     await lock.close();
     await rm(lockPath, { force: true });
