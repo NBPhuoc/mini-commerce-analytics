@@ -853,7 +853,7 @@ function CatalogInventory() {
     </section>
   );
 }
-function AdminOrders() {
+function AdminOrders({ canApprove }: { canApprove: boolean }) {
   type PendingCancellation = {
     id: string;
     orderId: string;
@@ -907,6 +907,7 @@ function AdminOrders() {
       setOrders(result);
       if (order)
         setOrder(await api(`/admin/orders/${encodeURIComponent(order.id)}`));
+      if (!canApprove) return;
       const [cancellations, refundList] = await Promise.all([
         api('/admin/orders/cancellation-requests/pending'),
         api('/admin/refunds'),
@@ -1099,7 +1100,9 @@ function AdminOrders() {
   return (
     <section className="operations-panel" aria-labelledby="orders-heading">
       <Typography.Title id="orders-heading" level={2}>
-        Đơn hàng, ngoại lệ và hoàn tiền
+        {canApprove
+          ? 'Đơn hàng, ngoại lệ và hoàn tiền'
+          : 'Đơn hàng và ngoại lệ'}
       </Typography.Title>
       <Space wrap>
         <Input.Search
@@ -1122,32 +1125,37 @@ function AdminOrders() {
         />
       </Space>
       {error && <p role="alert">{error}</p>}
-      <Typography.Title level={3}>Yêu cầu hủy đang chờ</Typography.Title>
-      {pending.length === 0 && (
-        <p role="status">Không có yêu cầu hủy đang chờ.</p>
+      {canApprove && (
+        <>
+          <Typography.Title level={3}>Yêu cầu hủy đang chờ</Typography.Title>
+          {pending.length === 0 && (
+            <p role="status">Không có yêu cầu hủy đang chờ.</p>
+          )}
+          <ul>
+            {pending.map((item) => (
+              <li key={item.id}>
+                Đơn {item.orderId} · phiên bản {item.orderVersion} ·{' '}
+                {item.reason} ·{' '}
+                {new Date(item.createdAt).toLocaleString('vi-VN')}
+                <Space>
+                  <Button
+                    disabled={busy || !reason.trim()}
+                    onClick={() => void decideCancellation(item, 'approve')}
+                  >
+                    Duyệt hủy
+                  </Button>
+                  <Button
+                    disabled={busy || !reason.trim()}
+                    onClick={() => void decideCancellation(item, 'reject')}
+                  >
+                    Từ chối
+                  </Button>
+                </Space>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
-      <ul>
-        {pending.map((item) => (
-          <li key={item.id}>
-            Đơn {item.orderId} · phiên bản {item.orderVersion} · {item.reason} ·{' '}
-            {new Date(item.createdAt).toLocaleString('vi-VN')}
-            <Space>
-              <Button
-                disabled={busy || !reason.trim()}
-                onClick={() => void decideCancellation(item, 'approve')}
-              >
-                Duyệt hủy
-              </Button>
-              <Button
-                disabled={busy || !reason.trim()}
-                onClick={() => void decideCancellation(item, 'reject')}
-              >
-                Từ chối
-              </Button>
-            </Space>
-          </li>
-        ))}
-      </ul>
       <Table<OrderPage['items'][number]>
         rowKey="id"
         dataSource={orders?.items ?? []}
@@ -1383,7 +1391,8 @@ function AdminOrders() {
                         Thử giao lại
                       </Button>
                     )}
-                  {returnRead.lines.length > 0 &&
+                  {canApprove &&
+                    returnRead.lines.length > 0 &&
                     returnRead.lines.every(
                       (line) =>
                         line.sellableQuantity + line.unsellableQuantity ===
@@ -1404,40 +1413,44 @@ function AdminOrders() {
           )}
         </article>
       )}
-      <Typography.Title level={3}>Nghĩa vụ hoàn tiền</Typography.Title>
-      {refunds.length === 0 && (
-        <p role="status">Không có nghĩa vụ hoàn tiền.</p>
+      {canApprove && (
+        <>
+          <Typography.Title level={3}>Nghĩa vụ hoàn tiền</Typography.Title>
+          {refunds.length === 0 && (
+            <p role="status">Không có nghĩa vụ hoàn tiền.</p>
+          )}
+          <ul>
+            {refunds.map((item) => (
+              <li key={item.id}>
+                Đơn {item.orderId} ·{' '}
+                {Number(item.amount).toLocaleString('vi-VN')} {item.currency} ·{' '}
+                {item.reasonCode} · {item.status} · phiên bản {item.version}
+                {item.status === 'REQUIRED' && (
+                  <Button
+                    disabled={busy || !reason.trim()}
+                    onClick={() => void refundAction(item, 'approve')}
+                  >
+                    Duyệt hoàn tiền toàn bộ
+                  </Button>
+                )}
+                {item.status === 'FAILED' && (
+                  <Button
+                    disabled={busy || !reason.trim()}
+                    onClick={() => void refundAction(item, 'retry')}
+                  >
+                    Duyệt thử lại hoàn tiền
+                  </Button>
+                )}
+                {['PROCESSING', 'VERIFYING'].includes(item.status) && (
+                  <span role="status">
+                    Đang xử lý/xác minh; không gửi lại lệnh hoàn.
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
-      <ul>
-        {refunds.map((item) => (
-          <li key={item.id}>
-            Đơn {item.orderId} · {Number(item.amount).toLocaleString('vi-VN')}{' '}
-            {item.currency} · {item.reasonCode} · {item.status} · phiên bản{' '}
-            {item.version}
-            {item.status === 'REQUIRED' && (
-              <Button
-                disabled={busy || !reason.trim()}
-                onClick={() => void refundAction(item, 'approve')}
-              >
-                Duyệt hoàn tiền toàn bộ
-              </Button>
-            )}
-            {item.status === 'FAILED' && (
-              <Button
-                disabled={busy || !reason.trim()}
-                onClick={() => void refundAction(item, 'retry')}
-              >
-                Duyệt thử lại hoàn tiền
-              </Button>
-            )}
-            {['PROCESSING', 'VERIFYING'].includes(item.status) && (
-              <span role="status">
-                Đang xử lý/xác minh; không gửi lại lệnh hoàn.
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
       <p>Không có thao tác thu tiền hoặc đánh dấu đã thanh toán thủ công.</p>
     </section>
   );
@@ -1992,7 +2005,7 @@ function App() {
                 ) && (
                   <>
                     <CatalogInventory />
-                    <AdminOrders />
+                    <AdminOrders canApprove={profile.roles.includes('Admin')} />
                   </>
                 )}
 

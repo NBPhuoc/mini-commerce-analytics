@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import {
@@ -68,15 +69,42 @@ const refundRows = async () =>
     (row) => row.orderId === placed.id,
   );
 
+const operator = {
+  email: 'return-operator-' + randomBytes(8).toString('hex') + '@example.test',
+  password: randomBytes(24).toString('hex'),
+};
+const operatorAccount = checked(
+  await call(shop, 'POST', '/auth/register', {
+    body: { ...operator, displayName: 'Synthetic operator' },
+  }),
+  201,
+);
+checked(
+  await call(
+    admin,
+    'POST',
+    '/admin/accounts/' + operatorAccount.profile.id + '/roles',
+    {
+      token: staff.accessToken,
+      body: {
+        roles: ['Operator'],
+        reason: 'Synthetic fulfillment permissions fixture',
+      },
+    },
+  ),
+);
+const operatorSession = checked(
+  await call(admin, 'POST', '/auth/login', { body: operator }),
+);
 const browser = await chromium.launch({ headless: true });
-try {
+async function openOrder(email, password) {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 900 },
   });
   page.on('dialog', (dialog) => void dialog.accept());
   await page.goto(admin.href);
-  await page.getByLabel('Email').fill('admin@example.test');
-  await page.getByLabel('Mật khẩu').fill(process.env.MEC_DEMO_ADMIN_PASSWORD);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Mật khẩu').fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await page
     .getByRole('row')
@@ -89,7 +117,22 @@ try {
       exact: true,
     }),
   });
-  const reason = page.getByLabel('Lý do thao tác');
+  await detail.waitFor();
+  return { page, detail, reason: page.getByLabel('Lý do thao tác') };
+}
+try {
+  let { page, detail, reason } = await openOrder(
+    operator.email,
+    operator.password,
+  );
+  assert.equal(
+    await page.getByRole('heading', { name: 'Nghĩa vụ hoàn tiền' }).count(),
+    0,
+  );
+  assert.equal(
+    await page.getByRole('heading', { name: 'Yêu cầu hủy đang chờ' }).count(),
+    0,
+  );
   const close = 'Đóng ngoại lệ và tạo nghĩa vụ hoàn toàn bộ';
   const retry = 'Thử giao lại';
   const fail = 'Ghi nhận giao thất bại';
@@ -140,7 +183,29 @@ try {
   assert.equal(await control(retry).count(), 0);
   assert.equal(await control(close).count(), 0);
   await inspect(0, 1, 'Synthetic unsellable');
+  await detail
+    .getByText(/đã kiểm nhận 1 bán lại \/ 1 không bán lại/u)
+    .waitFor();
   await balance(9, 0);
+  assert.equal(await control(close).count(), 0);
+  assert.deepEqual(await refundRows(), []);
+  const current = checked(
+    await call(admin, 'GET', opsPath + '/return', {
+      token: operatorSession.accessToken,
+    }),
+  );
+  const forbidden = await call(admin, 'POST', opsPath + '/actions/close', {
+    token: operatorSession.accessToken,
+    body: { expectedVersion: current.version, reason: 'Synthetic role guard' },
+  });
+  assert.equal(forbidden.status, 403);
+  assert.deepEqual(await refundRows(), []);
+  ({ page, detail, reason } = await openOrder(
+    'admin@example.test',
+    process.env.MEC_DEMO_ADMIN_PASSWORD,
+  ));
+  await reason.fill('Synthetic fully inspected return');
+  await control('Tải thông tin kiểm nhận hàng trả').click();
   await command('close', close, 'CANCELLED');
   await detail.getByText(/· CANCELLED ·/u).waitFor();
 
@@ -184,7 +249,7 @@ try {
     [[1, 0]],
   );
   console.log(
-    'PASS E05 Admin browser failed delivery, retry, inspected split return and verified full refund',
+    'PASS E05 Operator browser split return and Admin-only closure with verified full refund',
   );
 } finally {
   await browser.close();
