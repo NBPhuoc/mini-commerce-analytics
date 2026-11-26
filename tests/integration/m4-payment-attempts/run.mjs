@@ -317,13 +317,16 @@ try {
   await request(`${path}/payment-status`, owner);
   provider.getTransactionByAttempt = getTransaction;
   console.warn = originalWarn;
-  assert.deepEqual(paymentWarnings.map((message) => JSON.parse(message)), [
-    {
-      event: 'payment.outcome_unknown',
-      orderId: placed.body.id,
-      attemptId: unknown.body.attempt.id,
-    },
-  ]);
+  assert.deepEqual(
+    paymentWarnings.map((message) => JSON.parse(message)),
+    [
+      {
+        event: 'payment.outcome_unknown',
+        orderId: placed.body.id,
+        attemptId: unknown.body.attempt.id,
+      },
+    ],
+  );
   provider.createSession = createSession;
   const second = await request(
     `${path}/payment-attempts`,

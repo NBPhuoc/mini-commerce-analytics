@@ -151,14 +151,14 @@ def _comparisons(conn, schema: str, controls: dict) -> list[ControlComparison]:
     return comparisons
 
 
-def run_pipeline(*, full_refresh: bool = False, run_id: str | None = None) -> str:
+def run_pipeline(*, full_refresh: bool = False, dagster_run_id: str | None = None) -> str:
     """Extract one source snapshot and publish only reconciled complete candidates."""
     source_dsn = os.environ["MEC_MERCHANT_EXTRACT_DSN"]
     dbt_dsn = os.environ["MEC_ANALYTICS_DBT_DSN"]
     publisher_dsn = os.environ["MEC_ANALYTICS_PUBLISHER_DSN"]
     secret = os.environ["MEC_CUSTOMER_HMAC_KEY"].encode()
-    run_id = run_id or "run_" + uuid4().hex
-    schema = "candidate_run_" + uuid4().hex
+    run_id = "run_" + uuid4().hex
+    schema = "candidate_" + run_id
     with psycopg.connect(publisher_dsn, autocommit=True) as publisher:
         with publication_lease(publisher, blocking=False):
             ensure_publication_schema(publisher)
@@ -182,7 +182,7 @@ def run_pipeline(*, full_refresh: bool = False, run_id: str | None = None) -> st
                         db.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA {} TO analytics_publisher").format(sql.Identifier(schema)))
                 result = publish(publisher, run_id=run_id, cutoff_revision=snapshot.cutoff_revision,
                     cutoff_at=snapshot.snapshot_at, candidate_schema=schema,
-                    manifest={"since_revision": since, "mode": "full" if previous is None else "incremental", "source_controls": snapshot.controls, "daily_controls": snapshot.daily_controls, "history": "only retained successful snapshots; inventory before first successful run unavailable"},
+                    manifest={"since_revision": since, "mode": "full" if previous is None else "incremental", "source_controls": snapshot.controls, "daily_controls": snapshot.daily_controls, "history": "only retained successful snapshots; inventory before first successful run unavailable", "dagster_run_id": dagster_run_id},
                     views={name: name + "_materialized" for name in VIEWS}, comparisons=comparisons)
                 return result.version
             except Exception:

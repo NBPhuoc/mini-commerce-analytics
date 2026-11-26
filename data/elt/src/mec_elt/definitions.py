@@ -31,7 +31,7 @@ class PipelineConfig(Config):
 @op
 def operational_pipeline(context: OpExecutionContext, config: PipelineConfig) -> str:
     try:
-        return run_pipeline(full_refresh=config.full_refresh, run_id=context.run_id)
+        return run_pipeline(full_refresh=config.full_refresh, dagster_run_id=context.run_id)
     except Exception:
         context.log.error(json.dumps({
             "event": "pipeline_failure",
@@ -61,9 +61,11 @@ operational_pipeline_schedule = ScheduleDefinition(
 def operational_pipeline_freshness(context: SensorEvaluationContext):
     """Alert when the published source snapshot is stale or cannot be checked."""
     try:
-        with psycopg.connect(os.environ["MEC_ANALYTICS_PUBLISHER_DSN"]) as conn:
+        with psycopg.connect(os.environ["MEC_ANALYTICS_PUBLISHER_DSN"], connect_timeout=5) as conn:
             row = conn.execute(
-                "SELECT stale, current_version FROM published.status"
+                """SELECT s.stale, s.current_version, r.manifest->>'dagster_run_id'
+                FROM published.status s LEFT JOIN ops.publication_runs r
+                ON r.run_id = s.current_version"""
             ).fetchone()
         if row is None:
             raise ValueError("publication status missing")
@@ -89,8 +91,8 @@ def operational_pipeline_freshness(context: SensorEvaluationContext):
             "action": "inspect_pipeline_and_publication",
         }
         try:
-            if row[1] is not None and str(UUID(row[1])) == row[1]:
-                signal["run_id"] = row[1]
+            if row[2] is not None and str(UUID(row[2])) == row[2]:
+                signal["run_id"] = row[2]
         except (ValueError, TypeError, AttributeError):
             pass
         context.log.error(json.dumps(signal))
