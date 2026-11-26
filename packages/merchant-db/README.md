@@ -41,7 +41,7 @@ From the repository root, with Docker available and dependencies installed:
 node packages/merchant-db/acceptance.mjs
 ```
 
-The script creates a uniquely named pinned PostgreSQL 17 container on a dynamic loopback port with ephemeral random passwords and synthetic rows. It uses the real bootstrap and migration runner, tests a fresh install and a 0002 hash-ledger fixture upgrade, reruns the runner, checks uniqueness, token rotation storage, SQL role isolation, audit immutability, guard contention, journal rollback and serialization, projection and operation-key permissions, and removes only its own container. It does not test application authorization, reset/refresh command semantics, last-Admin business guard, redaction or integration with dependent issues.
+The script creates a uniquely named pinned PostgreSQL 17 container on a dynamic loopback port with ephemeral random passwords and synthetic rows. It uses the real bootstrap and migration runner, tests a fresh install and a 0006 hash-ledger fixture upgrade, reruns the runner, checks uniqueness, token rotation storage, SQL role isolation, audit immutability, guard contention, journal rollback and serialization, projection and operation-key permissions, and removes only its own container. It does not test application authorization, reset/refresh command semantics, last-Admin business guard, redaction or integration with dependent issues.
 
 ## M1 operation identity and source journal (#28 follow-up)
 
@@ -185,3 +185,8 @@ contacts, address or note. A05 requests historical names/attributes while this
 task prohibits free text in extracts: these candidate views favor privacy;
 integration owner must resolve the historical descriptive-dimension contract.
 M4 will add receipt/refund/shipment projections and lifecycle evidence.
+
+`node packages/merchant-db/acceptance.mjs` includes `m3-order-acceptance.mjs`
+against fresh and 0006-ledger-upgrade databases. It checks SQL constraints,
+runtime snapshot privileges, extractor privacy and journaled projections;
+it does not prove checkout command atomicity or lifecycle races.

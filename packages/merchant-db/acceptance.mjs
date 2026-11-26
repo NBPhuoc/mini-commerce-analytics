@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
+import { verifyM3Order } from './m3-order-acceptance.mjs';
 import pins from '../../infra/versions.lock.json' with { type: 'json' };
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -136,6 +137,13 @@ try {
     'INSERT INTO merchant.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',
     [migrations[3].hash, migrations[3].folderMillis],
   );
+  for (const migration of migrations.slice(4, 7)) {
+    for (const statement of migration.sql) await fixture.query(statement);
+    await fixture.query(
+      'INSERT INTO merchant.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',
+      [migration.hash, migration.folderMillis],
+    );
+  }
   await fixture.end();
   for (const db of ['postgres', 'upgrade_fixture']) {
     run('scripts/migrate.mjs', env(db));
@@ -536,6 +544,12 @@ try {
         [JSON.stringify([{ ...changes[0], extra: 'bad' }])],
         'P0001',
       );
+      await verifyM3Order(runtime, extractor, {
+        accountId: id,
+        skuId: sku,
+        productId: product,
+        categoryId: category,
+      });
       console.log(
         `PASS ${db}: migrations, constraints, role boundaries, admin guard contention`,
       );
