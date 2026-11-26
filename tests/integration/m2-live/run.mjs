@@ -156,10 +156,10 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLtzQAAAABJRU5ErkJggg==',
   'base64',
 );
-function upload(bytes) {
+function upload(bytes, position = 0) {
   const form = new FormData();
   form.set('file', new Blob([bytes], { type: 'image/png' }), 'fixture.png');
-  form.set('position', '0');
+  form.set('position', String(position));
   return form;
 }
 const imageKey = randomUUID();
@@ -203,6 +203,69 @@ const publicMedia = await reads('/catalog/images/' + image.id);
 assert.equal(publicMedia.status, 200);
 assert.equal(publicMedia.headers.get('content-type'), 'image/png');
 assert.deepEqual(Buffer.from(await publicMedia.arrayBuffer()), png);
+const committedImages = [image];
+const imageBytes = [png];
+for (let position = 1; position < 8; position++) {
+  const bytes = Buffer.concat([png, Buffer.from([position])]);
+  imageBytes.push(bytes);
+  committedImages.push(
+    await expect(
+      await operations(
+        adminProduct + '/images',
+        'POST',
+        upload(bytes, position),
+      ),
+      201,
+      'Upload image at position ' + position,
+    ),
+  );
+}
+async function assertImagesUnchanged() {
+  const productAfter = await expect(
+    await operations(adminProduct),
+    200,
+    'Read committed images',
+  );
+  assert.deepEqual(productAfter.images, committedImages);
+  const publicAfter = await expect(
+    await reads(publicProduct),
+    200,
+    'Read public images',
+  );
+  assert.deepEqual(publicAfter.images, committedImages);
+  for (const [position, committed] of committedImages.entries()) {
+    const response = await reads('/catalog/images/' + committed.id);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'image/png');
+    assert.deepEqual(
+      Buffer.from(await response.arrayBuffer()),
+      imageBytes[position],
+    );
+  }
+}
+await assertImagesUnchanged();
+for (const [label, bytes, position] of [
+  ['invalid magic bytes', Buffer.from('invalid'), 0],
+  [
+    'over 5 MiB',
+    Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024 + 1 - png.length)]),
+    0,
+  ],
+  ['ninth image', png, 8],
+]) {
+  const response = await operations(
+    adminProduct + '/images',
+    'POST',
+    upload(bytes, position),
+  );
+  assert(
+    label === 'over 5 MiB'
+      ? [400, 413].includes(response.status)
+      : response.status === 400,
+    'Reject ' + label + ': ' + response.status,
+  );
+  await assertImagesUnchanged();
+}
 console.log(
   'PASS Operator catalog creation, draft gate, SKU uniqueness, image validation/replay and safe public bytes',
 );

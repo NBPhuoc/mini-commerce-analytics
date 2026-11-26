@@ -52,6 +52,8 @@ try {
     '-d',
     '--name',
     container,
+    '--tmpfs',
+    '/var/lib/postgresql/data',
     '-e',
     'POSTGRES_PASSWORD',
     '-p',
@@ -248,6 +250,21 @@ try {
   ).json();
   assert.equal(pageOne.total, 3);
   assert.notEqual(pageOne.items[0].id, pageTwo.items[0].id);
+  for (const [sort, expected] of [
+    ['priceAsc', [productIds.eligible, productIds.cross, productIds.second]],
+    ['priceDesc', [productIds.second, productIds.eligible, productIds.cross]],
+  ]) {
+    for (let page = 1; page <= 3; page++) {
+      const result = await (
+        await get(`/api/v1/products?sort=${sort}&pageSize=1&page=${page}`)
+      ).json();
+      assert.equal(result.total, 3);
+      assert.deepEqual(
+        result.items.map((item) => item.id),
+        [expected[page - 1]],
+      );
+    }
+  }
   assert.equal((await get(`/api/v1/products/${productIds.draft}`)).status, 404);
   for (const id of [
     productIds.inactive,
