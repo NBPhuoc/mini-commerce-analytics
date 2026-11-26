@@ -10,6 +10,7 @@ import {
   call,
   customer,
   shop,
+  productId,
   sku,
   staff,
 } from '../m3-live/cart-quote.mjs';
@@ -227,6 +228,112 @@ assert.equal(
   process.env.MEC_COMMERCE_FIXTURE_QUANTITY === '2' ? 2 : 1,
 );
 const publication = status.data.publication;
+async function historicalCatalog() {
+  const adminCatalog = async (method, path, expected, body) => {
+    const response = await call(admin, method, path, { ...staffAccess, body });
+    assert.equal(response.status, expected, response.data.code ?? path);
+    return response.data;
+  };
+  const productPath = '/admin/products/' + productId;
+  const originalProduct = await adminCatalog('GET', productPath, 200);
+  const categories = await adminCatalog(
+    'GET',
+    '/admin/categories?pageSize=100',
+    200,
+  );
+  const originalCategory = categories.items.find(
+    (category) => category.id === originalProduct.categoryId,
+  );
+  assert(originalCategory);
+  const expectedHistoricalProduct = {
+    business_date: toDay.format(new Date(completed.occurredAt)),
+    sku_id: sku.id,
+    sku_name: observed.lines[0].productName,
+    category_id: originalCategory.id,
+    category_name: originalCategory.name,
+    delivered_quantity: String(observed.lines[0].quantity),
+    delivered_merchandise_vnd: '0',
+  };
+  assert.equal(observed.lines[0].skuId, sku.id);
+  assert.equal(observed.lines[0].lineTotal, '0');
+  assert.equal(originalProduct.name, expectedHistoricalProduct.sku_name);
+  const productReport = async (filter = {}) => {
+    const params = new URLSearchParams(range);
+    for (const [key, value] of Object.entries(filter)) params.set(key, value);
+    const response = await call(
+      admin,
+      'GET',
+      '/analytics/products?' + params,
+      staffAccess,
+    );
+    assert.equal(response.status, 200);
+    return response.data;
+  };
+  const originalProducts = await productReport({ skuId: sku.id });
+  assert.equal(originalProducts.publication.version, publication.version);
+  assert.deepEqual(originalProducts.items, [expectedHistoricalProduct]);
+  let movedCategoryId;
+  return {
+    async move() {
+      // Move and rename the live product, then deactivate it before archiving its
+      // last active SKU. Both mutations use the authorized catalog command surface.
+      const movedCategory = await adminCatalog(
+        'POST',
+        '/admin/categories',
+        201,
+        {
+          name: 'M5 history moved ' + randomBytes(7).toString('hex'),
+        },
+      );
+      assert.notEqual(movedCategory.id, originalCategory.id);
+      movedCategoryId = movedCategory.id;
+      const movedProduct = await adminCatalog('PATCH', productPath, 200, {
+        name: originalProduct.name + ' moved',
+        categoryId: movedCategory.id,
+        expectedVersion: originalProduct.version,
+      });
+      assert.equal(movedProduct.categoryId, movedCategory.id);
+      assert.notEqual(movedProduct.name, expectedHistoricalProduct.sku_name);
+      const inactiveProduct = await adminCatalog(
+        'PUT',
+        productPath + '/activation',
+        200,
+        {
+          status: 'INACTIVE',
+          expectedVersion: movedProduct.version,
+        },
+      );
+      assert.equal(inactiveProduct.status, 'INACTIVE');
+      const currentSku = inactiveProduct.skus.find(
+        (item) => item.id === sku.id,
+      );
+      assert(currentSku);
+      const archivedSku = await adminCatalog(
+        'POST',
+        '/admin/skus/' + sku.id + '/archive',
+        200,
+        {
+          expectedVersion: currentSku.version,
+          reason: 'Retire historical analytics fixture',
+        },
+      );
+      assert.equal(archivedSku.status, 'ARCHIVED');
+    },
+    async verify(version) {
+      const original = await productReport({ skuId: sku.id });
+      assert.equal(original.publication.version, version);
+      assert.deepEqual(original.items, [expectedHistoricalProduct]);
+      assert(movedCategoryId);
+      const moved = await productReport({ categoryId: movedCategoryId });
+      assert.equal(moved.publication.version, version);
+      assert.deepEqual(moved.items, []);
+    },
+  };
+}
+const history =
+  process.env.MEC_TEST_CATALOG_HISTORY === '1'
+    ? await historicalCatalog()
+    : undefined;
 assert.equal(typeof publication.version, 'string');
 assert(Date.now() - Date.parse(publication.cutoffAt) < 30 * 60 * 1000);
 assert(Date.now() - Date.parse(publication.lastSuccessAt) < 30 * 60 * 1000);
@@ -505,6 +612,8 @@ await until(
   refundRows,
   (rows) => rows.length === 1 && rows[0].status === 'CONFIRMED',
 );
+await history?.move();
+
 const rejected = await runPipeline({ broken: true });
 assert.equal(
   rejected,
@@ -577,6 +686,7 @@ assert(
     BigInt(publication.cutoffRevision),
 );
 assert.equal(cancelled(afterRecovery.data), 1n);
+await history?.verify(afterRecovery.data.publication.version);
 const afterCsv = await downloadOrders(staffAccess.token);
 assertExport(afterCsv, afterRecovery.data);
 assert.notEqual(afterCsv, beforeCsv);
@@ -631,6 +741,7 @@ assert.equal(
   afterRecovery.data.publication.cutoffRevision,
 );
 assert.deepEqual(replay.data.items, afterRecovery.data.items);
+await history?.verify(replay.data.publication.version);
 console.log(
   'PASS M5 no-change replay preserves same-cutoff aggregates without double counting',
 );
@@ -652,6 +763,11 @@ assert.equal(
   replay.data.publication.cutoffRevision,
 );
 assert.deepEqual(backfill.data.items, replay.data.items);
+await history?.verify(backfill.data.publication.version);
+if (history)
+  console.log(
+    'PASS T60 catalog move and SKU archive preserved the original delivered attribution through publication, replay and backfill',
+  );
 console.log(
   'PASS M5 controlled full backfill reproduces the incremental published aggregates',
 );

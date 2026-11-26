@@ -40,6 +40,7 @@
     "test:m6:proxy": "node tests/e2e/aspire-core.mjs m6-proxy",
     "test:m4:expiry": "node tests/e2e/aspire-core.mjs m4-expiry",
     "test:m5:full": "node tests/e2e/aspire-core.mjs m5-full",
+    "test:m5:history": "node tests/e2e/aspire-core.mjs m5-full --history",
     "test:m5:outage": "node tests/integration/m5-live/outage.mjs",
     "test:m5:schedule": "node tests/e2e/aspire-core.mjs m5-scheduled",
     "test:recovery:business": "node tests/integration/aspire-recovery/run.mjs --business-recovery",

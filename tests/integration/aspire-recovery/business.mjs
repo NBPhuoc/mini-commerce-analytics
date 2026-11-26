@@ -230,6 +230,7 @@ export async function seedBusiness(ctx) {
     ADMIN_BASE_URL: ctx.urls.admin,
     MERCHANT_API_BASE_URL: ctx.urls.api,
     MEC_DEMO_ADMIN_PASSWORD: ctx.adminPassword,
+    MEC_TEST_CATALOG_HISTORY: '',
     DAGSTER_CODE_CONTAINER: ctx.containers.dagsterCode,
     DAGSTER_BASE_URL: ctx.urls.dagster,
     METABASE_BASE_URL: ctx.urls.metabase,
