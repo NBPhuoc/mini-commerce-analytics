@@ -46,6 +46,43 @@ test('writes exclusively and restores exactly the five verified binary payloads'
   });
 });
 
+test('archives one bounded fixture product image without breaking legacy archives', async () => {
+  const path = join(folder, 'product-media.json');
+  const bytes = Buffer.from('synthetic-png-fixture');
+  const image = {
+    productId: '10000000-0000-4000-8000-000000000001',
+    objectKey:
+      '10000000-0000-4000-8000-000000000001/20000000-0000-4000-8000-000000000002',
+    contentType: 'image/png',
+    sizeBytes: bytes.length,
+    bytes,
+  };
+  const original = { ...source(), productMedia: image };
+  await writeArchive(path, original);
+  const restored = await readArchive(path);
+  assert.deepEqual(restored, original);
+  assert.deepEqual(Object.keys(restored.files), names);
+
+  await assert.rejects(
+    writeArchive(join(folder, 'bad-media-key.json'), {
+      ...original,
+      productMedia: { ...image, objectKey: 'other-product/image.png' },
+    }),
+    /Invalid archive input/,
+  );
+  await assert.rejects(
+    writeArchive(join(folder, 'oversized-media.json'), {
+      ...original,
+      productMedia: {
+        ...image,
+        sizeBytes: 5 * 1024 * 1024 + 1,
+        bytes: Buffer.alloc(5 * 1024 * 1024 + 1),
+      },
+    }),
+    /Invalid archive input/,
+  );
+});
+
 test('rejects malformed marker, file entries, and secret-shaped evidence', async () => {
   const path = join(folder, 'invalid.json');
   const valid = source();

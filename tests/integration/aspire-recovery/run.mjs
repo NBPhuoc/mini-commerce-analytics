@@ -12,6 +12,7 @@ import {
   seedPendingPayment,
   verifyPendingPayment,
   verifyBusinessPipelineResume,
+  verifyProductMedia,
 } from './business.mjs';
 import {
   backupPostgres,
@@ -27,11 +28,15 @@ import {
   verifyServices,
 } from './services.mjs';
 import {
+  backupProductMedia,
   backupStorage,
+  restoreProductMedia,
   restoreStorage,
   seedStorage,
+  verifyFreshProductMedia,
   verifyFreshStorage,
   verifyOldStorageSecretDenied,
+  verifyProductMediaStorage,
   verifyStorage,
 } from './storage.mjs';
 
@@ -49,9 +54,10 @@ async function drill(path, business) {
     await seedPostgres(from, marker);
     await verifyPostgres(from, marker);
     await seedStorage(from, marker);
+    let fixtureMedia;
     if (business) {
       from.gate.allow({ webhook: true, jobs: true });
-      await seedBusiness(from);
+      fixtureMedia = await seedBusiness(from);
     }
     const serviceEvidence = await seedServices(from, marker, operatorPassword);
     let pending;
@@ -66,17 +72,22 @@ async function drill(path, business) {
     if (business) await verifyPendingPayment(from, pending);
     const postgres = await backupPostgres(from);
     const object = await backupStorage(from, marker);
+    const productMedia = business
+      ? await backupProductMedia(from, fixtureMedia)
+      : undefined;
     await verifyStorage(from, marker, object);
     await writeArchive(path, {
       marker,
       serviceEvidence,
       files: { ...postgres, object },
+      ...(productMedia ? { productMedia } : {}),
     });
     const checked = await readArchive(path);
     assert.equal(checked.marker, marker);
     assert.deepEqual(checked.serviceEvidence, serviceEvidence);
+    if (productMedia) assert.deepEqual(checked.productMedia, productMedia);
     console.log(
-      'Captured four PostgreSQL databases and private RustFS bytes while Aspire full was running',
+      'Captured four PostgreSQL databases and exact private RustFS fixture objects while Aspire full was running',
     );
 
     const incident = business ? new Date() : undefined;
@@ -94,13 +105,20 @@ async function drill(path, business) {
     assert.notEqual(to.s3.secret, from.s3.secret);
     await verifyFreshPostgres(to, backup.marker);
     await verifyFreshStorage(to, backup.marker);
+    if (backup.productMedia)
+      await verifyFreshProductMedia(to, backup.productMedia);
     await verifyFreshServices(to, backup.serviceEvidence);
     await to.restoreWithServicesStopped(() =>
       restorePostgres(to, backup.files),
     );
     await restoreStorage(to, backup.marker, backup.files.object);
+    if (backup.productMedia) await restoreProductMedia(to, backup.productMedia);
     await verifyPostgres(to, backup.marker);
     await verifyStorage(to, backup.marker, backup.files.object);
+    if (backup.productMedia) {
+      await verifyProductMediaStorage(to, backup.productMedia);
+      await verifyProductMedia(to, backup.productMedia);
+    }
     await verifyOldStorageSecretDenied(to, backup.marker, from.s3.secret);
     await verifyServices(to, backup.serviceEvidence, operatorPassword);
     if (business) {
@@ -136,21 +154,29 @@ async function drill(path, business) {
       const reverted = await rollback.start();
       await verifyFreshPostgres(reverted, backup.marker);
       await verifyFreshStorage(reverted, backup.marker);
+      if (backup.productMedia)
+        await verifyFreshProductMedia(reverted, backup.productMedia);
       await verifyFreshServices(reverted, backup.serviceEvidence);
       await reverted.restoreWithServicesStopped(() =>
         restorePostgres(reverted, backup.files),
       );
       await restoreStorage(reverted, backup.marker, backup.files.object);
+      if (backup.productMedia)
+        await restoreProductMedia(reverted, backup.productMedia);
       await verifyPostgres(reverted, backup.marker);
       await verifyStorage(reverted, backup.marker, backup.files.object);
+      if (backup.productMedia) {
+        await verifyProductMediaStorage(reverted, backup.productMedia);
+        await verifyProductMedia(reverted, backup.productMedia);
+      }
       await verifyServices(reverted, backup.serviceEvidence, operatorPassword);
       assert.deepEqual(await businessSnapshot(reverted), expectedBusiness);
       await verifyPendingPayment(reverted, pending);
       console.log(
-        'Safe rollback by independent restore matched the captured business snapshot',
+        'Safe rollback by independent restore matched the captured business snapshot and product media',
       );
       console.log(
-        'Not verified: scheduled retention, product media, production writer coordination and owner signoff.',
+        'Not verified: scheduled retention, production writer coordination and owner signoff.',
       );
     }
     console.log(

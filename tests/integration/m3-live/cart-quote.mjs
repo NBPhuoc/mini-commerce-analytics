@@ -62,6 +62,7 @@ const draft = expect(
   }),
   201,
 );
+const productId = draft.id;
 const productRoute = '/admin/products/' + draft.id;
 const sku = expect(
   await writer('POST', productRoute + '/skus', {
@@ -277,6 +278,7 @@ export {
   staff,
   placed,
   sku,
+  productId,
   stockRoute,
   credentials,
 };

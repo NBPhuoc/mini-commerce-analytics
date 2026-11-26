@@ -223,6 +223,67 @@ export async function seedBusiness(ctx) {
       else process.env[key] = value;
     }
   }
+  const { productId } = await import('../m3-live/cart-quote.mjs');
+  assert.match(productId, uuid);
+  const rows = await query(
+    ctx,
+    ctx.containers.oltp,
+    'mec',
+    `SELECT json_build_object('productId', product_id, 'objectKey', object_key, 'contentType', content_type, 'sizeBytes', size_bytes)::text
+     FROM merchant.product_images WHERE product_id = '${productId}' ORDER BY position;`,
+  );
+  const images = rows
+    .trim()
+    .split(/\r?\n/u)
+    .filter(Boolean)
+    .map((row) => JSON.parse(row));
+  assert.equal(
+    images.length,
+    1,
+    'checkout fixture must have one product image',
+  );
+  const [image] = images;
+  assert.equal(image.productId, productId);
+  assert.equal(image.contentType, 'image/png');
+  assert(Number.isSafeInteger(Number(image.sizeBytes)));
+  assert(
+    Number(image.sizeBytes) > 0 && Number(image.sizeBytes) <= 5 * 1024 * 1024,
+  );
+  assert.match(
+    image.objectKey,
+    new RegExp(`^${productId}/[0-9a-f-]{36}$`, 'u'),
+  );
+  return {
+    productId,
+    objectKey: image.objectKey,
+    contentType: image.contentType,
+    sizeBytes: Number(image.sizeBytes),
+  };
+}
+
+export async function verifyProductMedia(ctx, media) {
+  const { call } = await import('../m3-live/cart-quote.mjs');
+  const shop = new URL(ctx.urls.storefront);
+  const product = await call(shop, 'GET', '/products/' + media.productId);
+  assert.equal(
+    product.status,
+    200,
+    'restored product is publicly discoverable',
+  );
+  assert.equal(product.data.id, media.productId);
+  assert.equal(product.data.images.length, 1);
+  const imageId = product.data.images[0].id;
+  assert.match(imageId, uuid);
+  const image = await fetch(
+    new URL('/api/v1/catalog/images/' + imageId, shop),
+    { signal: AbortSignal.timeout(12_000), redirect: 'error' },
+  );
+  assert.equal(image.status, 200, 'restored product media is public');
+  assert.equal(image.headers.get('content-type'), media.contentType);
+  assert.equal(image.headers.get('x-content-type-options'), 'nosniff');
+  const bytes = Buffer.from(await image.arrayBuffer());
+  assert.equal(bytes.length, media.sizeBytes);
+  assert(bytes.equals(media.bytes), 'public media bytes match the archive');
 }
 
 async function query(ctx, container, database, statement) {

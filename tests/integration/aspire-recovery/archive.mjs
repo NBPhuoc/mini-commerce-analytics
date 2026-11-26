@@ -9,7 +9,11 @@ const FILE_KEYS = ['oltp', 'analytics', 'dagster', 'metabase', 'object'];
 const SCHEMA = 'aspire-recovery-v1';
 const MAX_ENTRY_BYTES = 64 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 384 * 1024 * 1024;
+const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
 const EVIDENCE_KEYS = ['marker', 'metabaseId', 'runId'];
+const PRODUCT_MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const PRODUCT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const RUN_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const IMAGE_PINS = Object.fromEntries(
   Object.entries(pins.images).map(([name, image]) => [name, { ...image }]),
@@ -22,6 +26,58 @@ const failInput = () => {
 const failArchive = () => {
   throw new Error('Invalid or corrupt archive');
 };
+
+function validateProductMedia(media) {
+  if (
+    !media ||
+    typeof media !== 'object' ||
+    Array.isArray(media) ||
+    !isDeepStrictEqual(Object.keys(media).sort(), [
+      'bytes',
+      'contentType',
+      'objectKey',
+      'productId',
+      'sizeBytes',
+    ]) ||
+    typeof media.productId !== 'string' ||
+    !PRODUCT_ID.test(media.productId) ||
+    typeof media.objectKey !== 'string' ||
+    !media.objectKey.startsWith(media.productId + '/') ||
+    !PRODUCT_ID.test(media.objectKey.slice(media.productId.length + 1)) ||
+    !PRODUCT_MEDIA_TYPES.includes(media.contentType) ||
+    !Number.isSafeInteger(media.sizeBytes) ||
+    media.sizeBytes <= 0 ||
+    media.sizeBytes > MAX_MEDIA_BYTES ||
+    !Buffer.isBuffer(media.bytes) ||
+    media.bytes.length !== media.sizeBytes
+  )
+    failInput();
+}
+
+function productMediaManifest(media) {
+  return {
+    productId: media.productId,
+    objectKey: media.objectKey,
+    contentType: media.contentType,
+    sizeBytes: media.bytes.length,
+  };
+}
+
+function validateArchivedProductMedia(metadata, bytes) {
+  if (
+    !metadata ||
+    typeof metadata !== 'object' ||
+    Array.isArray(metadata) ||
+    !isDeepStrictEqual(Object.keys(metadata).sort(), [
+      'contentType',
+      'objectKey',
+      'productId',
+      'sizeBytes',
+    ])
+  )
+    failArchive();
+  validateProductMedia({ ...metadata, bytes });
+}
 
 function validateEvidence(evidence, marker) {
   if (
@@ -70,14 +126,18 @@ function currentCommit() {
   return result.stdout.trim();
 }
 
-function encodeArchive({ marker, files, serviceEvidence }) {
+function encodeArchive({ marker, files, serviceEvidence, productMedia }) {
   if (typeof marker !== 'string' || !/^[a-f0-9]{32}$/u.test(marker))
     failInput();
   validateFiles(files);
   validateEvidence(serviceEvidence, marker);
+  if (productMedia !== undefined) validateProductMedia(productMedia);
 
   const payloads = Object.fromEntries(
     FILE_KEYS.map((key) => [key, files[key].toString('base64')]),
+  );
+  const digests = Object.fromEntries(
+    FILE_KEYS.map((key) => [key, sha256(files[key])]),
   );
   const manifest = {
     schema: SCHEMA,
@@ -86,10 +146,13 @@ function encodeArchive({ marker, files, serviceEvidence }) {
     sourceCommit: currentCommit(),
     images: IMAGE_PINS,
     serviceEvidence: { ...serviceEvidence },
-    digests: Object.fromEntries(
-      FILE_KEYS.map((key) => [key, sha256(files[key])]),
-    ),
   };
+  if (productMedia !== undefined) {
+    manifest.productMedia = productMediaManifest(productMedia);
+    payloads.productMedia = productMedia.bytes.toString('base64');
+    digests.productMedia = sha256(productMedia.bytes);
+  }
+  manifest.digests = digests;
   const archive = Buffer.from(
     JSON.stringify({
       manifest,
@@ -127,6 +190,8 @@ function decodeArchive(raw) {
       'serviceEvidence',
       'digests',
     ];
+    const hasProductMedia = Object.hasOwn(manifest, 'productMedia');
+    if (hasProductMedia) manifestKeys.push('productMedia');
     if (!isDeepStrictEqual(Object.keys(manifest).sort(), manifestKeys.sort()))
       failArchive();
     if (
@@ -149,17 +214,24 @@ function decodeArchive(raw) {
     } catch {
       failArchive();
     }
+    const payloadKeys = [
+      ...FILE_KEYS,
+      ...(hasProductMedia ? ['productMedia'] : []),
+    ];
     if (
       !payloads ||
       typeof payloads !== 'object' ||
       Array.isArray(payloads) ||
-      !isDeepStrictEqual(Object.keys(payloads).sort(), [...FILE_KEYS].sort()) ||
+      !isDeepStrictEqual(
+        Object.keys(payloads).sort(),
+        [...payloadKeys].sort(),
+      ) ||
       !manifest.digests ||
       typeof manifest.digests !== 'object' ||
       Array.isArray(manifest.digests) ||
       !isDeepStrictEqual(
         Object.keys(manifest.digests).sort(),
-        [...FILE_KEYS].sort(),
+        [...payloadKeys].sort(),
       )
     )
       failArchive();
@@ -184,10 +256,33 @@ function decodeArchive(raw) {
       if (total > MAX_ARCHIVE_BYTES) failArchive();
       buffers[key] = value;
     }
+    let restoredProductMedia;
+    if (hasProductMedia) {
+      const encoded = payloads.productMedia;
+      if (
+        typeof encoded !== 'string' ||
+        encoded.length > Math.ceil(MAX_MEDIA_BYTES / 3) * 4
+      )
+        failArchive();
+      const bytes = Buffer.from(encoded, 'base64');
+      validateArchivedProductMedia(manifest.productMedia, bytes);
+      if (
+        bytes.toString('base64') !== encoded ||
+        manifest.digests.productMedia !== sha256(bytes)
+      )
+        failArchive();
+      total += bytes.length;
+      if (total > MAX_ARCHIVE_BYTES) failArchive();
+      restoredProductMedia = {
+        ...manifest.productMedia,
+        bytes,
+      };
+    }
     return {
       marker: manifest.marker,
       serviceEvidence: manifest.serviceEvidence,
       files: buffers,
+      ...(restoredProductMedia ? { productMedia: restoredProductMedia } : {}),
     };
   } catch {
     failArchive();
