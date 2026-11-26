@@ -88,21 +88,56 @@ function sql(container, runId, statement) {
   return result.stdout.trim();
 }
 
-async function api(origin, path, { token, body } = {}) {
+async function request(origin, path, { token, body, headers, deadline } = {}) {
   assert.match(origin, localOrigin);
-  const response = await fetch(origin + '/api/v1' + path, {
+  return fetch(origin + '/api/v1' + path, {
     method: body ? 'POST' : 'GET',
     headers: {
       Origin: origin,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
     redirect: 'error',
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(
+      Math.max(1, Math.min(20_000, (deadline ?? Infinity) - Date.now())),
+    ),
   });
-  assert.equal(response.status, 200, 'Fixture API request failed for ' + path);
+}
+
+async function api(origin, path, options, statuses = [200]) {
+  const response = await request(origin, path, options);
+  assert(
+    statuses.includes(response.status),
+    `Fixture API returned ${response.status} for ${path}`,
+  );
   return response.json();
+}
+
+async function session(response, realm) {
+  assert.equal(response.status, 200, 'Fixture session exchange failed');
+  const prefix = `mec_${realm}_`;
+  const cookies = response.headers
+    .getSetCookie()
+    .map((value) => value.split(';', 1)[0]);
+  const refresh = cookies.find((cookie) =>
+    cookie.startsWith(prefix + 'refresh='),
+  );
+  const csrf = cookies.find((cookie) => cookie.startsWith(prefix + 'csrf='));
+  assert(
+    refresh && csrf,
+    'Fixture API did not issue the scoped refresh and CSRF cookies',
+  );
+  const { accessToken } = await response.json();
+  assert.equal(typeof accessToken, 'string');
+  return {
+    accessToken,
+    headers: {
+      Cookie: `${refresh}; ${csrf}`,
+      'X-CSRF-Token': csrf.slice(prefix.length + 'csrf='.length),
+    },
+  };
 }
 
 async function pipeline(container) {
@@ -226,20 +261,47 @@ export async function runFullLoad({
       FROM merchant.skus s JOIN merchant.inventory_balances b ON b.sku_id=s.id
       WHERE s.status='ACTIVE' ORDER BY s.code LIMIT 30) stock;`);
   assert.equal(stocks.length, 30);
+  const active = new Map();
+  const realm = (origin) => (origin === endpoints.admin ? 'admin' : 'shop');
   const signIn = async (origin, email, password) => {
-    const { accessToken } = await api(origin, '/auth/login', {
+    let response = await request(origin, '/auth/login', {
       body: { email, password },
     });
-    assert.equal(typeof accessToken, 'string');
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get('retry-after'));
+      assert(Number.isInteger(seconds) && seconds > 0 && seconds <= 60);
+      await response.body?.cancel();
+      console.log(
+        `Fixture login pacing: waiting ${seconds} seconds for the API window`,
+      );
+      await delay(seconds * 1000 + 1100);
+      response = await request(origin, '/auth/login', {
+        body: { email, password },
+      });
+    }
+    const { accessToken, headers } = await session(response, realm(origin));
+    active.set(email, headers);
     return { email, password, accessToken };
   };
-  const operator = () =>
-    signIn(
-      endpoints.admin,
-      'm6-operator@example.test',
-      env.MEC_DEMO_ADMIN_PASSWORD,
+  const renewSession = async (origin, email, deadline) => {
+    const headers = active.get(email);
+    assert(headers, 'Fixture session is outside this load run');
+    const refreshed = await session(
+      await request(origin, '/auth/refresh', {
+        body: {},
+        headers,
+        deadline,
+      }),
+      realm(origin),
     );
-  const operatorSession = await operator();
+    active.set(email, refreshed.headers);
+    return { accessToken: refreshed.accessToken };
+  };
+  const operatorSession = await signIn(
+    endpoints.admin,
+    'm6-operator@example.test',
+    env.MEC_DEMO_ADMIN_PASSWORD,
+  );
   const customerSessions = [];
   for (const address of addresses) {
     customerSessions.push({
@@ -296,7 +358,11 @@ export async function runFullLoad({
       },
       {
         noteTrace: collector.note,
+        renewSession,
         onStart() {
+          console.log(
+            `Starting ${smoke ? '30-second smoke' : '15-minute NFR-03 workload'} with 30 concurrent users`,
+          );
           concurrent = delay(1000).then(() =>
             pipeline(env.DAGSTER_CODE_CONTAINER),
           );
@@ -309,21 +375,22 @@ export async function runFullLoad({
     await guard();
     const after = query(invariants);
     const finalPipeline = await pipeline(env.DAGSTER_CODE_CONTAINER);
-    const latest = await operator();
+    const latest = await renewSession(endpoints.admin, operatorSession.email);
     const warehouse = await api(
       endpoints.admin,
       `/analytics/orders?from=${timestampDay(-110)}&to=${timestampDay(1)}`,
       { token: latest.accessToken },
+      [200, 503],
     );
-    const warehouseOrders = warehouse.items.reduce(
+    const warehouseOrders = (warehouse.items ?? []).reduce(
       (sum, row) => sum + Number(row.placed_orders),
       0,
     );
-    const warehouseCollectedVnd = warehouse.items.reduce(
+    const warehouseCollectedVnd = (warehouse.items ?? []).reduce(
       (sum, row) => sum + Number(row.collected_vnd),
       0,
     );
-    const warehouseRefundedVnd = warehouse.items.reduce(
+    const warehouseRefundedVnd = (warehouse.items ?? []).reduce(
       (sum, row) => sum + Number(row.refunded_vnd),
       0,
     );

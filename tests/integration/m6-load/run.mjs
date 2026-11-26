@@ -303,7 +303,7 @@ function checked(result, expectedStatuses) {
 export async function runLoad(
   args,
   env = process.env,
-  { noteTrace, onStart } = {},
+  { noteTrace, onStart, renewSession } = {},
 ) {
   const options = parseArgs(args);
   if (options.help) {
@@ -409,23 +409,26 @@ export async function runLoad(
 
   function sessionToken(base, session) {
     if (Date.now() < session.renewAt) return session.accessToken;
-    session.renewal ??= call(
-      base,
-      '/auth/login',
-      {
-        method: 'POST',
-        body: { email: session.email, password: session.password },
-      },
-      deadline,
-    ).then((response) => {
-      const login = checked(response, [200]);
+    session.renewal ??= (
+      renewSession
+        ? renewSession(base.origin, session.email, deadline)
+        : call(
+            base,
+            '/auth/login',
+            {
+              method: 'POST',
+              body: { email: session.email, password: session.password },
+            },
+            deadline,
+          ).then((response) => checked(response, [200]))
+    ).then(({ accessToken }) => {
       assert(
-        typeof login.accessToken === 'string',
+        typeof accessToken === 'string',
         'Synthetic access renewal did not return a token',
       );
       session.renewAt = deadline;
-      session.accessToken = login.accessToken;
-      return login.accessToken;
+      session.accessToken = accessToken;
+      return accessToken;
     });
     return session.renewal;
   }
