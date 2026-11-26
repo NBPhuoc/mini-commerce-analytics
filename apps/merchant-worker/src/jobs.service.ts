@@ -1,0 +1,361 @@
+import { Injectable, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
+import { createConnection } from 'node:net';
+import { createInterface } from 'node:readline';
+import pg from 'pg';
+
+type Delivery = {
+  event_id: string;
+  event_type: string;
+  order_id: string;
+  occurred_at: Date;
+  lease_id: string;
+};
+type NotificationData = {
+  id: string;
+  attemptId: string;
+  attemptNumber: number;
+  recipient: string;
+  from: string;
+  subject: string;
+  text: string;
+};
+type SendStatus = 'SENT' | 'FAILED' | 'UNKNOWN';
+
+const notificationEvents: Record<string, string> = {
+  OrderPlaced: 'Đơn hàng đã được tạo',
+  OrderExpired: 'Đơn hàng đã hết hạn',
+  OrderCancelled: 'Đơn hàng đã bị hủy',
+  CancellationRejected: 'Yêu cầu hủy đơn bị từ chối',
+  PaymentSettled: 'Thanh toán đơn hàng đã được xác nhận',
+  ShipmentHandedOver: 'Đơn hàng đang được giao',
+  ShipmentFailed: 'Giao hàng chưa thành công',
+  ShipmentRetried: 'Đơn hàng sẽ được giao lại',
+  OrderCompleted: 'Đơn hàng đã hoàn tất',
+  RefundConfirmed: 'Hoàn tiền đã được xác nhận',
+};
+
+export function isLoopbackHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'http:' &&
+      !url.username &&
+      !url.password &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function notificationMessageId(notificationId: string): string {
+  return `<${notificationId}@mec.local>`;
+}
+
+@Injectable()
+export class JobsService implements OnModuleInit, OnApplicationShutdown {
+  private readonly pool: pg.Pool | undefined;
+  private readonly apiBase = process.env.MERCHANT_API_INTERNAL_URL ?? '';
+  private readonly jobsToken = process.env.MERCHANT_ORDER_JOBS_TOKEN ?? '';
+  private readonly smtpHost = process.env.SMTP_HOST ?? '';
+  private readonly smtpPort = Number(process.env.SMTP_PORT);
+  private readonly smtpFrom = process.env.SMTP_FROM ?? 'demo@example.test';
+  private readonly storefrontOrigin = process.env.STOREFRONT_ORIGIN ?? '';
+  private readonly pollingMs = interval('MERCHANT_JOB_POLL_MS', 15_000);
+  private readonly apiPollingMs = interval('MERCHANT_API_JOBS_POLL_MS', 60_000);
+  private timer: NodeJS.Timeout | undefined;
+  private apiTimer: NodeJS.Timeout | undefined;
+  private polling = false;
+  private apiPolling = false;
+
+  constructor() {
+    const databaseUrl = process.env.MERCHANT_DATABASE_URL;
+    if (databaseUrl) {
+      this.pool = new pg.Pool({
+        connectionString: databaseUrl,
+        connectionTimeoutMillis: 2000,
+        query_timeout: 8000,
+      });
+      this.pool.on('error', () => {});
+    }
+  }
+
+  onModuleInit(): void {
+    if (this.pool) {
+      this.timer = setInterval(() => void this.pollOutbox(), this.pollingMs);
+      this.timer.unref();
+      void this.pollOutbox();
+    }
+    if (
+      isLoopbackHttpUrl(this.apiBase) &&
+      this.jobsToken.length >= 16
+    ) {
+      this.apiTimer = setInterval(() => void this.pollApiJobs(), this.apiPollingMs);
+      this.apiTimer.unref();
+      void this.pollApiJobs();
+    }
+  }
+
+  private async pollOutbox(): Promise<void> {
+    if (!this.pool || this.polling) return;
+    this.polling = true;
+    try {
+      for (let count = 0; count < 25; count += 1) {
+        const claimed = await this.pool.query<Delivery>(`
+          WITH candidate AS (
+            SELECT d.event_id
+            FROM merchant.business_event_deliveries d
+            WHERE d.status = 'PENDING'
+              AND d.available_at <= statement_timestamp()
+              AND (d.lease_until IS NULL OR d.lease_until <= statement_timestamp())
+            ORDER BY d.available_at, d.event_id
+            FOR UPDATE SKIP LOCKED
+            LIMIT 1
+          )
+          UPDATE merchant.business_event_deliveries d
+          SET lease_id = gen_random_uuid(),
+              lease_until = statement_timestamp() + interval '2 minutes',
+              attempt_count = d.attempt_count + 1,
+              updated_at = statement_timestamp()
+          FROM candidate c, merchant.business_events e
+          WHERE d.event_id = c.event_id AND e.id = d.event_id
+          RETURNING e.id AS event_id, e.event_type, e.order_id, e.occurred_at, d.lease_id
+        `);
+        const event = claimed.rows[0];
+        if (!event) break;
+        try {
+          const complete = await this.processNotification(event);
+          if (complete) {
+            await this.pool.query(
+              `UPDATE merchant.business_event_deliveries
+               SET status = 'DELIVERED', lease_id = NULL, lease_until = NULL,
+                   updated_at = statement_timestamp()
+               WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2`,
+              [event.event_id, event.lease_id],
+            );
+          } else {
+            await this.pool.query(
+              `UPDATE merchant.business_event_deliveries
+               SET available_at = statement_timestamp() + interval '30 seconds',
+                   lease_id = NULL, lease_until = NULL, updated_at = statement_timestamp()
+               WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2`,
+              [event.event_id, event.lease_id],
+            );
+          }
+        } catch {
+          await this.pool.query(
+            `UPDATE merchant.business_event_deliveries
+             SET available_at = statement_timestamp() + interval '30 seconds',
+                 lease_id = NULL, lease_until = NULL, updated_at = statement_timestamp()
+             WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2`,
+            [event.event_id, event.lease_id],
+          ).catch(() => {});
+        }
+      }
+    } catch {
+      // Database failures are retried on the next poll; never log query data.
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  private async processNotification(event: Delivery): Promise<boolean> {
+    const heading = notificationEvents[event.event_type];
+    if (!heading || !this.pool) return true;
+    const recipient = await this.pool.query<{
+      account_id: string;
+      email: string;
+      order_code: string;
+    }>(
+      `SELECT o.account_id, a.email_normalized AS email, o.code AS order_code
+       FROM merchant.orders o
+       JOIN merchant.accounts a ON a.id = o.account_id AND a.status = 'ACTIVE'
+       WHERE o.id = $1`,
+      [event.order_id],
+    );
+    const account = recipient.rows[0];
+    if (!account) return true;
+
+    const client = await this.pool.connect();
+    let mail: NotificationData | undefined;
+    try {
+      await client.query('BEGIN');
+      const inserted = await client.query<{ id: string }>(
+        `INSERT INTO merchant.notifications (event_id, recipient_id, channel)
+         VALUES ($1, $2, 'EMAIL')
+         ON CONFLICT (event_id, recipient_id, channel) DO NOTHING
+         RETURNING id`,
+        [event.event_id, account.account_id],
+      );
+      const notification = inserted.rows[0] ?? (await client.query<{ id: string }>(
+        `SELECT id FROM merchant.notifications
+         WHERE event_id = $1 AND recipient_id = $2 AND channel = 'EMAIL'
+         FOR UPDATE`,
+        [event.event_id, account.account_id],
+      )).rows[0];
+      if (!notification) throw new Error('notification identity missing');
+      const latest = await client.query<{
+        attempt_number: number;
+        status: string;
+      }>(
+        `SELECT attempt_number, status FROM merchant.notification_attempts
+         WHERE notification_id = $1 ORDER BY attempt_number DESC LIMIT 1 FOR UPDATE`,
+        [notification.id],
+      );
+      const previous = latest.rows[0];
+      if (!previous || previous.status === 'FAILED') {
+        const attemptNumber = (previous?.attempt_number ?? 0) + 1;
+        const attempt = await client.query<{ id: string }>(
+          `INSERT INTO merchant.notification_attempts (notification_id, attempt_number)
+           VALUES ($1, $2) RETURNING id`,
+          [notification.id, attemptNumber],
+        );
+        const origin = safeOrigin(this.storefrontOrigin);
+        const orderUrl = origin
+          ? `${origin}/orders/${encodeURIComponent(account.order_code)}`
+          : '';
+        mail = {
+          id: notification.id,
+          attemptId: attempt.rows[0]!.id,
+          attemptNumber,
+          recipient: account.email,
+          from: this.smtpFrom,
+          subject: heading,
+          text: `${heading}\nĐơn hàng: ${account.order_code}\nThời gian sự kiện: ${event.occurred_at.toISOString()}${orderUrl ? `\nXem đơn hàng: ${orderUrl}` : ''}\n`,
+        };
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    if (!mail) return true;
+    const status = await sendMailpit(this.smtpHost, this.smtpPort, mail);
+    await this.pool.query(
+      `UPDATE merchant.notification_attempts SET status = $2, finished_at = statement_timestamp()
+       WHERE id = $1 AND status = 'PENDING'`,
+      [mail.attemptId, status],
+    );
+    return status !== 'FAILED';
+  }
+  private async pollApiJobs(): Promise<void> {
+    if (this.apiPolling) return;
+    this.apiPolling = true;
+    try {
+      for (const path of [
+        '/internal/v1/orders/jobs/expiry',
+        '/internal/v1/payments/jobs/reconcile',
+      ]) {
+        await fetch(new URL(path, this.apiBase), {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${this.jobsToken}`,
+            'content-type': 'application/json',
+          },
+          body: '{}',
+          signal: AbortSignal.timeout(8000),
+          redirect: 'error',
+        }).catch(() => {});
+      }
+    } finally {
+      this.apiPolling = false;
+    }
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
+    if (this.apiTimer) clearInterval(this.apiTimer);
+    await this.pool?.end();
+  }
+}
+
+function interval(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw || !/^\d+$/.test(raw)) return fallback;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= 1000 ? value : fallback;
+}
+
+function safeOrigin(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
+      ? url.origin
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function sendMailpit(
+  host: string,
+  port: number,
+  mail: NotificationData,
+): Promise<SendStatus> {
+  if (
+    !['localhost', '127.0.0.1', '::1'].includes(host) ||
+    !Number.isInteger(port) || port < 1 || port > 65535 ||
+    !/^[^\s<>@]+@[^\s<>@]+$/.test(mail.recipient) ||
+    !/^[^\s<>@]+@[^\s<>@]+$/.test(mail.from)
+  ) return 'FAILED';
+
+  const socket = createConnection({ host, port });
+  socket.setTimeout(5000);
+  const lines = createInterface({ input: socket });
+  const iterator = lines[Symbol.asyncIterator]();
+  let dataStarted = false;
+  const readResponse = async (): Promise<{ code: number; text: string }> => {
+    let text = '';
+    for (;;) {
+      const { value, done } = await iterator.next();
+      if (done || !value) throw new Error('SMTP closed');
+      const match = /^(\d{3})([ -])(.*)$/.exec(value);
+      if (!match) throw new Error('SMTP response malformed');
+      text += `${match[3]} `;
+      if (match[2] === ' ') return { code: Number(match[1]), text };
+    }
+  };
+  const command = async (value: string): Promise<number> => {
+    socket.write(`${value}\r\n`);
+    return (await readResponse()).code;
+  };
+  try {
+    await new Promise<void>((resolve, reject) => {
+      socket.once('connect', resolve);
+      socket.once('error', reject);
+      socket.once('timeout', () => reject(new Error('SMTP timeout')));
+    });
+    if ((await readResponse()).code !== 220) return 'FAILED';
+    if ((await command('EHLO merchant-worker.local')) !== 250) return 'FAILED';
+    if ((await command(`MAIL FROM:<${mail.from}>`)) !== 250) return 'FAILED';
+    if ((await command(`RCPT TO:<${mail.recipient}>`)) !== 250) return 'FAILED';
+    if ((await command('DATA')) !== 354) return 'FAILED';
+    dataStarted = true;
+    const body = [
+      `From: ${mail.from}`,
+      `To: ${mail.recipient}`,
+      `Subject: ${mail.subject}`,
+      `Message-ID: ${notificationMessageId(mail.id)}`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=UTF-8',
+      'Content-Transfer-Encoding: 8bit',
+      '',
+      ...mail.text.replace(/\r/g, '').split('\n').map((line) => line.startsWith('.') ? `.${line}` : line),
+      '.',
+      '',
+    ].join('\r\n');
+    socket.write(body);
+    const accepted = await readResponse();
+    dataStarted = false;
+    if (accepted.code !== 250) return 'FAILED';
+    await command('QUIT').catch(() => 0);
+    return 'SENT';
+  } catch {
+    return dataStarted ? 'UNKNOWN' : 'FAILED';
+  } finally {
+    lines.close();
+    socket.destroy();
+  }
+}
