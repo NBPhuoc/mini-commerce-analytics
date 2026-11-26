@@ -192,3 +192,11 @@ GPT-6.1 Terra (high) delivered AX-02's expiry-order lock race and actual process
 `pnpm test:m4:expiry` passed checks from `46b354d` after the real 15-minute deadline. The order stayed unpaid and expired, Admin confirm and handover returned 409, and the ledger showed one release and zero consumption. [PG-12 evidence](../evidence/m6.md#durable-payment-deadline)
 
 The direct Windows RustFS probe reproduced guarded rename failure during pool bootstrap. In the Full diagnostic at `7019a48`, PostgreSQL used verified host binds and RustFS used a local named volume with **0 KiB** available at the first object write. The isolated volume accepted the same marker after graph cleanup. The follow-up uses the same pinned Metabase image with a non-root process to avoid copying its JAR to the Docker writable layer. [Persistent diagnostics](../evidence/m6.md#persistent-storage-diagnostics)
+
+GPT-6.1 Terra (medium) delivered the last T50 cancellation race as `c1e81f7`, integrated as `8082b70`. The real PostgreSQL runner passed the terminal cancellation path with one release and one refund obligation, and preserved the hold when timely ingress had already committed. See [T50](../evidence/m6.md#durable-payment-deadline).
+
+Fresh-checkout install, Aspire restore, repository verification, database integration and Core Chromium smoke at `471a0a9` took **145.495 seconds** across two measured segments. The workstation reused prerequisites and its package cache. Standard Full setup and smoke remain open. [Timed setup](../evidence/m6.md#timed-setup-from-a-fresh-checkout)
+
+GPT-6 Luna (high) delivered the #27 synthetic product-image archive case as `b7b5ce4`, integrated as `471a0a9`. Four archive tests passed. Target and rollback now use their own Storefront URLs to verify the restored image. The next physical drill will exercise it end to end.
+
+The persistent diagnostic at `184d755` verified PostgreSQL D: data binds and RustFS local disk storage in three separate graphs. It restored and replayed the signed payment, reconciled BI, and independently rolled back to the pre-replay snapshot. RTO was **228.501 seconds** with a **3.493-second** fixture RPO upper bound. The release branch incorporates Metabase's non-root startup as `f80c31c`. See [physical recovery](../evidence/m6.md#persistent-storage-diagnostics).

@@ -75,7 +75,7 @@ FR-07,FR-07.B,S12,ADR-04,T52,M2–4,integration,tests/integration/m4-live-except
 FR-07,FR-07.C,S12,ADR-04,T21,M2–4,integration,,planned,,
 FR-07,FR-07.D,S12,ADR-04,T12,M2–4,integration,,planned,,
 FR-07,FR-07.D,S12,ADR-04,T13,M2–4,integration,,planned,,
-FR-07,FR-07.D,S12,ADR-04,T50,M2–4,integration,,planned,,
+FR-07,FR-07.D,S12,ADR-04,T50,M2–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
 FR-07,FR-07.D,S12,ADR-04,PG-12,M2–4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
 FR-07,FR-07.D,S12,ADR-04,PG-13,M2–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 FR-07,FR-07.E,S12,ADR-04,T17,M2–4,integration,,planned,,
@@ -122,7 +122,7 @@ FR-09,FR-09.D,S12,ADR-16,PG-06,M4,integration,,planned,,
 FR-09,FR-09.D,S12,ADR-16,PG-07,M4,integration,tests/integration/m4-live-reconcile/run.mjs,passed,docs/evidence/m6.md,The live worker query settles exactly once while callbacks are blocked and the browser redirect is unfollowed.
 FR-09,FR-09.D,S12,ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
 FR-09,FR-09.E,S12,ADR-16,T13,M4,integration,,planned,,
-FR-09,FR-09.E,S12,ADR-16,T50,M4,integration,,planned,,
+FR-09,FR-09.E,S12,ADR-16,T50,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
 FR-09,FR-09.E,S12,ADR-16,AX-02,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual commit boundary and expiry race plus process restart and fail-closed handling of a missing timestamp.
 FR-09,FR-09.E,S12,ADR-16,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 FR-09,FR-09.F,S12,ADR-16,T16,M4,integration,,planned,,
@@ -256,14 +256,14 @@ FR-07,,"S06/SPEC-07,28",ADR-04,T12,M2–4,integration,,planned,,
 FR-07,,"S06/SPEC-07,28",ADR-04,T17,M2–4,integration,,planned,,
 FR-07,,"S06/SPEC-07,28",ADR-04,T20,M2–4,integration,,planned,,
 FR-07,,"S06/SPEC-07,28",ADR-04,T21,M2–4,integration,,planned,,
-FR-07,,"S06/SPEC-07,28",ADR-04,T50,M2–4,integration,,planned,,
+FR-07,,"S06/SPEC-07,28",ADR-04,T50,M2–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
 FR-07,,"S06/SPEC-07,28",ADR-04,T52,M2–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-08,,"S06/SPEC-06,28",ADR-04,T02,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T10,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T11,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T12,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T19,M3–4,integration,,planned,,
-FR-08,,"S06/SPEC-06,28",ADR-04,T50,M3–4,integration,,planned,,
+FR-08,,"S06/SPEC-06,28",ADR-04,T50,M3–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
 FR-08,,"S06/SPEC-06,28",ADR-04,T51,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T52,M3–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-08,,"S06/SPEC-06,28",ADR-04,PG-12,M3–4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
@@ -276,7 +276,7 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T14,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T15,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T16,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T19,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T50,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T50,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T53,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T54,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T55,M4,integration,,planned,,
@@ -472,7 +472,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06/S12,,T47,M1–6,integration,,planned,,
 ,,S06/S12,,T48,M1–6,integration,,planned,,
 ,,S06/S12,,T49,M1–6,integration,,planned,,
-,,S06/S12,,T50,M1–6,integration,,planned,,
+,,S06/S12,,T50,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
 ,,S06/S12,,T51,M1–6,integration,,planned,,
 ,,S06/S12,,T52,M1–6,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 ,,S06/S12,,T53,M1–6,integration,,planned,,
@@ -530,7 +530,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,A07,,AX-05,M1–6,integration,,planned,,
 ,,A07,,AX-06,M1–6,integration,,planned,,
 ,,A07,,AX-07,M1–6,integration,,planned,,
-,,A07,,AX-08,M1–6,integration,tests/integration/aspire-recovery/run.mjs,passed,docs/evidence/m6.md,Isolated Full graph restored signed pending delivery and published exact cash.
+,,A07,,AX-08,M1–6,integration,tests/integration/aspire-recovery/run.mjs,passed,docs/evidence/m6.md,Isolated Full restored signed pending delivery with physical database/object storage and published exact cash; independent rollback matched.
 ,,A07,,AX-09,M1–6,integration,tests/integration/merchant-db/run.mjs,planned,docs/evidence/m6-retention.md,Migration and fixture retention verified. Pilot retention and privacy enforcement open.
 ,,A07,,AX-10,M1–6,integration,tests/integration/m3-order-placement/notification.mjs,passed,docs/evidence/m6.md,Actual worker under restricted role records one UNKNOWN after lost SMTP acknowledgement and duplicate outbox delivery.
 NFR-01,,S06,,NFR-01,M6,manual,,planned,,
