@@ -19,6 +19,6 @@ Review was read-only and ran independently with Terra high for standards and Lun
 
 ## G3-E spike follow-up · 26/11/2026
 
-- Issue #4 has [ADR-17 in draft PR #19](https://github.com/NBPhuoc/mini-commerce-analytics/pull/19) waiting for the project owner's decision. The draft contains the RustFS candidate and open SP-06 checks. The G3-E deployment still uses the existing preview.
-- Issue #7 covers [deadline](sp01-deadline.md), [journal](sp02-journal.md) and [provider/outbox](sp03-04-provider.md). Issue #9 covers [warehouse SQL](sp05-publication.md) and the [Metabase runtime](sp05-metabase.md). Each OMP writer received one directory in a separate worktree. The integration owner completed the journal probe from the saved branch after its OMP session reached its time limit.
+- Issue #4 has [ADR-17 in PR #19](https://github.com/NBPhuoc/mini-commerce-analytics/pull/19) waiting for the project owner's decision. The draft contains the RustFS candidate and open SP-06 checks. The G3-E deployment still uses the existing preview.
+- Issue #7 covers [deadline](sp01-deadline.md), [journal](sp02-journal.md) and [provider/outbox](sp03-04-provider.md). Issue #9 covers [warehouse SQL](sp05-publication.md) and the [Metabase runtime](sp05-metabase.md). Each OMP writer received one directory in a separate worktree. The integration owner completed the journal and protected Metabase probes after their OMP sessions reached their time limits.
 - The integration status, exact commands and remaining checks are in the [spike evidence](../evidence/g3-spikes.md). G3-E and M0 remain open.
