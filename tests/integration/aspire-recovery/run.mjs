@@ -8,6 +8,9 @@ import { readArchive, writeArchive } from './archive.mjs';
 import {
   businessSnapshot,
   seedBusiness,
+  replayPendingPayment,
+  seedPendingPayment,
+  verifyPendingPayment,
   verifyBusinessPipelineResume,
 } from './business.mjs';
 import {
@@ -34,7 +37,7 @@ import {
 
 async function drill(path, business) {
   const fixture = business
-    ? { customerHmacKey: randomBytes(32).toString('hex') }
+    ? { customerHmacKey: randomBytes(32).toString('hex'), pendingReplay: true }
     : {};
   const source = createRun(fixture);
   const marker = randomBytes(16).toString('hex');
@@ -46,12 +49,21 @@ async function drill(path, business) {
     await seedPostgres(from, marker);
     await verifyPostgres(from, marker);
     await seedStorage(from, marker);
-    if (business) await seedBusiness(from);
+    if (business) {
+      from.gate.allow({ webhook: true, jobs: true });
+      await seedBusiness(from);
+    }
     const serviceEvidence = await seedServices(from, marker, operatorPassword);
+    let pending;
+    if (business) {
+      await from.gate.hold();
+      pending = await seedPendingPayment(from);
+    }
     const recoveryPoint = business ? new Date() : undefined;
     const expectedBusiness = business
       ? await businessSnapshot(from)
       : undefined;
+    if (business) await verifyPendingPayment(from, pending);
     const postgres = await backupPostgres(from);
     const object = await backupStorage(from, marker);
     await verifyStorage(from, marker, object);
@@ -93,9 +105,11 @@ async function drill(path, business) {
     await verifyServices(to, backup.serviceEvidence, operatorPassword);
     if (business) {
       assert.deepEqual(await businessSnapshot(to), expectedBusiness);
-      await verifyBusinessPipelineResume(to, expectedBusiness);
+      await verifyPendingPayment(to, pending);
+      await replayPendingPayment(to, pending);
+      await verifyBusinessPipelineResume(to, await businessSnapshot(to));
       console.log(
-        'PASS restored Dagster pipeline publishes again with identical business totals',
+        'PASS restored Dagster pipeline republishes exact post-replay cash and repeats without duplication',
       );
       const ready = new Date();
       const elapsed = performance.now() - incidentClock;
@@ -131,11 +145,12 @@ async function drill(path, business) {
       await verifyStorage(reverted, backup.marker, backup.files.object);
       await verifyServices(reverted, backup.serviceEvidence, operatorPassword);
       assert.deepEqual(await businessSnapshot(reverted), expectedBusiness);
+      await verifyPendingPayment(reverted, pending);
       console.log(
         'Safe rollback by independent restore matched the captured business snapshot',
       );
       console.log(
-        'Not verified: scheduled retention, pending provider replay, product media, production writer coordination and owner signoff.',
+        'Not verified: scheduled retention, product media, production writer coordination and owner signoff.',
       );
     }
     console.log(

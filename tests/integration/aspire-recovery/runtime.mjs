@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createGate } from './gate.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const apphost = 'infra/apphost/apphost.mts';
@@ -128,7 +129,7 @@ function urlFor(resources, name) {
   return url.origin;
 }
 
-export function createRun({ customerHmacKey } = {}) {
+export function createRun({ customerHmacKey, pendingReplay = false } = {}) {
   const id = token();
   const volume = 'mec-rustfs-recovery-' + id;
   const appSecret = token();
@@ -157,6 +158,7 @@ export function createRun({ customerHmacKey } = {}) {
     );
   let launched = false;
   let session;
+  let gate;
   const sessions = () =>
     JSON.parse(
       result(
@@ -228,6 +230,10 @@ export function createRun({ customerHmacKey } = {}) {
   return {
     id,
     async start() {
+      if (pendingReplay) {
+        gate = await createGate();
+        env.MEC_RECOVERY_GATE_ORIGIN = gate.origin;
+      }
       const preflight = execute(
         'aspire',
         ['describe', '--format', 'Json', ...flags],
@@ -294,6 +300,7 @@ export function createRun({ customerHmacKey } = {}) {
         dagster: urlFor(resources, 'dagster-web'),
         metabase: urlFor(resources, 'metabase'),
       };
+      gate?.upstream(urls.api);
       function authorize(containerId) {
         assert(
           Object.values(containers).includes(containerId),
@@ -308,6 +315,7 @@ export function createRun({ customerHmacKey } = {}) {
       );
       return {
         adminPassword,
+        gate,
         containers,
         urls,
         s3: {
@@ -385,6 +393,7 @@ export function createRun({ customerHmacKey } = {}) {
       await this.cleanup();
     },
     async cleanup() {
+      try {
       if (launched) {
         for (const containerId of ownedIds()) {
           try {
@@ -462,6 +471,10 @@ export function createRun({ customerHmacKey } = {}) {
           },
           40,
         );
+      }
+      } finally {
+        await gate?.close();
+        gate = undefined;
       }
     },
   };

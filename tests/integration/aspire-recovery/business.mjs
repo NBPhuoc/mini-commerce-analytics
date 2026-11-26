@@ -1,5 +1,127 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+
+export async function seedPendingPayment(ctx) {
+  const { call, customer, shop, sku } = await import('../m3-live/cart-quote.mjs');
+  const request = async (method, path, expected, body) => {
+    const result = await call(shop, method, path, { token: customer.accessToken, body });
+    assert.equal(result.status, expected, path);
+    return result.data;
+  };
+  const cart = await request('GET', '/cart', 200);
+  const line = await request('PUT', '/cart/lines/' + sku.id, 200, {
+    expectedVersion: cart.version, quantity: 1,
+  });
+  const address = await request('POST', '/me/addresses', 201, {
+    recipientName: 'Synthetic recovery', phone: '0900000000',
+    locality: 'TP.HCM', detail: 'Synthetic address',
+  });
+  const quote = await request('POST', '/checkout/quotes', 201, {
+    cartVersion: line.version, addressId: address.id, addressVersion: address.version,
+  });
+  assert.equal(quote.total, '20000');
+  const order = await request('POST', '/orders', 201, {
+    quoteId: quote.id, quoteVersion: quote.version, confirmFingerprint: quote.fingerprint,
+  });
+  assert.equal(order.status, 'AWAITING_PAYMENT');
+  assert.match(order.id, /^[0-9a-f-]{36}$/u);
+  const attempt = await request('POST', '/orders/' + order.id + '/payment-attempts', 201, {
+    expectedVersion: order.version,
+  });
+  const hosted = new URL(attempt.attempt.checkoutUrl);
+  assert.equal(hosted.origin, new URL(ctx.urls.api).origin);
+  const result = await fetch(hosted, {
+    method: 'POST', body: new URLSearchParams({ action: 'PAY' }), redirect: 'manual',
+  });
+  assert.equal(result.status, 303);
+  const pending = await waitForPayment(ctx, order.id, (state) =>
+    state.delivery === 'PENDING' && state.attempts >= 1 &&
+    state.lastStatus === 503 && !state.leased,
+  );
+  assertPending(pending);
+  return { orderId: order.id, deadline: order.paymentDeadline, ...stablePayment(pending) };
+}
+
+function stablePayment(state) {
+  const { transaction, attempt, receipt, event, payloadHash, amount } = state;
+  return { transaction, attempt, receipt, event, payloadHash, amount };
+}
+
+function assertPending(state) {
+  assert.equal(state.transactionState, 'SUCCEEDED');
+  assert.equal(state.amount, '20000');
+  assert.equal(state.delivery, 'PENDING');
+  assert.equal(state.orderStatus, 'AWAITING_PAYMENT');
+  assert.equal(state.obligationStatus, 'UNPAID');
+  assert.equal(state.ingressCount, 0);
+  assert.equal(state.receiptCount, 0);
+}
+
+async function paymentState(ctx, orderId) {
+  assert.match(orderId, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
+  const result = await query(ctx, ctx.containers.oltp, 'mec', `
+    SELECT json_build_object(
+      'transaction', t.id, 'transactionState', t.state, 'attempt', t.attempt_ref,
+      'receipt', r.id, 'event', e.id, 'payloadHash', md5(e.payload),
+      'amount', r.amount_vnd::text, 'delivery', d.state, 'attempts', d.attempts,
+      'lastStatus', d.last_status, 'leased', d.lease_token IS NOT NULL,
+      'orderStatus', o.status, 'obligationStatus', p.status,
+      'ingressCount', (SELECT count(*) FROM merchant.payment_ingress i WHERE i.obligation_id = p.id),
+      'receiptCount', (SELECT count(*) FROM merchant.receipts mr WHERE mr.obligation_id = p.id),
+      'webhookCount', (SELECT count(*) FROM merchant.payment_ingress i
+        WHERE i.obligation_id = p.id AND i.source = 'WEBHOOK'
+          AND i.provider_event_ref = e.id AND i.provider_receipt_ref = r.id),
+      'settlementCount', (SELECT count(*) FROM merchant.receipts mr
+        WHERE mr.obligation_id = p.id AND mr.provider_receipt_ref = r.id
+          AND mr.amount_vnd = r.amount_vnd AND mr.disposition = 'SETTLEMENT')
+    ) FROM mock_payment.transactions t
+    JOIN mock_payment.receipts r ON r.transaction_id = t.id
+    JOIN mock_payment.events e ON e.transaction_id = t.id
+    JOIN mock_payment.deliveries d ON d.event_id = e.id
+    JOIN merchant.orders o ON o.id::text = t.order_ref
+    JOIN merchant.payment_obligations p ON p.order_id = o.id
+    WHERE t.order_ref = '${orderId}';`);
+  const rows = result.trim().split('\n').filter(Boolean);
+  assert.equal(rows.length, 1, 'expected exactly one provider capture and event');
+  return JSON.parse(rows[0]);
+}
+
+async function waitForPayment(ctx, orderId, accept) {
+  const end = Date.now() + 180_000;
+  do {
+    const state = await paymentState(ctx, orderId);
+    if (accept(state)) return state;
+    await delay(500);
+  } while (Date.now() < end);
+  throw new Error('Timed out waiting for recovery payment delivery');
+}
+
+export async function verifyPendingPayment(ctx, expected) {
+  const state = await paymentState(ctx, expected.orderId);
+  assert.deepEqual(stablePayment(state), stablePayment(expected));
+  assertPending(state);
+}
+
+export async function replayPendingPayment(ctx, expected) {
+  assert(Date.parse(expected.deadline) - Date.now() > 180_000, 'insufficient original payment deadline for replay');
+  // The first genuine signed callback is applied but its acknowledgement is
+  // lost; the dispatcher must retry the same event, not create a new receipt.
+  ctx.gate.allow({ webhook: true, jobs: false, dropAck: expected.event });
+  const state = await waitForPayment(ctx, expected.orderId, (row) =>
+    row.delivery === 'DELIVERED' && row.webhookCount === 1,
+  );
+  assert.deepEqual(stablePayment(state), stablePayment(expected));
+  assert.equal(ctx.gate.lostAcknowledgements, 1);
+  assert(state.attempts >= 2);
+  assert.equal(state.orderStatus, 'AWAITING_CONFIRMATION');
+  assert.equal(state.obligationStatus, 'SETTLED');
+  assert.equal(state.ingressCount, 1);
+  assert.equal(state.receiptCount, 1);
+  assert.equal(state.settlementCount, 1);
+  ctx.gate.allow({ webhook: true, jobs: true });
+  console.log('PASS restored signed provider delivery and unacknowledged retry settled once');
+}
 
 // The imported live fixture creates and pays a real order, delivers it and
 // publishes the resulting operational data. Its Docker target is the ID
@@ -101,30 +223,30 @@ export async function businessSnapshot(ctx) {
 }
 
 export async function verifyBusinessPipelineResume(ctx, expected) {
-  await ctx.docker(
+  const execute = () => ctx.docker(
     [
-      'exec',
-      ctx.containers.dagsterCode,
-      'dagster',
-      'job',
-      'execute',
-      '-m',
-      'mec_elt.definitions',
-      '-j',
-      'operational_pipeline_job',
+      'exec', ctx.containers.dagsterCode, 'dagster', 'job', 'execute',
+      '-m', 'mec_elt.definitions', '-j', 'operational_pipeline_job',
     ],
     { timeout: 120_000 },
   );
+  await execute();
   const resumed = await businessSnapshot(ctx);
+  for (const section of ['orders', 'cash', 'inventory'])
+    assert.equal(resumed[section], expected[section], section + ' changed during pipeline');
+  assert.notEqual(resumed.publication, expected.publication);
+  const analytics = await ctx.docker([
+    'exec', ctx.containers.analytics, 'printenv', 'POSTGRES_DB',
+  ]);
+  assert.match(analytics, /^analytics_[0-9a-f]{24}$/u);
+  const cash = await query(ctx, ctx.containers.analytics, analytics, `
+    SELECT COALESCE(sum(collected_vnd),0)::text || ',' ||
+           COALESCE(sum(refunded_vnd),0)::text || ',' ||
+           COALESCE(sum(net_cash_vnd),0)::text
+    FROM published.mart_daily_orders_cash;`);
+  assert.equal(cash.trim(), '60000,20000,40000', 'post-replay cash totals');
+  await execute();
+  const repeated = await businessSnapshot(ctx);
   for (const section of ['orders', 'cash', 'inventory', 'warehouse'])
-    assert.equal(
-      resumed[section],
-      expected[section],
-      section + ' changed after restored pipeline ran',
-    );
-  assert.notEqual(
-    resumed.publication,
-    expected.publication,
-    'The restored pipeline must publish a new version',
-  );
+    assert.equal(repeated[section], resumed[section], section + ' changed on pipeline replay');
 }

@@ -23,6 +23,15 @@ if (
     'Isolated recovery requires the full profile and its dedicated RustFS volume.',
   );
 }
+const recoveryGate = process.env.MEC_RECOVERY_GATE_ORIGIN;
+if (
+  recoveryGate !== undefined &&
+  (!recoveryRunId ||
+    !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(recoveryGate) ||
+    Number(new URL(recoveryGate).port) > 65535)
+)
+  throw new Error('Recovery gate requires an isolated recovery run and loopback origin');
+
 
 const recoveryArgs = recoveryRunId
   ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
@@ -328,7 +337,7 @@ await merchantApi
   .withEnvironment('MOCK_SESSION_HMAC_SECRET', mockSessionKey)
   .withEnvironment('MOCK_HOSTED_ORIGIN', apiEndpoint)
   .withEnvironment('MOCK_RETURN_ORIGIN', storefrontEndpoint)
-  .withEnvironment('MOCK_WEBHOOK_ORIGIN', apiEndpoint)
+  .withEnvironment('MOCK_WEBHOOK_ORIGIN', recoveryGate ?? apiEndpoint)
   .withEnvironment('MOCK_WEBHOOK_KEY_ID', 'mec-local-v1')
   .withEnvironment('MOCK_WEBHOOK_SIGNING_SECRET', mockWebhookKey)
   .withEnvironment('MOCK_WORKER_REFUND_WRITE_TOKEN', mockRefundWriter)
@@ -359,7 +368,7 @@ await admin
 
 await merchantWorker
   .withEnvironment('APP_ENV', 'development')
-  .withEnvironment('MERCHANT_API_INTERNAL_URL', apiEndpoint)
+  .withEnvironment('MERCHANT_API_INTERNAL_URL', recoveryGate ?? apiEndpoint)
   .withEnvironment('MERCHANT_ORDER_JOBS_TOKEN', orderJobsToken)
   .withEnvironment(
     'MERCHANT_DATABASE_URL',
