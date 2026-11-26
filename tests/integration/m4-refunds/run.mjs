@@ -127,6 +127,7 @@ try {
     return { accountId, sessionId, roles: [role] };
   }
   const administrator = await actor('ADMIN'),
+    rivalAdministrator = await actor('ADMIN'),
     operator = await actor('OPERATOR');
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
   process.env.JWT_ISSUER = 'refund-test';
@@ -237,11 +238,126 @@ try {
         [result.receiptId],
       )
     ).rows[0].id;
-    return { refund, order };
+    return { refund, order, tx, receipt, merchantReceipt: result.receiptId };
+  }
+  // Hold the same order row used by the command lock hierarchy until both
+  // distinct operations are waiting, rather than relying on request timing.
+  async function raceCommands(target, refundService, action, commandBody) {
+    const barrier = new pg.Client({ connectionString: url('postgres', port) });
+    await barrier.connect();
+    let operations;
+    try {
+      await barrier.query('BEGIN');
+      await barrier.query('SELECT id FROM merchant.orders WHERE id=$1 FOR UPDATE', [
+        target.order,
+      ]);
+      operations = Promise.allSettled(
+        [administrator, rivalAdministrator].map((actor) =>
+          refundService.command(actor, target.refund, randomUUID(), action, commandBody),
+        ),
+      );
+      const deadline = Date.now() + 10000;
+      for (;;) {
+        const waiting = await admin.query(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT id FROM merchant.orders WHERE id=%FOR UPDATE'",
+        );
+        if (waiting.rows[0].n >= 2) break;
+        if (Date.now() >= deadline) throw new Error('Refund commands did not reach the order lock barrier');
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    } finally {
+      await barrier.query('ROLLBACK');
+      await barrier.end();
+    }
+    return operations;
+  }
+  async function assertConfirmedIdentity(target, result) {
+    const state = await admin.query(
+      `SELECT
+        (SELECT count(*)::int FROM merchant.refund_obligations WHERE receipt_id=$2) AS obligations,
+        (SELECT count(*)::int FROM merchant.refund_attempts WHERE refund_id=$1 AND status IN ('CREATED','PENDING','VERIFYING')) AS unresolved,
+        c.amount_vnd::text AS amount, c.attempt_id, c.provider_refund_ref,
+        a.attempt_ref, a.provider_ref, f.receipt_id, r.provider_receipt_ref,
+        pr.receipt_id AS provider_receipt, pr.merchant_refund_ref,
+        pr.amount_vnd::text AS provider_amount, pr.state AS provider_state,
+        pt.id AS provider_transaction
+       FROM merchant.confirmed_refunds c
+       JOIN merchant.refund_obligations f ON f.id=c.refund_id
+       JOIN merchant.receipts r ON r.id=f.receipt_id
+       JOIN merchant.refund_attempts a ON a.id=c.attempt_id
+       JOIN mock_payment.refunds pr ON pr.id::text=c.provider_refund_ref
+       JOIN mock_payment.receipts mr ON mr.id=pr.receipt_id
+       JOIN mock_payment.transactions pt ON pt.id=mr.transaction_id
+       WHERE c.refund_id=$1`,
+      [target.refund, target.merchantReceipt],
+    );
+    assert.equal(state.rowCount, 1);
+    assert.deepEqual(state.rows[0], {
+      obligations: 1,
+      unresolved: 0,
+      amount: '100',
+      attempt_id: result.attemptId,
+      provider_refund_ref: state.rows[0].provider_ref,
+      attempt_ref: state.rows[0].merchant_refund_ref,
+      provider_ref: state.rows[0].provider_ref,
+      receipt_id: target.merchantReceipt,
+      provider_receipt_ref: target.receipt,
+      provider_receipt: target.receipt,
+      merchant_refund_ref: state.rows[0].merchant_refund_ref,
+      provider_amount: '100',
+      provider_state: 'SUCCEEDED',
+      provider_transaction: target.tx,
+    });
+    assert.ok(state.rows[0].provider_ref);
+    assert.ok(state.rows[0].attempt_ref);
+    assert.equal(
+      (await admin.query(
+        "SELECT count(*)::int AS n FROM merchant.change_journal WHERE entity='refund' AND entity_key=(SELECT id::text FROM merchant.confirmed_refunds WHERE refund_id=$1)",
+        [target.refund],
+      )).rows[0].n,
+      1,
+    );
+  }
+  function raceWinner(results) {
+    const winners = results.filter((result) => result.status === 'fulfilled');
+    const losers = results.filter((result) => result.status === 'rejected');
+    assert.equal(winners.length, 1);
+    assert.equal(losers.length, 1);
+    assert.equal(losers[0].reason.getStatus(), 409);
+    return winners[0].value;
   }
   const first = await fixture(),
     key = randomUUID(),
     body = { expectedVersion: '1', reason: 'Approved synthetic refund' };
+  const otherReceipt = await fixture();
+  for (const invalid of [
+    { amount: '99' },
+    { amount: '101' },
+    { receiptId: otherReceipt.receipt },
+  ]) {
+    const rejected = await fetch(`${base}/api/v1/admin/refunds/${first.refund}/actions/approve`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': 'application/json',
+        'idempotency-key': randomUUID(),
+      },
+      body: JSON.stringify({ ...body, ...invalid }),
+    });
+    assert.equal(rejected.status, 400);
+    const movement = await admin.query(
+      `SELECT f.status,
+        (SELECT count(*)::int FROM merchant.refund_attempts WHERE refund_id=f.id) AS attempts,
+        (SELECT count(*)::int FROM merchant.confirmed_refunds WHERE refund_id=f.id) AS confirmations,
+        (SELECT count(*)::int FROM mock_payment.refunds WHERE receipt_id IN ($2,$3)) AS provider_refunds,
+        (SELECT count(*)::int FROM merchant.change_journal WHERE entity='refund') AS journal
+       FROM merchant.refund_obligations f WHERE f.id=$1`,
+      [first.refund, first.receipt, otherReceipt.receipt],
+    );
+    assert.deepEqual(movement.rows[0], {
+      status: 'REQUIRED', attempts: 0, confirmations: 0, provider_refunds: 0, journal: 0,
+    });
+  }
   await assert.rejects(
     () => service.list(operator),
     (e) => e.getStatus() === 403,
@@ -306,6 +422,11 @@ try {
     ).rows[0].n,
     1,
   );
+  const approvalRace = await fixture();
+  const approved = raceWinner(
+    await raceCommands(approvalRace, service, 'approve', body),
+  );
+  await assertConfirmedIdentity(approvalRace, approved);
   const second = await fixture();
   const readToken = process.env.MOCK_WORKER_REFUND_READ_TOKEN;
   delete process.env.MOCK_WORKER_REFUND_READ_TOKEN;
@@ -325,14 +446,28 @@ try {
     ).rows[0].status,
     'VERIFYING',
   );
-  await assert.rejects(
-    () =>
-      service.command(administrator, second.refund, randomUUID(), 'retry', {
-        expectedVersion: '3',
-        reason: 'Retry',
-      }),
-    (e) => e.getStatus() === 409,
+  const pendingVersion = (
+    await admin.query('SELECT version::text FROM merchant.refund_obligations WHERE id=$1', [second.refund])
+  ).rows[0].version;
+  const blocked = await raceCommands(second, service, 'retry', {
+    expectedVersion: pendingVersion,
+    reason: 'Retry',
+  });
+  for (const result of blocked) {
+    assert.equal(result.status, 'rejected');
+    assert.equal(result.reason.getStatus(), 409);
+  }
+  const pendingMovement = await admin.query(
+    `SELECT
+      (SELECT count(*)::int FROM merchant.refund_obligations WHERE receipt_id=$2) AS obligations,
+      (SELECT count(*)::int FROM merchant.refund_attempts WHERE refund_id=$1) AS attempts,
+      (SELECT count(*)::int FROM merchant.refund_attempts WHERE refund_id=$1 AND status IN ('CREATED','PENDING','VERIFYING')) AS unresolved,
+      (SELECT count(*)::int FROM merchant.confirmed_refunds WHERE refund_id=$1) AS confirmations`,
+    [second.refund, second.merchantReceipt],
   );
+  assert.deepEqual(pendingMovement.rows[0], {
+    obligations: 1, attempts: 1, unresolved: 1, confirmations: 0,
+  });
   process.env.MOCK_WORKER_REFUND_READ_TOKEN = readToken;
   await service.recover(pending.attemptId);
   assert.equal(
@@ -368,13 +503,13 @@ try {
   ).rows[0];
   assert.equal(failed.status, 'FAILED');
   faultProvider.state = 'SUCCEEDED';
-  await retryService.command(
-    administrator,
-    third.refund,
-    randomUUID(),
-    'retry',
-    { expectedVersion: failed.version, reason: 'Retry after verified failure' },
+  const retriedResult = raceWinner(
+    await raceCommands(third, retryService, 'retry', {
+      expectedVersion: failed.version,
+      reason: 'Retry after verified failure',
+    }),
   );
+  await assertConfirmedIdentity(third, retriedResult);
   const retried = (
     await admin.query(
       'SELECT f.status,(SELECT count(*)::int FROM merchant.refund_attempts a WHERE a.refund_id=f.id) AS attempts,(SELECT count(*)::int FROM merchant.confirmed_refunds c WHERE c.refund_id=f.id) AS confirmations FROM merchant.refund_obligations f WHERE f.id=$1',

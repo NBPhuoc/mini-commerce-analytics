@@ -143,11 +143,30 @@ try {
       body: JSON.stringify(body),
     });
   assert.equal((await request(payload, reader)).status, 401);
-  assert.equal((await request({ ...payload, amount: '219999' })).status, 400);
-  assert.equal(
-    (await request({ ...payload, receiptId: foreign.receipt })).status,
-    400,
-  );
+  for (const invalid of [
+    { ...payload, amount: '219999' },
+    { ...payload, amount: '220001' },
+    { ...payload, receiptId: foreign.receipt },
+  ]) {
+    assert.equal((await request(invalid, writer, randomUUID())).status, 400);
+    const movement = await admin.query(
+      `SELECT
+        (SELECT count(*)::int FROM mock_payment.refunds) AS provider_refunds,
+        (SELECT count(*)::int FROM mock_payment.events) AS provider_events,
+        (SELECT count(*)::int FROM merchant.refund_obligations) AS obligations,
+        (SELECT count(*)::int FROM merchant.refund_attempts) AS attempts,
+        (SELECT count(*)::int FROM merchant.confirmed_refunds) AS confirmations,
+        (SELECT count(*)::int FROM merchant.change_journal WHERE entity='refund') AS journal`,
+    );
+    assert.deepEqual(movement.rows[0], {
+      provider_refunds: 0,
+      provider_events: 0,
+      obligations: 0,
+      attempts: 0,
+      confirmations: 0,
+      journal: 0,
+    });
+  }
   assert.equal((await request({ ...payload, amount: 220000 })).status, 400);
   const responses = await Promise.all(
     Array.from({ length: 8 }, () => request(payload)),
