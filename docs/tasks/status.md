@@ -52,15 +52,17 @@ remain the pinned requirements and architecture input.
 | [M5](m5.md) | Stable M2–M4 source contracts. ELT, cutoff, replay/backfill, freshness and exact BI reconciliation from operational data.                          | Pending source contracts.                                                       |
 | [M6](m6.md) | M1–M5 accepted. Run the full demo from a clean checkout, S06/S12 acceptance, load and timed recovery/rollback. Submit evidence for owner sign-off. | Pending M1–M5.                                                                  |
 
-| M1 issue                                                            | OMP model and effort | Branch                 | Status                                                                                               |
-| ------------------------------------------------------------------- | -------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------- |
-| [#28](https://github.com/NBPhuoc/mini-commerce-analytics/issues/28) | GPT-6.1 Terra, high  | feat/m1-28-persistence | 249b0c6 integrated as f9d2a2e. Fresh and upgrade PostgreSQL checks passed. Journal follow-up active. |
-| [#29](https://github.com/NBPhuoc/mini-commerce-analytics/issues/29) | GPT-6 Luna, medium   | feat/m1-29-contracts   | 8950550 integrated as bb02717. Reviewed protocol in 8ef9525; lint and generated drift check passed.  |
-| [#30](https://github.com/NBPhuoc/mini-commerce-analytics/issues/30) | GPT-6.1 Terra, high  | feat/m1-30-identity    | Implementing from e3449e4 using the integrated persistence and contract.                             |
-| [#31](https://github.com/NBPhuoc/mini-commerce-analytics/issues/31) | GPT-6.1 Terra, high  | Pending                | Await the #30 actor module and the #28 journal/idempotency handoff.                                  |
-| [#32](https://github.com/NBPhuoc/mini-commerce-analytics/issues/32) | GPT-6 Luna, medium   | feat/m1-32-browser     | Implementing screens from e3449e4. Integrated browser acceptance awaits #30/#31.                     |
+| M1 issue                                                            | OMP model and effort                        | Branch                                        | Status                                                                                                                   |
+| ------------------------------------------------------------------- | ------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| [#28](https://github.com/NBPhuoc/mini-commerce-analytics/issues/28) | GPT-6.1 Terra, high                         | feat/m1-28-persistence and feat/m1-28-journal | f9d2a2e/2407f40 integrated. Disposable PostgreSQL fresh/upgrade, constraints, grants and journal checks passed.          |
+| [#29](https://github.com/NBPhuoc/mini-commerce-analytics/issues/29) | GPT-6 Luna, medium                          | feat/m1-29-contracts                          | 8950550 integrated as bb02717. Reviewed protocol in 8ef9525; lint and generated drift check passed.                      |
+| [#30](https://github.com/NBPhuoc/mini-commerce-analytics/issues/30) | GPT-6.1 Terra, high; GPT-6 Luna, high retry | feat/m1-30-identity                           | First run had no handoff. Lead integrated and tested the actor seam in d1a57cd. Lifecycle retry active from that commit. |
+| [#31](https://github.com/NBPhuoc/mini-commerce-analytics/issues/31) | GPT-6.1 Terra, high                         | feat/m1-31-customer-access                    | Implementing against the confirmed #30 actor seam and 2407f40. Run its live checks after integration.                    |
+| [#32](https://github.com/NBPhuoc/mini-commerce-analytics/issues/32) | GPT-6 Luna, medium                          | feat/m1-32-browser                            | Implementing screens from e3449e4. Integrated browser acceptance awaits #30/#31.                                         |
 
-Terra high is implementing the shared journal/operation keys in feat/m1-28-journal. Luna high owns the local proxy path in feat/v1-local-browser-proxy. Deployment topology evidence remains under #26.
+The shared journal and operation keys are integrated. Luna high owns the local proxy path in feat/v1-local-browser-proxy. Deployment topology evidence remains under #26.
+
+Lead checks passed for the current foundation: pnpm verify after schema and contracts, pnpm test:integration with the audited Admin seed and focused identity primitive tests, and the isolated Aspire Core smoke including restart, RustFS, OTLP and Mailpit. Full M1 application evidence is pending.
 
 The lead reviews and integrates each local handoff, records its commit, interface,
 commands and limitations here or in linked evidence, then starts dependents from
