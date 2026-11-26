@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@mec/config": "workspace:0.0.0",
+    "@mec/domain": "workspace:*",
     "@mec/merchant-db": "workspace:*",
     "@nestjs/common": "11.2.12",
     "@nestjs/core": "11.2.12",

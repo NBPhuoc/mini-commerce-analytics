@@ -63,6 +63,9 @@ importers:
       '@mec/config':
         specifier: workspace:0.0.0
         version: link:../../packages/config
+      '@mec/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@mec/merchant-db':
         specifier: workspace:*
         version: link:../../packages/merchant-db
