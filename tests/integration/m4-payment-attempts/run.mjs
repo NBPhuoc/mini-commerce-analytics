@@ -36,6 +36,7 @@ try {
   const { CheckoutModule } = await import('../../../apps/merchant-api/dist/modules/checkout/checkout.module.js');
   const { OrderPlacementModule } = await import('../../../apps/merchant-api/dist/modules/orders/order-placement.module.js');
   const { PaymentAttemptsModule } = await import('../../../apps/merchant-api/dist/modules/payment-attempts/payment-attempts.module.js');
+  const { MockPaymentGatewayService } = await import('../../../apps/merchant-api/dist/modules/mock-payment-gateway/mock-payment-gateway.service.js');
   const { signAccessToken } = await import('../../../apps/merchant-api/dist/modules/identity/identity-token.js');
   const category = randomUUID(), product = randomUUID(), sku = randomUUID();
   await admin.query("INSERT INTO merchant.store_settings (locality,shipping_fee_vnd) VALUES ('TP.HCM',10)");
@@ -71,9 +72,9 @@ try {
   const key = randomUUID();
   const startedResults = await Promise.all(Array.from({ length: 4 }, () => request(`${path}/payment-attempts`, owner, { expectedVersion: '1' }, key)));
   for (const result of startedResults) {
-    assert.equal(result.status, 201, JSON.stringify(result.body));
+    assert.equal(result.status, 201);
     assert.equal(result.body.attempt.id, startedResults[0].body.attempt.id);
-    assert.equal(result.body.attempt.checkoutUrl, startedResults[0].body.attempt.checkoutUrl);
+    assert.ok(typeof result.body.attempt.checkoutUrl === 'string' && result.body.attempt.checkoutUrl === startedResults[0].body.attempt.checkoutUrl);
     assert.equal(result.body.paymentStatus, 'UNPAID');
     assert.equal(result.cache, 'no-store');
   }
@@ -84,7 +85,7 @@ try {
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM merchant.operation_keys WHERE action='payment.startOwn' AND result_ref=$1", [state.rows[0].id])).rows[0].n, 1);
   const status = await request(`${path}/payment-status`, owner);
   assert.equal(status.body.attempt.id, startedResults[0].body.attempt.id);
-  assert.equal(status.body.attempt.checkoutUrl, undefined);
+  assert.ok(!('checkoutUrl' in status.body.attempt));
   assert.equal((await admin.query('SELECT count(*)::int AS n FROM merchant.receipts')).rows[0].n, 0);
   const currentVersion = async () => (await admin.query('SELECT version::text FROM merchant.orders WHERE id=$1', [placed.body.id])).rows[0].version;
   const blocked = await request(`${path}/payment-attempts`, owner, { expectedVersion: await currentVersion() }, randomUUID());
@@ -94,8 +95,18 @@ try {
   const decline = await fetch(hostedPath, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'DECLINE' }) });
   assert.equal(decline.status, 202);
   assert.equal((await request(`${path}/payment-status`, owner)).body.attempt.status, 'FAILED');
-  const second = await request(`${path}/payment-attempts`, owner, { expectedVersion: await currentVersion() }, randomUUID());
-  assert.equal(second.status, 201, JSON.stringify(second.body));
+  const provider = paymentApp.get(MockPaymentGatewayService);
+  const createSession = provider.createSession.bind(provider);
+  provider.createSession = async (...args) => { await createSession(...args); throw new Error('synthetic lost response'); };
+  const secondVersion = await currentVersion(), secondKey = randomUUID();
+  const unknown = await request(`${path}/payment-attempts`, owner, { expectedVersion: secondVersion }, secondKey);
+  assert.equal(unknown.body.attempt.status, 'VERIFYING');
+  assert.ok(!('checkoutUrl' in unknown.body.attempt));
+  provider.createSession = createSession;
+  const second = await request(`${path}/payment-attempts`, owner, { expectedVersion: secondVersion }, secondKey);
+  assert.equal(second.body.attempt.id, unknown.body.attempt.id);
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM mock_payment.transactions')).rows[0].n, 2);
+  assert.equal(second.status, 201);
   assert.notEqual(second.body.attempt.id, startedResults[0].body.attempt.id);
   const secondHosted = new URL(second.body.attempt.checkoutUrl);
   const paid = await fetch(`${base(paymentApp).replace('/api/v1', '')}${secondHosted.pathname}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'PAY' }) });
