@@ -167,16 +167,6 @@ try {
     assert(['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname));
     return address.origin;
   };
-  if (load) {
-    const { runFullLoad } = await import('../integration/m6-load/full.mjs');
-    await runFullLoad({
-      args: process.argv.slice(3),
-      env: browserEnv,
-      collector,
-      runId: volume.slice(-24),
-      oltpContainer: resources.get('oltp-postgres').name,
-    });
-  }
   const browserEnv = {
     ...env,
     STOREFRONT_BASE_URL: origin('storefront'),
@@ -196,6 +186,16 @@ try {
         }
       : {}),
   };
+  if (load) {
+    const { runFullLoad } = await import('../integration/m6-load/full.mjs');
+    await runFullLoad({
+      args: process.argv.slice(3),
+      env: browserEnv,
+      collector,
+      runId: volume.slice(-24),
+      oltpContainer: resources.get('oltp-postgres').name,
+    });
+  }
   for (const script of suites[suite]) {
     run(process.execPath, [script], {
       env: browserEnv,
