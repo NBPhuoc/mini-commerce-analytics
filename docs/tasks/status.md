@@ -1,6 +1,14 @@
 # Project implementation status
 
-**M0 closed on 26 November 2026.** The project owner approved the [G3-E evidence](../evidence/g3-exit.md) and the decision is recorded in the [Project Hub](https://app.notion.com/p/424eca0ebecb8195b0dbd3488f5b0b6d), [Roadmap](https://app.notion.com/p/424eca0ebecb812a9a77d42c36509dbc) and [#11](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11). [M1](https://github.com/NBPhuoc/mini-commerce-analytics/issues/12) is ready for implementation. Use the [M1 handoff](m1.md) and the latest main commit when starting OMP worktrees. [Deployment proxy authentication](https://github.com/NBPhuoc/mini-commerce-analytics/issues/26) and [the M6 timed RPO/RTO and rollback drill](https://github.com/NBPhuoc/mini-commerce-analytics/issues/27) have independent acceptance criteria.
+## Current V1 integration · 27 November 2026
+
+Start dependent OMP worktrees at the latest local `integration/v1-demo` commit. The branch integrates M1–M6 work from approved M0 `6c5fa21`. Use S06/S12 and the current [acceptance and provider evidence](../evidence/m6.md) to choose a remaining criterion. Older milestone handoffs below record their original scope.
+
+The Aspire diagnostics exercised signed prepaid checkout, fulfillment and exceptions, exact BI reconciliation, full-scale load, and physical-storage recovery with the checkout image. Fresh-checkout Core setup and the stock Dagster OCI export passed. The standard Full run still requires Docker space to unpack the OCI and run the persistent graph. The pilot backup schedule, diagnostic retention, remaining S06/S12 cases and owner release decision remain open.
+
+## M0 approval
+
+The project owner accepted the G3-E evidence on 26 November 2026 and opened M1 implementation. Deployment proxy authentication and the timed recovery and rollback drill have independent acceptance criteria. [Project Hub](https://app.notion.com/p/424eca0ebecb8195b0dbd3488f5b0b6d) · [G3-E evidence](../evidence/g3-exit.md) · [M0 #11](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11) · [Proxy #26](https://github.com/NBPhuoc/mini-commerce-analytics/issues/26) · [Recovery #27](https://github.com/NBPhuoc/mini-commerce-analytics/issues/27)
 
 | GitHub issue                                                               | OMP model and effort  | Handoff commit | Integration                                                       |
 | -------------------------------------------------------------------------- | --------------------- | -------------- | ----------------------------------------------------------------- |
