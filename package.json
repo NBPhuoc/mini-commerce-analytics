@@ -34,6 +34,7 @@
     "test:m4:browser": "node tests/e2e/aspire-core.mjs m4-browser",
     "test:m4:exceptions": "node tests/e2e/aspire-core.mjs m4-exceptions",
     "test:m6:load": "node tests/e2e/aspire-core.mjs m6-load",
+    "test:m6:pg01-02": "node tests/e2e/m4/ordering.mjs",
     "test:m6:proxy": "node tests/e2e/aspire-core.mjs m6-proxy",
     "test:m4:expiry": "node tests/e2e/aspire-core.mjs m4-expiry",
     "test:m5:full": "node tests/e2e/aspire-core.mjs m5-full",
