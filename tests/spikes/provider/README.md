@@ -3,7 +3,7 @@
 Run from the repository root after `pnpm install --frozen-lockfile`:
 
 ```sh
-node --test tests/spikes/provider/provider.test.cjs
+node --test tests/spikes/provider/provider.test.mjs
 ```
 
 The test creates uniquely named Docker containers, binds random loopback ports, uses only synthetic data and random ephemeral credentials, and removes its containers in `finally`. It reads PostgreSQL and Redis repository, digest and platform directly from `infra/versions.lock.json`; Docker must be available. PostgreSQL's temporary superuser password is passed via the Docker CLI environment, not its argument list. Merchant, provider and restore roles have distinct random passwords. Docker and child processes have bounded timeouts. Credentials remain visible to local process/container administrators while the fixture runs.
@@ -12,7 +12,7 @@ The test creates uniquely named Docker containers, binds random loopback ports, 
 
 - Baseline: CR-001, A02/A04, ADR-05/06/16, S08–S12 and SC06 SP-03/04.
 - Node 24.22.3, pnpm 10.27.0, Docker server 29.8.2; `pnpm install --frozen-lockfile` succeeded. pnpm reported ignored build scripts for esbuild and msgpackr-extract.
-- Follow-up: `node --test tests/spikes/provider/provider.test.cjs` passed (1 test, 0 failures, 8.9 s) on Node 24.22.3 and Docker server 29.8.2.
+- Follow-up: `node --test tests/spikes/provider/provider.test.mjs` passed (1 test, 0 failures, 8.9 s) on Node 24.22.3 and Docker server 29.8.2.
 - An earlier run failed waiting for Redis after restart: Docker reassigned its random published port. The fixture now resolves the port again on restart; the subsequent run passed.
 - `docker ps -a --filter name=sp-provider- --format '{{.Names}}'` returned no containers after the run. The two anonymous PostgreSQL volumes from earlier runs were identified using Docker events and removed; the final fixture uses tmpfs and removes anonymous container volumes. No external targets were used.
 
