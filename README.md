@@ -17,6 +17,14 @@ The integration command starts disposable PostgreSQL and Redis containers on loo
 
 ## Start the local preview
 
-With Docker running, run `aspire restore --apphost infra/apphost/apphost.mts`, then `pnpm build` and `pnpm dev --isolated`. Use the loopback dashboard to open both UIs and inspect the API, worker and infrastructure. Stop with Ctrl+C. The preview creates a fresh local cluster for synthetic data.
+With Docker running, restore the Aspire SDK and build the workspace.
 
-The preview covers PostgreSQL, migrations, Redis, Mailpit and four app shells. The [G3-E status](docs/tasks/status.md) records open work on MinIO, the full data profile and release gates. Database script inputs and role boundaries are in the [OLTP README](packages/merchant-db/README.md).
+```sh
+aspire restore --apphost infra/apphost/apphost.mts
+pnpm build
+pnpm dev --isolated
+```
+
+The core profile starts the four app shells, PostgreSQL, Redis, Mailpit and RustFS. Use the authenticated loopback dashboard for health and local endpoints. Stop with Ctrl+C. The RustFS volume is scoped to this checkout and is reused across restarts. The SQL databases are fresh development clusters. Use `MEC_S3_VOLUME=mec-rustfs-<fixture-name>` to select a distinct RustFS volume for a disposable run.
+
+Run `pnpm dev:full --isolated` for core plus a separate analytics PostgreSQL, Dagster and Metabase. See the [analytics graph](infra/full/README.md) for first-time BI setup and the [SP-06 evidence](docs/evidence/sp06.md) for run commands and acceptance gates.

@@ -2,7 +2,9 @@ import { createRequire } from 'node:module';
 import { setTimeout } from 'node:timers/promises';
 import { localDatabaseUrl } from '../../scripts/local-database-url.mjs';
 
-const require = createRequire(new URL('../../packages/merchant-db/package.json', import.meta.url));
+const require = createRequire(
+  new URL('../../packages/merchant-db/package.json', import.meta.url),
+);
 const { Client } = require('pg');
 const connectionString = localDatabaseUrl('ANALYTICS_ADMIN_DATABASE_URL');
 const roles = {
@@ -14,8 +16,13 @@ const roles = {
   metabase_metadata: 'METABASE_METADATA_PASSWORD',
 };
 const database = new URL(connectionString).pathname.slice(1);
-if (!/^analytics_[0-9a-f]{24}$/.test(database) || Object.values(roles).some((key) => !process.env[key])) {
-  throw new Error('A fresh analytics cluster and all role passwords are required.');
+if (
+  !/^analytics_[0-9a-f]{24}$/.test(database) ||
+  Object.values(roles).some((key) => !process.env[key])
+) {
+  throw new Error(
+    'A fresh analytics cluster and all role passwords are required.',
+  );
 }
 let client;
 for (let attempt = 0; ; attempt++) {
@@ -25,7 +32,10 @@ for (let attempt = 0; ; attempt++) {
     break;
   } catch (error) {
     await client.end().catch(() => {});
-    if (attempt === 29) throw new Error(`Analytics PostgreSQL startup timed out (${error.code ?? 'connect'}).`);
+    if (attempt === 29)
+      throw new Error(
+        `Analytics PostgreSQL startup timed out (${error.code ?? 'connect'}).`,
+      );
     await setTimeout(500);
   }
 }
@@ -35,7 +45,8 @@ try {
     "SELECT 1 FROM pg_roles WHERE rolname = ANY($1::text[]) UNION ALL SELECT 1 FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1', current_database()) UNION ALL SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public', 'information_schema') AND nspname NOT LIKE 'pg_%'",
     [Object.keys(roles)],
   );
-  if (existing.rowCount) throw new Error('Analytics bootstrap requires a fresh cluster.');
+  if (existing.rowCount)
+    throw new Error('Analytics bootstrap requires a fresh cluster.');
   await client.query('BEGIN');
   for (const [role, env] of Object.entries(roles)) {
     const command = await client.query(

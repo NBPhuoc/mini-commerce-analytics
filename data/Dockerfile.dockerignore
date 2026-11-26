@@ -1,0 +1,6 @@
+*
+!data/pyproject.toml
+!data/uv.lock
+!data/elt/pyproject.toml
+!data/elt/src/**
+!infra/full/dagster-start.py

@@ -45,7 +45,12 @@
     "rustfs": {
       "repository": "rustfs/rustfs",
       "commit": "03c8a1733d57a6ffc3095f63f765d396f5d04a3a",
-      "release": "https://github.com/rustfs/rustfs/releases/tag/1.0.7"
+      "release": "https://github.com/rustfs/rustfs/releases/tag/1.0.7",
+      "dockerWorkflow": "https://github.com/rustfs/rustfs/actions/runs/45815256538",
+      "linuxAmd64Manifest": "sha256:d56a18b722567850f35bb11f9767d145809e5a98548d4fd3b20fd77318db8774",
+      "linuxAmd64Attestation": "sha256:3388da1ffaaacb6ed6a7766b5fb130bfc2af6fce7ac9fab57e9f2dc7f9da3970",
+      "imageSignature": "unverified",
+      "evidencePath": "docs/evidence/sp06.md"
     }
   },
   "verification": {

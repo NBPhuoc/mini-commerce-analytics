@@ -14,3 +14,7 @@ uv run --locked --package mec-elt dbt parse --project-dir dbt --profiles-dir dbt
 ```
 
 The profile is local-only, names a PostgreSQL target, and is used only for parsing; no database connection or publication is exercised. Dagster definitions are an empty code-location shell. Analytics PostgreSQL roles, source allowlist extraction, run storage, scheduler, Metabase, and protected atomic publication/SP-05 remain separate work. Do not interpret this scaffold as a deployed data pipeline.
+
+## Dagster container
+
+`pnpm dev:full --isolated` at the repository root builds the locked Linux image in [Dockerfile](Dockerfile). Aspire starts code, daemon and web from it. The runtime uses a PostgreSQL metadata database and exposes the `synthetic_runtime_job` smoke target. See the [full profile](../infra/full/README.md) for startup and role details.

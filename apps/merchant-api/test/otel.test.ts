@@ -11,27 +11,41 @@ async function listen(server: Server): Promise<number> {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Expected TCP listener');
+  if (!address || typeof address === 'string')
+    throw new Error('Expected TCP listener');
   return address.port;
 }
 
-async function launch(env: NodeJS.ProcessEnv): Promise<{ child: ChildProcess; url: string }> {
+async function launch(
+  env: NodeJS.ProcessEnv,
+): Promise<{ child: ChildProcess; url: string }> {
   const reservation = createServer();
   const port = await listen(reservation);
-  await new Promise<void>((resolve, reject) => reservation.close((error) => error ? reject(error) : resolve()));
+  await new Promise<void>((resolve, reject) =>
+    reservation.close((error) => (error ? reject(error) : resolve())),
+  );
   const child = spawn(process.execPath, ['dist/main.js'], {
-    env: { ...process.env, MERCHANT_DATABASE_URL: '', HOST: '127.0.0.1', PORT: String(port), ...env },
+    env: {
+      ...process.env,
+      MERCHANT_DATABASE_URL: '',
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      ...env,
+    },
     stdio: 'ignore',
   });
   children.push(child);
   const url = `http://127.0.0.1:${port}/health/live`;
   // The API is a separate process; fake timers cannot drive its startup.
   for (let attempt = 0; attempt < 100; attempt++) {
-    if (child.exitCode !== null) throw new Error('API exited before becoming live');
+    if (child.exitCode !== null)
+      throw new Error('API exited before becoming live');
     try {
       const response = await fetch(url);
       if (response.ok) return { child, url };
-    } catch { /* waiting for the child to listen */ }
+    } catch {
+      /* waiting for the child to listen */
+    }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error('API did not become live');
@@ -44,9 +58,16 @@ afterAll(async () => {
       await once(child, 'exit');
     }
   }
-  await Promise.all(servers.filter((server) => server.listening).map((server) =>
-    new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())),
-  ));
+  await Promise.all(
+    servers
+      .filter((server) => server.listening)
+      .map(
+        (server) =>
+          new Promise<void>((resolve, reject) =>
+            server.close((error) => (error ? reject(error) : resolve())),
+          ),
+      ),
+  );
 });
 
 describe('production OTLP tracing', () => {
@@ -61,7 +82,8 @@ describe('production OTLP tracing', () => {
       request.on('data', (chunk: Buffer) => chunks.push(chunk));
       request.on('end', () => {
         payloads.push(Buffer.concat(chunks).toString('utf8'));
-        if (payloads[payloads.length - 1]?.includes(traceId)) delivered.resolve();
+        if (payloads[payloads.length - 1]?.includes(traceId))
+          delivered.resolve();
         response.writeHead(200, { 'content-type': 'application/json' });
         response.end('{}');
       });
@@ -76,7 +98,12 @@ describe('production OTLP tracing', () => {
       OTEL_EXPORTER_OTLP_HEADERS: `authorization=Bearer%20${exporterSecret}`,
       OTEL_BSP_SCHEDULE_DELAY: '100',
     });
-    const response = await fetch(`${url}?token=${querySecret}`, { headers: { authorization: `Bearer ${requestSecret}`, traceparent: `00-${traceId}-0123456789abcdef-01` } });
+    const response = await fetch(`${url}?token=${querySecret}`, {
+      headers: {
+        authorization: `Bearer ${requestSecret}`,
+        traceparent: `00-${traceId}-0123456789abcdef-01`,
+      },
+    });
     expect(response.status).toBe(200);
     await delivered.promise;
     const payload = payloads.join('\n');
@@ -90,7 +117,10 @@ describe('production OTLP tracing', () => {
   });
 
   it('serves health with no collector configured', async () => {
-    const { url } = await launch({ OTEL_EXPORTER_OTLP_ENDPOINT: '', OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: '' });
+    const { url } = await launch({
+      OTEL_EXPORTER_OTLP_ENDPOINT: '',
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: '',
+    });
     expect((await fetch(url)).status).toBe(200);
   });
 });

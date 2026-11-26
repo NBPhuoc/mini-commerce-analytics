@@ -10,13 +10,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 WORKDIR /workspace/data
-COPY data/ /workspace/data/
-ENTRYPOINT ["python", "/workspace/data/runtime.py"]
-RUN uv sync --locked --no-dev --package mec-elt \
-    && useradd --system --uid 10001 --create-home dagster \
-    && mkdir -p /var/lib/dagster \
-    && chown -R dagster:dagster /workspace/data /var/lib/dagster
+COPY data/pyproject.toml data/uv.lock ./
+COPY data/elt/ ./elt/
+COPY infra/full/dagster-start.py /workspace/infra/full/dagster-start.py
+RUN uv sync --locked --no-dev --no-cache --package mec-elt \
+    && useradd --uid 10001 --create-home dagster
 
 USER dagster
 EXPOSE 4000 3000
-CMD ["dagster-daemon", "run"]
+ENTRYPOINT ["python", "/workspace/infra/full/dagster-start.py"]

@@ -3,26 +3,25 @@ import {
   EndpointProperty,
   refExpr,
   type DistributedApplicationBuilder,
+  type ExecutableResource,
   type ReferenceExpression,
 } from '../apphost/.aspire/modules/aspire.mjs';
 import lock from '../versions.lock.json' with { type: 'json' };
 
-// This is the exact image used by the protected SP-05 runtime. The integration
-// owner must move this pin into versions.lock.json when integrating the graph.
-const metabaseImage = {
-  repository: 'metabase/metabase',
-  tag: 'v0.65.6',
-  digest: '21a0c25c12a9d6334c9efb3d74db9973707baaf543ae6abb43bd6d42818e01af',
-};
+const metabaseImage = lock.images.metabase;
 
 /** sourceConnection must resolve to the restricted extractor URL for containers. */
 export async function registerFull(
   builder: DistributedApplicationBuilder,
   root: string,
-  sourceConnection: string | ReferenceExpression,
+  sourceConnection: ReferenceExpression,
+  sourceReady: ExecutableResource,
 ) {
   const secret = (name: string) =>
-    builder.addParameter(name, { value: randomBytes(24).toString('hex'), secret: true });
+    builder.addParameter(name, {
+      value: randomBytes(24).toString('hex'),
+      secret: true,
+    });
   const adminPassword = await secret('analytics-admin-password');
   const loaderPassword = await secret('analytics-loader-password');
   const dbtPassword = await secret('analytics-dbt-password');
@@ -45,13 +44,19 @@ export async function registerFull(
   const endpoint = pg.getEndpoint('postgres');
   const port = await endpoint.property(EndpointProperty.Port);
   const host = await endpoint.property(EndpointProperty.Host);
-  const url = (user: string, password: typeof adminPassword, database: string) =>
-    refExpr`postgresql://${user}:${password}@${host}:${port}/${database}`;
+  const url = (
+    user: string,
+    password: typeof adminPassword,
+    database: string,
+  ) => refExpr`postgresql://${user}:${password}@${host}:${port}/${database}`;
 
   const init = await builder
     .addExecutable('analytics-init', 'node', root, ['infra/full/init.mjs'])
     .withEnvironment('APP_ENV', 'development')
-    .withEnvironment('ANALYTICS_ADMIN_DATABASE_URL', refExpr`postgresql://postgres:${adminPassword}@127.0.0.1:${port}/${database}`)
+    .withEnvironment(
+      'ANALYTICS_ADMIN_DATABASE_URL',
+      refExpr`postgresql://postgres:${adminPassword}@127.0.0.1:${port}/${database}`,
+    )
     .withEnvironment('ANALYTICS_LOADER_PASSWORD', loaderPassword)
     .withEnvironment('ANALYTICS_DBT_PASSWORD', dbtPassword)
     .withEnvironment('ANALYTICS_PUBLISHER_PASSWORD', publisherPassword)
@@ -61,8 +66,11 @@ export async function registerFull(
     .waitFor(pg);
 
   await builder
-    .addContainer('metabase', { image: metabaseImage.repository, tag: metabaseImage.tag })
-    .withImageSHA256(metabaseImage.digest)
+    .addContainer('metabase', {
+      image: metabaseImage.repository,
+      tag: metabaseImage.tag,
+    })
+    .withImageSHA256(metabaseImage.digest.replace(/^sha256:/, ''))
     .withEnvironment('MB_DB_TYPE', 'postgres')
     .withEnvironment('MB_DB_HOST', host)
     .withEnvironment('MB_DB_PORT', port)
@@ -78,19 +86,23 @@ export async function registerFull(
     .withHttpHealthCheck({ path: '/api/health' })
     .waitForCompletion(init);
 
+  // Dagster 1.11 uses psycopg2 connection-context semantics in its webserver pool.
+  const dagsterStorage = refExpr`postgresql+psycopg2://dagster_storage:${dagsterPassword}@${host}:${port}/dagster`;
   const dagster = (name: string, mode: string) =>
     builder
       .addDockerfile(name, root, { dockerfilePath: 'data/Dockerfile' })
-      .withEntrypoint('python')
-      .withArgs(['/workspace/infra/full/dagster-start.py', mode])
-      .withBindMount(`${root}/infra/full/dagster-start.py`, '/workspace/infra/full/dagster-start.py', { isReadOnly: true })
+      .withArgs([mode])
       .withEnvironment('DAGSTER_HOME', '/tmp/mec-dagster')
-      .withEnvironment('DAGSTER_STORAGE_URL', url('dagster_storage', dagsterPassword, 'dagster'))
-      .withEnvironment('ANALYTICS_DATABASE_URL', url('analytics_loader', loaderPassword, database))
-      .withEnvironment('SOURCE_READONLY_DATABASE_URL', sourceConnection)
+      .withEnvironment('DAGSTER_STORAGE_URL', dagsterStorage)
       .waitForCompletion(init);
 
   const code = await dagster('dagster-code', 'code')
+    .withEnvironment(
+      'ANALYTICS_DATABASE_URL',
+      url('analytics_loader', loaderPassword, database),
+    )
+    .withEnvironment('SOURCE_READONLY_DATABASE_URL', sourceConnection)
+    .waitForCompletion(sourceReady)
     .withEndpoint({ name: 'grpc', targetPort: 4000 });
   const codeEndpoint = code.getEndpoint('grpc');
   const codeHost = await codeEndpoint.property(EndpointProperty.Host);
@@ -105,5 +117,4 @@ export async function registerFull(
     .withHttpEndpoint({ name: 'http', targetPort: 3000 })
     .withHttpHealthCheck({ path: '/server_info' })
     .waitFor(code);
-  return { biConnection: url('analytics_bi', biPassword, database) };
 }

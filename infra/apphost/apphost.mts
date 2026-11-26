@@ -1,14 +1,16 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
   createBuilder,
   EndpointProperty,
+  OtlpProtocol,
   refExpr,
 } from './.aspire/modules/aspire.mjs';
 import lock from '../versions.lock.json' with { type: 'json' };
 
 const profile = process.env.APP_PROFILE ?? 'core';
-if (profile !== 'core' && profile !== 'full') throw new Error('APP_PROFILE must be core or full');
+if (profile !== 'core' && profile !== 'full')
+  throw new Error('APP_PROFILE must be core or full');
 
 const builder = await createBuilder();
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -81,9 +83,12 @@ await image('mailpit', lock.images.mailpit)
   .withHttpEndpoint({ name: 'http', targetPort: 8025 })
   .withHttpHealthCheck({ path: '/livez' });
 
-const storageVolume = process.env.MEC_S3_VOLUME ?? `mec-rustfs-${randomBytes(8).toString('hex')}`;
+const checkoutId = createHash('sha256').update(root).digest('hex').slice(0, 16);
+const storageVolume = process.env.MEC_S3_VOLUME ?? `mec-rustfs-${checkoutId}`;
 if (!/^mec-rustfs-[a-z0-9-]+$/u.test(storageVolume)) {
-  throw new Error('MEC_S3_VOLUME must start with mec-rustfs- and use lowercase letters, digits or hyphens');
+  throw new Error(
+    'MEC_S3_VOLUME must start with mec-rustfs- and use lowercase letters, digits or hyphens',
+  );
 }
 const storageRootKey = await builder.addParameter('rustfs-root-access-key', {
   value: `mec-${randomBytes(8).toString('hex')}`,
@@ -107,7 +112,10 @@ const storage = await image('object-storage', lock.images.rustfs)
   .withHttpEndpoint({ name: 's3', targetPort: 9000 })
   .withHttpHealthCheck({ path: '/health/ready', endpointName: 's3' });
 const storageEndpoint = storage.getEndpoint('s3');
-await builder.addExecutable('object-storage-init', 'node', root, ['infra/object-storage/init.mjs'])
+await builder
+  .addExecutable('object-storage-init', 'node', root, [
+    'infra/object-storage/init.mjs',
+  ])
   .withEnvironment('S3_ENDPOINT', storageEndpoint)
   .withEnvironment('S3_BUCKET', storageBucket)
   .withEnvironment('S3_ACCESS_KEY', storageAccessKey)
@@ -132,7 +140,8 @@ await merchant('merchant-api')
   .withEnvironment('S3_BUCKET', storageBucket)
   .withEnvironment('S3_ACCESS_KEY', storageAccessKey)
   .withEnvironment('S3_SECRET_KEY', storageAppSecret)
-  .withOtlpExporter();
+  .withEnvironment('NODE_USE_SYSTEM_CA', '1')
+  .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });
 await merchant('merchant-worker')
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
   .waitFor(redis);
@@ -155,7 +164,15 @@ await builder
 
 if (profile === 'full') {
   const { registerFull } = await import('../full/register.mjs');
-  await registerFull(builder, root, dbUrl('merchant_extractor', merchantExtractor));
+  const source = await postgres
+    .getEndpoint('postgres')
+    .property(EndpointProperty.HostAndPort);
+  await registerFull(
+    builder,
+    root,
+    refExpr`postgresql://merchant_extractor:${merchantExtractor}@${source}/mec`,
+    migrate,
+  );
 }
 
 await builder.build().run();
