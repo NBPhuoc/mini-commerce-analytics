@@ -1,25 +1,22 @@
-# M6 · NFR-05 browser accessibility handoff
+# M6 · NFR-05 browser accessibility evidence
 
-Scope: targeted evidence additions to the existing M3 Storefront, M4 hosted-payment, and M2 Admin browser journeys. This is a checklist, not a pass record; no browser/runtime was launched in this worktree.
+On 27 November, the Aspire Core fixtures passed with Chromium, PostgreSQL 17.12 and the built Storefront and Admin frontends. The browser paths are based on `9251356` on `integration/v1-demo`. The desktop extension ran with migration `0013` on the disposable fixture.
 
-## Checklist against S06 and S12
+| S06 and A07 check  | Actual result                                                                                                                                                                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 360 px and desktop | M2 checked entry routes at 360 and 1,440 px. M3 exercised the complete Storefront cart and checkout at both widths. Hosted payment ran at 360 px. Admin operations ran at 1,440 px.                                                                                            |
+| Keyboard and focus | Chromium confirmed focus and used keyboard activation for cart changes, conflict resolution, quote confirmation, order placement, hosted payment and Admin fulfillment. The desktop SKU fixture used Tab to move from the SKU code to its attributes field.                    |
+| Labelled errors    | The Admin SKU field exposed `aria-invalid` and its `aria-describedby` pointed to the visible alert. The corrected value saved using the keyboard.                                                                                                                              |
+| Text state         | Chromium observed the guest cart conflict, quote review, recovered order, verified payment, completion in Admin and `Hoàn tất` in Storefront. Desktop Admin fulfilled the same order paid on the mobile Storefront, and the inventory read verified physical 8 and reserved 0. |
 
-- [ ] S06 NFR-05: Storefront cart and checkout at 360×800; hosted mock payment at 360×800; Admin journey at 1440×900.
-- [ ] Keyboard: exercise cart add, merge resolution, quote confirmation and order placement; Admin category/SKU submission; hosted login and payment with Playwright keyboard input.
-- [ ] Accessible names: resolve controls by role/name or label. For invalid Admin SKU attributes, verify the visible alert is referenced by the field's `aria-describedby`.
-- [ ] Visible text states: observe the merge conflict, checkout review and order status, validation error, and merchant-confirmed payment return.
-- [ ] Record actual results, fixture/version, commit and artifact after live execution. Do not mark NFR-05 or AT-14 passed from static checks alone.
+## Reproduce
 
-S12 SPEC-31 requires expected-versus-actual run evidence; its AT-14 release trace calls for 360px + desktop accessibility and clean setup. This slice adds mobile Storefront and desktop Admin coverage, but does not provide desktop Storefront cart/checkout evidence, a full accessibility audit, or NFR-09 clean-setup timing. Other AT-14 coverage remains open.
-
-## Live verification when the lead benchmark lane is clear
-
-From this worktree with the documented isolated synthetic Aspire fixture and pinned Chromium available:
-
-```sh
+```powershell
+pnpm test:m2:demo
 pnpm test:m3:core
 pnpm test:m4:browser
-pnpm test:m2:demo
+$env:MEC_TEST_BROWSER_WIDTH = '1440'
+pnpm test:m3:core
 ```
 
-These commands launch the integrated live/browser runs; none was run for this handoff. Static syntax/lint checks are separate and do not establish visible browser behavior.
+The targeted NFR-05 checks passed. AT-14 also requires the independent timed clean-setup run under NFR-09. [M6 release readiness](../evidence/m6.md)

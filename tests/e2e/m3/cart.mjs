@@ -77,7 +77,11 @@ await request(
 
 const browser = await chromium.launch({ headless: true });
 try {
-  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  const width = Number(process.env.MEC_TEST_BROWSER_WIDTH ?? '360');
+  assert([360, 1440].includes(width), 'Use a baseline mobile or desktop width');
+  const page = await browser.newPage({
+    viewport: { width, height: width === 360 ? 800 : 900 },
+  });
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.goto(new URL(`/products/${product.id}`, shop).href);
@@ -136,7 +140,7 @@ try {
   );
   assert.deepEqual(pageErrors, []);
   console.log(
-    'PASS M3 Chromium guest cart, login return, persisted conflict, explicit resolution at 360px',
+    `PASS M3 Chromium guest cart, login return, persisted conflict, explicit resolution at ${width}px`,
   );
   await completeCheckout(page);
   assert.deepEqual(pageErrors, []);

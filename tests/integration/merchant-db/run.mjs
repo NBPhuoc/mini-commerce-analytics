@@ -527,7 +527,7 @@ try {
     assert.equal(result.status, 0, `${app} real PostgreSQL/Redis suite`);
   }
   console.log(
-    'PASS: PostgreSQL 17 fresh, repeat, seed twice, role denials, missing grant recovery, incremental 0000 -> 0001 with retained row',
+    'PASS: PostgreSQL 17 fresh, repeat, both Drizzle upgrades, independent pre-upgrade restore and retained rows and roles',
   );
 } finally {
   if (api) await api.close();

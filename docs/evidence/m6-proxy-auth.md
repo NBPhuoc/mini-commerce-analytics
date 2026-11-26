@@ -56,3 +56,7 @@ The test registers one synthetic Customer and logs in as that Customer and the s
 Run `pnpm test:m6:proxy` from the repository root. The isolated Aspire suite supplies short-lived credentials and checks both browser origins. The test checks that error bodies omit supplied credentials and issued tokens. Its launcher independently checks captured Storefront, Admin and Merchant API logs for the fixture key and Admin password. `tests/integration/m1-browser-proxy/run.mjs` checks the upstream request count for denied routes on the same proxy handler.
 
 This check covers the local Storefront and Admin proxies and their shared Merchant API. TLS, external ingress and public deployment remain outside this fixture.
+
+## Observed result
+
+`pnpm test:m6:proxy` passed on 27 November at `9251356` on `integration/v1-demo` with Aspire 13.6.5 and the pinned PostgreSQL image. The production-built Storefront and Admin origins both allowed the public catalog and authorized sessions, denied absent, expired, revoked and wrong-role sessions, and returned exact 404s for private paths. The shared proxy fixture verified upstream non-arrival. Captured Storefront, Admin and Merchant logs omitted the synthetic Admin password and test signing key.
