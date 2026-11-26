@@ -31,7 +31,22 @@ export async function registerFull(
   const loaderPassword = await secret('analytics-loader-password');
   const dbtPassword = await secret('analytics-dbt-password');
   const publisherPassword = await secret('analytics-publisher-password');
-  const biPassword = await secret('analytics-bi-password');
+  const testBiPassword = process.env.MEC_TEST_BI_PASSWORD;
+  if (
+    testBiPassword &&
+    (recoveryRunId ||
+      !/^mec-rustfs-m5-full-[0-9a-f]{24}$/u.test(
+        process.env.MEC_S3_VOLUME ?? '',
+      ) ||
+      !/^[0-9a-f]{64}$/u.test(testBiPassword))
+  )
+    throw new Error(
+      'The synthetic BI password requires the isolated Full acceptance graph.',
+    );
+  const biPassword = await builder.addParameter('analytics-bi-password', {
+    value: testBiPassword || randomBytes(24).toString('hex'),
+    secret: true,
+  });
   const dagsterPassword = await secret('analytics-dagster-password');
   const metabasePassword = await secret('analytics-metabase-password');
   const sessionSecret = await secret('metabase-session-secret');

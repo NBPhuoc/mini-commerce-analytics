@@ -10,6 +10,6 @@ Implemented in `apps/admin` on `feat/m5-16-analytics-ui`.
 
 ## Gaps / evidence
 
-- Connected warehouse/API/browser acceptance is not claimed. Project status records connected Full acceptance and real publication proof as pending; no Docker image was pulled.
-- The export API exposes separate `cash`, `cancellation`, `products`, `customers` and `inventory` datasets. Orders export uses the cancellation dataset; the API has no combined export for all columns shown by the orders report.
+- The connected Full diagnostic fixture verified the published API, exact totals and CSV with live grant revocation. See [M5 evidence](../evidence/m5.md).
+- Overview and order CSV now use the same report rows and publication as the visible tables. The backend also retains the standalone cash and cancellation datasets.
 - This handoff does not change publication, status, route permissions, proxy allowlists, analytics serving, external BI or Dashboard sharing.

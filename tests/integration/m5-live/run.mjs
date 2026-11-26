@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { setTimeout as wait } from 'node:timers/promises';
 import { observed } from '../m4-commerce/run.mjs';
+import { verifyMetabase } from './metabase.mjs';
 import {
   admin,
   call,
@@ -268,7 +270,10 @@ assert(
   reportCsv.split('\r\n')[0].includes('"cancelledOrders","cancellationRate"'),
 );
 if (process.env.MEC_TEST_ANALYTICS_BROWSER === '1') {
-  const { chromium } = await import('playwright-core');
+  const browserDependency = createRequire(
+    new URL('../../e2e/package.json', import.meta.url),
+  );
+  const { chromium } = browserDependency('playwright-core');
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({
@@ -313,15 +318,75 @@ console.log(
   'PASS M5 authorized BI aggregates, exact receipt/merchandise totals, selected publication CSV, and live revocation',
 );
 
-const changedOldOrder = await request(
-  'POST',
-  '/orders/' + oldOrder.id + '/cancel',
-  200,
-  {
-    expectedVersion: oldOrder.version,
-  },
+async function until(label, read, accept) {
+  const limit = Date.now() + 20_000;
+  do {
+    const value = await read();
+    if (accept(value)) return value;
+    await wait(250);
+  } while (Date.now() < limit);
+  assert.fail(label + ' was not observed');
+}
+
+const oldPath = '/orders/' + oldOrder.id;
+const payment = await request('POST', oldPath + '/payment-attempts', 201, {
+  expectedVersion: oldOrder.version,
+});
+const hosted = new URL(payment.attempt.checkoutUrl);
+assert.equal(hosted.origin, new URL(process.env.MERCHANT_API_BASE_URL).origin);
+const submitted = await fetch(hosted, {
+  method: 'POST',
+  body: new URLSearchParams({ action: 'PAY' }),
+  redirect: 'manual',
+  signal: AbortSignal.timeout(8000),
+});
+assert.equal(submitted.status, 303);
+const paidOldOrder = await until(
+  'verified older order payment',
+  () => request('GET', oldPath, 200),
+  (order) =>
+    order.status === 'AWAITING_CONFIRMATION' &&
+    order.paymentStatus === 'SETTLED',
 );
+const changedOldOrder = await request('POST', oldPath + '/cancel', 200, {
+  expectedVersion: paidOldOrder.version,
+});
 assert.equal(changedOldOrder.status, 'CANCELLED');
+assert.equal(changedOldOrder.paymentStatus, 'SETTLED');
+
+const refundRows = async () => {
+  const response = await call(admin, 'GET', '/admin/refunds', staffAccess);
+  assert.equal(response.status, 200);
+  return response.data.items.filter(({ orderId }) => orderId === oldOrder.id);
+};
+const required = await refundRows();
+assert.equal(required.length, 1);
+assert.deepEqual(
+  [required[0].status, required[0].amount, required[0].reasonCode],
+  ['REQUIRED', quote.total, 'PAID_CANCELLATION'],
+);
+assert.equal(
+  (
+    await call(
+      admin,
+      'POST',
+      '/admin/refunds/' + required[0].id + '/actions/approve',
+      {
+        ...staffAccess,
+        body: {
+          expectedVersion: required[0].version,
+          reason: 'Full synthetic refund for same-cutoff reconciliation',
+        },
+      },
+    )
+  ).status,
+  200,
+);
+await until(
+  'verified full refund',
+  refundRows,
+  (rows) => rows.length === 1 && rows[0].status === 'CONFIRMED',
+);
 const rejected = await runPipeline({ broken: true });
 assert.equal(
   rejected,
@@ -371,15 +436,23 @@ assert.equal(
   ),
   2n,
 );
+const totalFor = (body, key) =>
+  body.items.reduce((sum, row) => sum + BigInt(row[key]), 0n);
+const originallyCollected = BigInt(observed.total);
+const confirmedRefund = BigInt(quote.total);
 assert.equal(
-  afterRecovery.data.items.reduce(
-    (sum, row) => sum + BigInt(row.collected_vnd),
-    0n,
-  ),
-  BigInt(observed.total),
+  totalFor(beforeRecovery.data, 'collected_vnd'),
+  originallyCollected,
 );
+assert.equal(totalFor(beforeRecovery.data, 'refunded_vnd'), 0n);
+assert.equal(
+  totalFor(afterRecovery.data, 'collected_vnd'),
+  originallyCollected + confirmedRefund,
+);
+assert.equal(totalFor(afterRecovery.data, 'refunded_vnd'), confirmedRefund);
+assert.equal(totalFor(afterRecovery.data, 'net_cash_vnd'), originallyCollected);
 console.log(
-  'PASS M5 old order restatement, failed publish retains the prior cutoff, and incremental recovery preserves exact totals',
+  'PASS M5 old order restatement, failed publish retains the prior cutoff, and exact receipt/refund/net cash after recovery',
 );
 
 assert.equal(await runPipeline(), 0, 'The no-change replay must succeed');
@@ -398,3 +471,10 @@ assert.deepEqual(replay.data.items, afterRecovery.data.items);
 console.log(
   'PASS M5 no-change replay preserves same-cutoff aggregates without double counting',
 );
+
+if (process.env.MEC_TEST_BI_PASSWORD)
+  await verifyMetabase(
+    metabase,
+    codeContainer,
+    originallyCollected + confirmedRefund,
+  );

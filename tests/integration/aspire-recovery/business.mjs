@@ -68,6 +68,10 @@ export async function businessSnapshot(ctx) {
       'merchant.payment_ingress',
       'merchant.payment_ingress_commits',
       'merchant.receipts',
+      'merchant.refund_obligations',
+      'merchant.confirmed_refunds',
+      'mock_payment.receipts',
+      'mock_payment.refunds',
     ],
     inventory: [
       'merchant.inventory_balance_projection',

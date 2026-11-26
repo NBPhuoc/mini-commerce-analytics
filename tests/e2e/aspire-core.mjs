@@ -39,6 +39,7 @@ const env = {
   MEC_S3_VOLUME: volume,
   MEC_TEST_MEMORY_STORAGE: process.env.MEC_TEST_MEMORY_STORAGE ?? '1',
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
+  MEC_TEST_BI_PASSWORD: full ? randomBytes(32).toString('hex') : '',
   MEC_TEST_PROVIDER_SECRET: tester ? randomBytes(32).toString('hex') : '',
   MERCHANT_JOB_POLL_MS: '1000',
   MEC_DEMO_MOCK_SESSION_WRITER: randomBytes(32).toString('hex'),
@@ -166,6 +167,7 @@ try {
           DAGSTER_CODE_CONTAINER: resources.get('dagster-code').name,
           DAGSTER_BASE_URL: origin('dagster-web'),
           METABASE_BASE_URL: origin('metabase'),
+          METABASE_CONTAINER: resources.get('metabase').name,
         }
       : {}),
   };

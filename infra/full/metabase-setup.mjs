@@ -60,7 +60,7 @@ ORDER BY kind, rank`,
     name: 'M5 · Pipeline freshness',
     display: 'table',
     query: `SELECT current_version, cutoff_revision, last_success_at,
-       now() - last_success_at AS age, stale, last_error
+       source_cutoff_at, now() - source_cutoff_at AS age, stale, last_error
 FROM published.status`,
     row: 10,
     col: 0,
@@ -139,9 +139,10 @@ async function api(base, path, { method = 'GET', token, body } = {}) {
 }
 
 function list(value, label) {
-  if (!Array.isArray(value))
+  const items = Array.isArray(value) ? value : value?.data;
+  if (!Array.isArray(items))
     throw new Error(`Metabase returned invalid ${label}`);
-  return value;
+  return items;
 }
 
 function byName(items, name, label) {
@@ -358,6 +359,7 @@ export async function provision(config = configFromEnv()) {
     'cards',
   );
   const dashboard = await ensureDashboard(config, token, collectionId);
+  const additions = [];
   for (const definition of CARD_DEFINITIONS) {
     const cardId = await ensureCard(
       config,
@@ -371,18 +373,22 @@ export async function provision(config = configFromEnv()) {
       (item) => item?.card_id === cardId,
     );
     if (!existing) {
-      await api(config.base, `/api/dashboard/${dashboard.id}/cards`, {
-        method: 'POST',
-        token,
-        body: {
-          cardId,
-          row: definition.row,
-          col: definition.col,
-          size_x: definition.size_x,
-          size_y: definition.size_y,
-        },
+      additions.push({
+        id: -(additions.length + 1),
+        card_id: cardId,
+        row: definition.row,
+        col: definition.col,
+        size_x: definition.size_x,
+        size_y: definition.size_y,
       });
     }
+  }
+  if (additions.length) {
+    await api(config.base, '/api/dashboard/' + dashboard.id, {
+      method: 'PUT',
+      token,
+      body: { dashcards: [...dashboard.dashcards, ...additions] },
+    });
   }
   return { dashboard: DASHBOARD_NAME, cards: CARD_DEFINITIONS.length };
 }

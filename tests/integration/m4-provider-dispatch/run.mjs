@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 
-const secret = '0123456789abcdef0123456789abcdef';
+const secret = randomBytes(32).toString('hex');
 
 test('raw verifier supports rotated keys and rejects stale, altered, oversized and unknown-key inputs', async () => {
   const { createWebhookSignature, verifyWebhookSignature } =

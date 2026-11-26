@@ -47,10 +47,13 @@ test('provisions and replays the authenticated published-view dashboard without 
       return;
     }
     if (url.pathname === '/api/database' && request.method === 'GET') {
-      send(
-        200,
-        state.databases.map(({ id, name, engine }) => ({ id, name, engine })),
-      );
+      send(200, {
+        data: state.databases.map(({ id, name, engine }) => ({
+          id,
+          name,
+          engine,
+        })),
+      });
       return;
     }
     if (url.pathname === '/api/database' && request.method === 'POST') {
@@ -141,13 +144,19 @@ test('provisions and replays the authenticated published-view dashboard without 
       });
       return;
     }
-    const dashboardCards = url.pathname.match(
-      /^\/api\/dashboard\/(\d+)\/cards$/u,
-    );
-    if (dashboardCards && request.method === 'POST') {
-      const links = state.cardLinks.get(Number(dashboardCards[1]));
-      links.push({ card_id: body.cardId });
-      send(200, { id: state.nextId++ });
+    if (dashboardDetail && request.method === 'PUT') {
+      assert(Array.isArray(body.dashcards));
+      const dashcards = body.dashcards.map((card) => ({
+        ...card,
+        id: card.id < 0 ? state.nextId++ : card.id,
+      }));
+      assert(
+        dashcards.every(({ card_id }) =>
+          state.cards.some(({ id }) => id === card_id),
+        ),
+      );
+      state.cardLinks.set(Number(dashboardDetail[1]), dashcards);
+      send(200, { dashcards });
       return;
     }
     send(404, { message: 'unexpected route' });

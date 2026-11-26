@@ -30,3 +30,9 @@ The core profile starts the storefront, admin, merchant API and worker with Post
 Stop with Ctrl+C or `pnpm dev:stop` from the same checkout. The RustFS volume is scoped to this checkout and is reused across restarts. The SQL databases are fresh development clusters. Use `MEC_S3_VOLUME=mec-rustfs-<fixture-name>` to select a distinct RustFS volume for a disposable run.
 
 Run `pnpm dev:full --isolated` for core plus a separate analytics PostgreSQL, Dagster and Metabase. Use `pnpm smoke` and `pnpm smoke:full` for disposable profile validation with restart. See the [analytics graph](infra/full/README.md) for first-time BI setup and the [SP-06 evidence](docs/evidence/sp06.md) for run commands and acceptance gates.
+
+## V1 demo and acceptance
+
+The [V1 readiness record](docs/evidence/m6.md) has the runnable sequence and the evidence for checkout, payment exceptions, published analytics, and recovery. Use `pnpm test:m4:browser` for the 360px hosted checkout, `pnpm test:m4:exceptions` for real signed exception receipts, and `pnpm test:m5:full` for the isolated commerce-to-analytics graph. `pnpm test:m4:expiry` uses the full 15-minute business deadline.
+
+For a live walkthrough, open the Storefront, Admin, Dagster and Metabase endpoints from Aspire Full. As Admin, publish a category, product and SKU, adjust stock, then place and pay for a synthetic Customer order. Confirm, prepare, pack, hand over and deliver it in Admin. The Dagster job `operational_pipeline_job` publishes a reconciled cutoff to Admin → Phân tích kinh doanh and protected Metabase. Admin and Analyst can view and export the published aggregate data. The [Full graph setup](infra/full/README.md) covers the local Metabase operator and data source.
