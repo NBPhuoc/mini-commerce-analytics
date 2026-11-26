@@ -703,6 +703,222 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the guest cart or authenticated Customer cart. */
+        get: operations["getCart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cart/lines/{skuId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skuId: components["parameters"]["SkuId"];
+            };
+            cookie?: {
+                /** @description Opaque HttpOnly guest-cart cookie; never a customer identifier. */
+                guestCart?: components["parameters"]["GuestCartToken"];
+            };
+        };
+        get?: never;
+        /** Set a cart line quantity using optimistic cart version. */
+        put: operations["putCartLine"];
+        post?: never;
+        /** Explicitly remove a cart line. */
+        delete: operations["deleteCartLine"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cart/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Consume a guest cart once and merge into the owned Customer cart. */
+        post: operations["mergeGuestCart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cart/merge/{mergeId}/resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Explicitly resolve every merge conflict or discard its guest quantity. */
+        put: operations["resolveCartMerge"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checkout/quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Calculate an authoritative, non-reserving checkout quote. */
+        post: operations["createCheckoutQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List only the authenticated Customer's orders. */
+        get: operations["listOwnOrders"];
+        put?: never;
+        /**
+         * Atomically create an unpaid order and stock reservations from a confirmed quote.
+         * @description The server revalidates the quote and requires a positive total. No payment action is performed here.
+         */
+        post: operations["createOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/checkout/operations/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve an owned checkout operation after an ambiguous response. */
+        get: operations["getOwnOrderOperation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        /** Read an owned order and its immutable snapshots. */
+        get: operations["getOwnOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{orderId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel an owned unpaid order before fulfillment. */
+        post: operations["cancelOwnUnpaidOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List orders available to the operator's current order scope. */
+        get: operations["listAdminOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read order detail within the operator's current order scope. */
+        get: operations["getAdminOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/orders/{orderId}/actions/{command}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute a separately authorized order operation (no payment or fulfillment in M3). */
+        post: operations["performAdminOrderAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -843,6 +1059,159 @@ export interface components {
         VndAmount: string;
         /** @description Monotonic entity version as a decimal string. */
         Version: string;
+        /** @enum {string} */
+        CartLineWarning: "INACTIVE" | "OUT_OF_STOCK" | "PRICE_CHANGED";
+        CartLine: {
+            /** Format: uuid */
+            skuId: string;
+            skuCode: string;
+            productName: string;
+            quantity: number;
+            currentUnitPrice: components["schemas"]["VndAmount"];
+            warnings: components["schemas"]["CartLineWarning"][];
+        };
+        Cart: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            ownership: "GUEST" | "CUSTOMER";
+            version: components["schemas"]["Version"];
+            lines: components["schemas"]["CartLine"][];
+            unresolvedMerge: boolean;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CartLineMutation: {
+            quantity: number;
+            expectedVersion: components["schemas"]["Version"];
+            /** @default false */
+            acknowledgeWarnings: boolean;
+        };
+        CartMergeConflict: {
+            /** Format: uuid */
+            skuId: string;
+            /** @enum {string} */
+            reason: "QUANTITY_LIMIT" | "LINE_LIMIT" | "UNAVAILABLE" | "PRICE_CHANGED";
+            guestQuantity: number;
+            customerQuantity: number;
+        };
+        CartMergeResult: {
+            /** Format: uuid */
+            mergeId: string;
+            cart: components["schemas"]["Cart"];
+            conflicts: components["schemas"]["CartMergeConflict"][];
+            resolved: boolean;
+        };
+        CartMergeResolution: {
+            expectedVersion: components["schemas"]["Version"];
+            decisions: {
+                /** Format: uuid */
+                skuId: string;
+                /** @enum {string} */
+                action: "KEEP_CUSTOMER" | "KEEP_GUEST" | "SET_QUANTITY" | "DISCARD_GUEST";
+                quantity?: number;
+            }[];
+        };
+        CheckoutQuoteRequest: {
+            cartVersion: components["schemas"]["Version"];
+            /** Format: uuid */
+            addressId: string;
+            addressVersion: components["schemas"]["Version"];
+            orderNote?: string;
+        };
+        QuoteLine: {
+            /** Format: uuid */
+            skuId: string;
+            skuCode: string;
+            productName: string;
+            quantity: number;
+            unitPrice: components["schemas"]["VndAmount"];
+            lineTotal: components["schemas"]["VndAmount"];
+        };
+        CheckoutQuote: {
+            /** Format: uuid */
+            id: string;
+            version: components["schemas"]["Version"];
+            cartVersion: components["schemas"]["Version"];
+            addressVersion: components["schemas"]["Version"];
+            configVersion: components["schemas"]["Version"];
+            fingerprint: string;
+            lines: components["schemas"]["QuoteLine"][];
+            subtotal: components["schemas"]["VndAmount"];
+            shippingFee: components["schemas"]["VndAmount"];
+            /** @description Strictly positive server-derived total. */
+            total: string;
+            /** @constant */
+            paymentMethod: "ONLINE_MOCK";
+            orderNote?: string;
+            address: {
+                recipientName: string;
+                phone: string;
+                locality: string;
+                detail: string;
+            };
+            /** Format: date-time */
+            issuedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        CreateOrderRequest: {
+            /** Format: uuid */
+            quoteId: string;
+            quoteVersion: components["schemas"]["Version"];
+            confirmFingerprint: string;
+        };
+        OrderLine: {
+            /** Format: uuid */
+            skuId: string;
+            skuCode: string;
+            productName: string;
+            quantity: number;
+            unitPrice: components["schemas"]["VndAmount"];
+            lineTotal: components["schemas"]["VndAmount"];
+        };
+        Order: {
+            /** Format: uuid */
+            id: string;
+            orderCode: string;
+            /** @description Canonical order lifecycle status; initially AWAITING_PAYMENT. */
+            status: string;
+            /** @constant */
+            paymentMethod: "ONLINE_MOCK";
+            /** @enum {string} */
+            paymentStatus: "UNPAID" | "SETTLED";
+            lines: components["schemas"]["OrderLine"][];
+            subtotal: components["schemas"]["VndAmount"];
+            shippingFee: components["schemas"]["VndAmount"];
+            total: string;
+            orderNote?: string;
+            address: components["schemas"]["OrderAddress"];
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Immutable original deadline: createdAt plus 15 minutes.
+             */
+            paymentDeadline: string;
+            version: components["schemas"]["Version"];
+        };
+        OrderAddress: {
+            recipientName: string;
+            phone: string;
+            locality: string;
+            detail: string;
+        };
+        OrderPage: {
+            items: components["schemas"]["Order"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        OrderOperationResult: {
+            /** @enum {string} */
+            status: "COMPLETED" | "PENDING";
+            order?: components["schemas"]["Order"];
+        };
         /** @enum {string} */
         CategoryStatus: "ACTIVE" | "INACTIVE";
         /** @enum {string} */
@@ -1053,7 +1422,7 @@ export interface components {
         };
         ApiError: {
             /** @enum {string} */
-            code: "INVALID_INPUT" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID_TRANSITION" | "INSUFFICIENT_AVAILABLE" | "IDEMPOTENCY_CONFLICT" | "NOT_AVAILABLE";
+            code: "INVALID_INPUT" | "ZERO_TOTAL_NOT_ALLOWED" | "INVALID_ADDRESS" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "QUOTE_CHANGED" | "QUOTE_EXPIRED" | "OUT_OF_STOCK" | "NOT_AVAILABLE" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID_TRANSITION" | "INSUFFICIENT_AVAILABLE" | "IDEMPOTENCY_CONFLICT";
             /** @description Safe localized message; no stack, credentials, or personal data. */
             message: string;
             fieldErrors?: components["schemas"]["FieldError"][];
@@ -1131,6 +1500,9 @@ export interface components {
         IdempotencyKey: string;
         AddressId: string;
         AccountId: string;
+        OrderId: string;
+        /** @description Opaque HttpOnly guest-cart cookie; never a customer identifier. */
+        GuestCartToken: string;
     };
     requestBodies: never;
     headers: {
@@ -2400,6 +2772,418 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+        };
+    };
+    getCart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                /** @description Opaque HttpOnly guest-cart cookie; never a customer identifier. */
+                guestCart?: components["parameters"]["GuestCartToken"];
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current cart, including authoritative line warnings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    putCartLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skuId: components["parameters"]["SkuId"];
+            };
+            cookie?: {
+                /** @description Opaque HttpOnly guest-cart cookie; never a customer identifier. */
+                guestCart?: components["parameters"]["GuestCartToken"];
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CartLineMutation"];
+            };
+        };
+        responses: {
+            /** @description Updated cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthenticated"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteCartLine: {
+        parameters: {
+            query: {
+                expectedVersion: components["schemas"]["Version"];
+            };
+            header?: never;
+            path: {
+                skuId: components["parameters"]["SkuId"];
+            };
+            cookie?: {
+                /** @description Opaque HttpOnly guest-cart cookie; never a customer identifier. */
+                guestCart?: components["parameters"]["GuestCartToken"];
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    mergeGuestCart: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: {
+                /** @description Opaque HttpOnly guest-cart cookie; never a customer identifier. */
+                guestCart?: components["parameters"]["GuestCartToken"];
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    guestCartVersion: components["schemas"]["Version"];
+                    customerCartVersion: components["schemas"]["Version"];
+                };
+            };
+        };
+        responses: {
+            /** @description Merged cart; unresolved conflicts retain both original quantities. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartMergeResult"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    resolveCartMerge: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                mergeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CartMergeResolution"];
+            };
+        };
+        responses: {
+            /** @description Resolved owned cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    createCheckoutQuote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutQuoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Current positive-total ONLINE_MOCK quote, valid for ten minutes. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutQuote"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listOwnOrders: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owned order page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    createOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Original order replayed for the same actor, key, and payload. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Order created; payment deadline is createdAt plus the original fifteen minutes. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getOwnOrderOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Original operation outcome. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOperationResult"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getOwnOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order detail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    cancelOwnUnpaidOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expectedVersion: components["schemas"]["Version"];
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Cancelled order with reservation release applied once. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listAdminOrders: {
+        parameters: {
+            query?: {
+                status?: string;
+                q?: string;
+                page?: components["parameters"]["Page"];
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Permission-scoped order page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getAdminOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped order detail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    performAdminOrderAction: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                orderId: components["parameters"]["OrderId"];
+                command: "cancel";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expectedVersion: components["schemas"]["Version"];
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
 }

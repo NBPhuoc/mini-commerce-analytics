@@ -100,6 +100,41 @@ M2 extends the public OpenAPI schemas only. The accepted M1 auth/customer
 contract and internal provider contract remain in place; there are no
 order/cart/payment endpoints added by M2.
 
+## M3 cart, checkout, and order API
+
+All routes below are under `/api/v1`. Guest carts use an opaque `guestCart`
+HttpOnly cookie; an authenticated Customer accesses only their own cart.
+Cart reads and writes accept either bearer authentication or guest identity.
+Cart line writes require `expectedVersion`; quantity is 1–99 per SKU and a
+cart is limited to 50 lines. Cart warnings (`INACTIVE`, `OUT_OF_STOCK`,
+`PRICE_CHANGED`) are server-derived. Carts do not reserve stock.
+
+| Method | Endpoint | Access / wire contract |
+| --- | --- | --- |
+| GET | `/cart` | Guest or Customer cart with version, lines, authoritative warnings, and unresolved-merge flag. |
+| PUT/DELETE | `/cart/lines/{skuId}` | Guest or Customer; PUT takes quantity, expectedVersion, optional warning acknowledgment; DELETE takes expectedVersion. |
+| POST | `/cart/merge` | Customer; guest cookie, idempotency key, both cart versions. Consumes guest ownership once and returns preserved merge conflicts with original quantities. |
+| PUT | `/cart/merge/{mergeId}/resolution` | Customer; idempotency key, expectedVersion, explicit per-conflict choice; unresolved results block checkout. |
+| POST | `/checkout/quotes` | Customer; cart/address versions and optional plain-text note (≤500 chars). Returns server-derived lines, fee, positive total, address snapshot, ONLINE_MOCK, fingerprint and 10-minute expiry. No reservation. |
+| POST | `/orders` | Customer; quote ID/version/fingerprint and `Idempotency-Key`. Revalidates and atomically creates order, obligation, and reservations. Same key/payload replays; mismatch is `IDEMPOTENCY_CONFLICT`. |
+| GET | `/checkout/operations/{key}` | Customer-owned lookup of original checkout result after an ambiguous response; absent/foreign result is hidden as `404`. |
+| GET | `/orders`, `/orders/{orderId}` | Customer-owned paged history and immutable detail; foreign IDs return generic `404`. |
+| POST | `/orders/{orderId}/cancel` | Owner cancels only an eligible unpaid order; requires expectedVersion and `Idempotency-Key`. Reservation release is applied once. |
+| GET | `/admin/orders`, `/admin/orders/{orderId}` | Operator/Admin with explicit `order.readOps`; current permission scope applies to both list and detail. |
+| POST | `/admin/orders/{orderId}/actions/cancel` | Scoped administrative unpaid cancellation with reason, expectedVersion, idempotency key, and command-specific authorization. |
+
+Money and versions are canonical decimal strings; quantities are integers and
+timestamps UTC ISO 8601. Accepted checkout is ONLINE_MOCK only, strictly
+positive VND, initially `AWAITING_PAYMENT`/`UNPAID`, with immutable
+`paymentDeadline = createdAt + 15 minutes`. Zero totals and unsupported payment
+methods are rejected before business effects. M3 defines no payment-attempt,
+confirmation, refund, or fulfillment actions.
+
+Errors retain the existing `{code, message, fieldErrors, correlationId,
+retryable}` envelope. Checkout errors include `ZERO_TOTAL_NOT_ALLOWED`,
+`INVALID_ADDRESS`, `QUOTE_CHANGED`, `QUOTE_EXPIRED`, `OUT_OF_STOCK`, and
+`IDEMPOTENCY_CONFLICT`; foreign owned resources use `NOT_FOUND`.
+
 ## Checks
 
 From the repository root:

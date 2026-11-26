@@ -25,6 +25,14 @@ tags:
     description: Catalog writes require catalog.manage, granted explicitly to Operator and Admin.
   - name: Admin inventory
     description: Inventory reads and adjustments require inventory.read and inventory.adjust grants respectively.
+  - name: Cart
+    description: Guest and Customer carts; mutations are version-checked and never reserve stock.
+  - name: Checkout
+    description: Authoritative quote and idempotent order creation; payment is not initiated here.
+  - name: Orders
+    description: Customer-owned order history and unpaid cancellation.
+  - name: Admin orders
+    description: Order reads scoped by explicit current order permissions.
 paths:
   /health/live:
     get:
@@ -1105,6 +1113,319 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApiError' }
+  /api/v1/cart:
+    get:
+      operationId: getCart
+      summary: Read the guest cart or authenticated Customer cart.
+      tags: [Cart]
+      security: [{ bearerAuth: [] }, {}]
+      parameters:
+        - $ref: '#/components/parameters/GuestCartToken'
+      responses:
+        '200':
+          description: Current cart, including authoritative line warnings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /api/v1/cart/lines/{skuId}:
+    parameters:
+      - $ref: '#/components/parameters/SkuId'
+      - $ref: '#/components/parameters/GuestCartToken'
+    put:
+      operationId: putCartLine
+      summary: Set a cart line quantity using optimistic cart version.
+      tags: [Cart]
+      security: [{ bearerAuth: [] }, {}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CartLineMutation' }
+      responses:
+        '200':
+          description: Updated cart.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      operationId: deleteCartLine
+      summary: Explicitly remove a cart line.
+      tags: [Cart]
+      security: [{ bearerAuth: [] }, {}]
+      parameters:
+        - name: expectedVersion
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Version' }
+      responses:
+        '200':
+          description: Updated cart.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/cart/merge:
+    post:
+      operationId: mergeGuestCart
+      summary: Consume a guest cart once and merge into the owned Customer cart.
+      tags: [Cart]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/GuestCartToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [guestCartVersion, customerCartVersion]
+              properties:
+                guestCartVersion: { $ref: '#/components/schemas/Version' }
+                customerCartVersion: { $ref: '#/components/schemas/Version' }
+      responses:
+        '200':
+          description: Merged cart; unresolved conflicts retain both original quantities.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CartMergeResult' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/cart/merge/{mergeId}/resolution:
+    put:
+      operationId: resolveCartMerge
+      summary: Explicitly resolve every merge conflict or discard its guest quantity.
+      tags: [Cart]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: mergeId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CartMergeResolution' }
+      responses:
+        '200':
+          description: Resolved owned cart.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/checkout/quotes:
+    post:
+      operationId: createCheckoutQuote
+      summary: Calculate an authoritative, non-reserving checkout quote.
+      tags: [Checkout]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckoutQuoteRequest' }
+      responses:
+        '201':
+          description: Current positive-total ONLINE_MOCK quote, valid for ten minutes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckoutQuote' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/orders:
+    get:
+      operationId: listOwnOrders
+      summary: List only the authenticated Customer's orders.
+      tags: [Orders]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Owned order page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    post:
+      operationId: createOrder
+      summary: Atomically create an unpaid order and stock reservations from a confirmed quote.
+      description: The server revalidates the quote and requires a positive total. No payment action is performed here.
+      tags: [Checkout]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrderRequest' }
+      responses:
+        '201':
+          description: Order created; payment deadline is createdAt plus the original fifteen minutes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '200':
+          description: Original order replayed for the same actor, key, and payload.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/checkout/operations/{key}:
+    get:
+      operationId: getOwnOrderOperation
+      summary: Resolve an owned checkout operation after an ambiguous response.
+      tags: [Orders]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Original operation outcome.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderOperationResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /api/v1/orders/{orderId}:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      operationId: getOwnOrder
+      summary: Read an owned order and its immutable snapshots.
+      tags: [Orders]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Order detail.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/orders/{orderId}/cancel:
+    post:
+      operationId: cancelOwnUnpaidOrder
+      summary: Cancel an owned unpaid order before fulfillment.
+      tags: [Orders]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedVersion]
+              properties:
+                expectedVersion: { $ref: '#/components/schemas/Version' }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Cancelled order with reservation release applied once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/admin/orders:
+    get:
+      operationId: listAdminOrders
+      summary: List orders available to the operator's current order scope.
+      tags: [Admin orders]
+      x-required-permissions: [order.readOps]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: status, schema: { type: string } }
+        - { in: query, name: q, schema: { type: string, maxLength: 200 } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Permission-scoped order page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/admin/orders/{orderId}:
+    get:
+      operationId: getAdminOrder
+      summary: Read order detail within the operator's current order scope.
+      tags: [Admin orders]
+      x-required-permissions: [order.readOps]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Scoped order detail.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/admin/orders/{orderId}/actions/{command}:
+    post:
+      operationId: performAdminOrderAction
+      summary: Execute a separately authorized order operation (no payment or fulfillment in M3).
+      tags: [Admin orders]
+      security: [{ bearerAuth: [] }]
+      x-required-permissions: [order.cancelBeforeConfirmation]
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - name: command
+          in: path
+          required: true
+          schema: { type: string, enum: [cancel] }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedVersion, reason]
+              properties:
+                expectedVersion: { $ref: '#/components/schemas/Version' }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        '200':
+          description: Updated order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 components:
   securitySchemes:
     bearerAuth:
@@ -1162,6 +1483,17 @@ components:
       name: accountId
       required: true
       schema: { type: string, format: uuid }
+    OrderId:
+      in: path
+      name: orderId
+      required: true
+      schema: { type: string, format: uuid }
+    GuestCartToken:
+      in: cookie
+      name: guestCart
+      required: false
+      schema: { type: string, minLength: 32 }
+      description: Opaque HttpOnly guest-cart cookie; never a customer identifier.
   headers:
     RefreshCookie:
       description: Opaque rotating refresh token; HttpOnly, Secure, SameSite=Lax, scoped to /api/v1/auth/refresh. A separate readable CSRF cookie is scoped to /. Names differ per frontend.
@@ -1426,6 +1758,184 @@ components:
       type: string
       pattern: '^(0|[1-9][0-9]*)$'
       description: Monotonic entity version as a decimal string.
+    CartLineWarning:
+      type: string
+      enum: [INACTIVE, OUT_OF_STOCK, PRICE_CHANGED]
+    CartLine:
+      type: object
+      additionalProperties: false
+      required: [skuId, skuCode, productName, quantity, currentUnitPrice, warnings]
+      properties:
+        skuId: { type: string, format: uuid }
+        skuCode: { type: string }
+        productName: { type: string }
+        quantity: { type: integer, minimum: 1, maximum: 99 }
+        currentUnitPrice: { $ref: '#/components/schemas/VndAmount' }
+        warnings: { type: array, items: { $ref: '#/components/schemas/CartLineWarning' } }
+    Cart:
+      type: object
+      additionalProperties: false
+      required: [id, ownership, version, lines, unresolvedMerge, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        ownership: { type: string, enum: [GUEST, CUSTOMER] }
+        version: { $ref: '#/components/schemas/Version' }
+        lines: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/CartLine' } }
+        unresolvedMerge: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+    CartLineMutation:
+      type: object
+      additionalProperties: false
+      required: [quantity, expectedVersion]
+      properties:
+        quantity: { type: integer, minimum: 1, maximum: 99 }
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+        acknowledgeWarnings: { type: boolean, default: false }
+    CartMergeConflict:
+      type: object
+      additionalProperties: false
+      required: [skuId, reason, guestQuantity, customerQuantity]
+      properties:
+        skuId: { type: string, format: uuid }
+        reason: { type: string, enum: [QUANTITY_LIMIT, LINE_LIMIT, UNAVAILABLE, PRICE_CHANGED] }
+        guestQuantity: { type: integer, minimum: 0, maximum: 99 }
+        customerQuantity: { type: integer, minimum: 0, maximum: 99 }
+    CartMergeResult:
+      type: object
+      additionalProperties: false
+      required: [mergeId, cart, conflicts, resolved]
+      properties:
+        mergeId: { type: string, format: uuid }
+        cart: { $ref: '#/components/schemas/Cart' }
+        conflicts: { type: array, items: { $ref: '#/components/schemas/CartMergeConflict' } }
+        resolved: { type: boolean }
+    CartMergeResolution:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, decisions]
+      properties:
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+        decisions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [skuId, action]
+            properties:
+              skuId: { type: string, format: uuid }
+              action: { type: string, enum: [KEEP_CUSTOMER, KEEP_GUEST, SET_QUANTITY, DISCARD_GUEST] }
+              quantity: { type: integer, minimum: 1, maximum: 99 }
+    CheckoutQuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [cartVersion, addressId, addressVersion]
+      properties:
+        cartVersion: { $ref: '#/components/schemas/Version' }
+        addressId: { type: string, format: uuid }
+        addressVersion: { $ref: '#/components/schemas/Version' }
+        orderNote: { type: string, maxLength: 500 }
+    QuoteLine:
+      type: object
+      additionalProperties: false
+      required: [skuId, skuCode, productName, quantity, unitPrice, lineTotal]
+      properties:
+        skuId: { type: string, format: uuid }
+        skuCode: { type: string }
+        productName: { type: string }
+        quantity: { type: integer, minimum: 1, maximum: 99 }
+        unitPrice: { $ref: '#/components/schemas/VndAmount' }
+        lineTotal: { $ref: '#/components/schemas/VndAmount' }
+    CheckoutQuote:
+      type: object
+      additionalProperties: false
+      required: [id, version, cartVersion, addressVersion, configVersion, fingerprint, lines, subtotal, shippingFee, total, paymentMethod, address, issuedAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        version: { $ref: '#/components/schemas/Version' }
+        cartVersion: { $ref: '#/components/schemas/Version' }
+        addressVersion: { $ref: '#/components/schemas/Version' }
+        configVersion: { $ref: '#/components/schemas/Version' }
+        fingerprint: { type: string, pattern: '^[a-f0-9]{64}$' }
+        lines: { type: array, minItems: 1, maxItems: 50, items: { $ref: '#/components/schemas/QuoteLine' } }
+        subtotal: { $ref: '#/components/schemas/VndAmount' }
+        shippingFee: { $ref: '#/components/schemas/VndAmount' }
+        total: { type: string, pattern: '^[1-9][0-9]{0,9}$', description: Strictly positive server-derived total. }
+        paymentMethod: { type: string, const: ONLINE_MOCK }
+        orderNote: { type: string, maxLength: 500 }
+        address:
+          type: object
+          additionalProperties: false
+          required: [recipientName, phone, locality, detail]
+          properties:
+            recipientName: { type: string, maxLength: 120 }
+            phone: { type: string, maxLength: 16 }
+            locality: { type: string, maxLength: 120 }
+            detail: { type: string, maxLength: 500 }
+        issuedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    CreateOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [quoteId, quoteVersion, confirmFingerprint]
+      properties:
+        quoteId: { type: string, format: uuid }
+        quoteVersion: { $ref: '#/components/schemas/Version' }
+        confirmFingerprint: { type: string, pattern: '^[a-f0-9]{64}$' }
+    OrderLine:
+      type: object
+      additionalProperties: false
+      required: [skuId, skuCode, productName, quantity, unitPrice, lineTotal]
+      properties:
+        skuId: { type: string, format: uuid }
+        skuCode: { type: string }
+        productName: { type: string }
+        quantity: { type: integer, minimum: 1, maximum: 99 }
+        unitPrice: { $ref: '#/components/schemas/VndAmount' }
+        lineTotal: { $ref: '#/components/schemas/VndAmount' }
+    Order:
+      type: object
+      additionalProperties: false
+      required: [id, orderCode, status, paymentMethod, paymentStatus, lines, subtotal, shippingFee, total, address, createdAt, paymentDeadline, version]
+      properties:
+        id: { type: string, format: uuid }
+        orderCode: { type: string }
+        status: { type: string, description: Canonical order lifecycle status; initially AWAITING_PAYMENT. }
+        paymentMethod: { type: string, const: ONLINE_MOCK }
+        paymentStatus: { type: string, enum: [UNPAID, SETTLED] }
+        lines: { type: array, items: { $ref: '#/components/schemas/OrderLine' } }
+        subtotal: { $ref: '#/components/schemas/VndAmount' }
+        shippingFee: { $ref: '#/components/schemas/VndAmount' }
+        total: { type: string, pattern: '^[1-9][0-9]{0,9}$' }
+        orderNote: { type: string, maxLength: 500 }
+        address: { $ref: '#/components/schemas/OrderAddress' }
+        createdAt: { type: string, format: date-time }
+        paymentDeadline: { type: string, format: date-time, description: 'Immutable original deadline: createdAt plus 15 minutes.' }
+        version: { $ref: '#/components/schemas/Version' }
+    OrderAddress:
+      type: object
+      additionalProperties: false
+      required: [recipientName, phone, locality, detail]
+      properties:
+        recipientName: { type: string, maxLength: 120 }
+        phone: { type: string, maxLength: 16 }
+        locality: { type: string, maxLength: 120 }
+        detail: { type: string, maxLength: 500 }
+    OrderPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, pageSize, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Order' } }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+    OrderOperationResult:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [COMPLETED, PENDING] }
+        order: { $ref: '#/components/schemas/Order' }
     CategoryStatus:
       type: string
       enum: [ACTIVE, INACTIVE]
@@ -1772,16 +2282,21 @@ components:
           enum:
             [
               INVALID_INPUT,
+              ZERO_TOTAL_NOT_ALLOWED,
+              INVALID_ADDRESS,
               UNAUTHENTICATED,
               FORBIDDEN,
               NOT_FOUND,
               CONFLICT,
+              QUOTE_CHANGED,
+              QUOTE_EXPIRED,
+              OUT_OF_STOCK,
+              NOT_AVAILABLE,
               RATE_LIMITED,
               UNAVAILABLE,
               INVALID_TRANSITION,
               INSUFFICIENT_AVAILABLE,
               IDEMPOTENCY_CONFLICT,
-              NOT_AVAILABLE,
             ]
         message:
           type: string
