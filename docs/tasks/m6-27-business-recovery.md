@@ -1,0 +1,15 @@
+# M6 #27 · Business recovery harness handoff
+
+Baseline: CR-001, S06 NFR-04 and S12 AT-13; ADR-16. This is a candidate harness, not executed acceptance or owner signoff. The starting branch lacks the final M4/M5 integration and the runtime was not attempted: Docker's 24 GB allocation was reported exhausted. Do not pull images, retry Full, or perform broad cleanup until the lead establishes sufficient storage and approves the isolated environment.
+
+After composition, on a dedicated worktree with no active AppHost, pinned tools/images and sufficient Docker space, install/build as in `docs/runbooks/recovery.md`, then run from the worktree root:
+
+```sh
+node tests/integration/aspire-recovery/run.mjs --business-recovery
+```
+
+The existing `pnpm test:recovery:full --isolated-fixture` caller remains available. The new mode imports `m5-live`, which imports the M4 commerce journey and its M3 setup; it requires their integrated API, UI proxies, provider dispatcher, worker, Dagster operational pipeline and published models. The Dagster container ID comes from the verified owned Full graph. It creates a positive-total synthetic checkout, verified payment and completed delivery, publishes operational data and checks M5's same-cutoff totals. It compares digests of operational order/line/reservation, payment, inventory and published daily cash/status rows after restore and after a second independent restore. Existing database role denials, service metadata and private marker-object checks also run. Only fixture-owned sessions, containers and volumes are reset. The temporary archive is deleted on exit.
+
+The printed incident starts immediately before resetting the source; verified readiness ends after the first restored graph passes its checks. The RPO figure is a conservative interval from before the captured comparison to simulated incident, not an observed production backup schedule or a proven consistent multi-database point. Databases are dumped separately and application writers are not quiesced. The reported RTO excludes the second restore and cleanup. Save sanitized output and record commit, actual environment and runbook when executed; no numbers are claimed here.
+
+Gaps for #27: daily scheduling and seven-day retention/purge need the approved pilot backup policy and process; pending provider evidence/delivery replay, exact post-restore API authorization, pipeline resume/rebuild from the cutoff, and safe coordinated writers are not exercised. Only the explicitly seeded RustFS marker is archived, not the commerce product image. The second fresh restore demonstrates restore-based rollback, not migration rollback or recovery of post-backup writes. Full product media, real pilot RPO/RTO, complete AX-08/09 and owner release signoff remain open. Do not mark NFR-04 or AT-13 passed based on this fixture alone.

@@ -31,6 +31,7 @@ const jobs = [
   'merchant-migrate',
   'object-storage-init',
   'analytics-init',
+  'demo-admin-init',
 ];
 const consumers = ['dagsterDaemon', 'dagsterWeb', 'dagsterCode', 'metabase'];
 const token = () => randomBytes(16).toString('hex');
@@ -131,11 +132,15 @@ export function createRun() {
   const id = token();
   const volume = 'mec-rustfs-recovery-' + id;
   const appSecret = token();
+  const adminPassword = randomBytes(32).toString('hex');
   const env = {
     ...process.env,
     APP_PROFILE: 'full',
     MEC_S3_VOLUME: volume,
     MEC_S3_APP_SECRET: appSecret,
+    MEC_DEMO_ADMIN_PASSWORD: adminPassword,
+    MEC_DEMO_MOCK_SESSION_WRITER: randomBytes(32).toString('hex'),
+    MEC_DEMO_MOCK_TRANSACTION_READER: randomBytes(32).toString('hex'),
     MEC_RECOVERY_RUN_ID: id,
   };
   const preexisting = new Set(
@@ -281,6 +286,8 @@ export function createRun() {
       );
       const containers = capture(resources);
       const urls = {
+        storefront: urlFor(resources, 'storefront'),
+        admin: urlFor(resources, 'admin'),
         api: urlFor(resources, 'merchant-api'),
         storage: urlFor(resources, 'object-storage'),
         dagster: urlFor(resources, 'dagster-web'),
@@ -299,6 +306,7 @@ export function createRun() {
           ' s',
       );
       return {
+        adminPassword,
         containers,
         urls,
         s3: {

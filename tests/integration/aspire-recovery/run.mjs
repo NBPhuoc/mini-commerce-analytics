@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readArchive, writeArchive } from './archive.mjs';
+import { businessSnapshot, seedBusiness } from './business.mjs';
 import {
   backupPostgres,
   restorePostgres,
@@ -27,17 +28,21 @@ import {
   verifyStorage,
 } from './storage.mjs';
 
-async function drill(path) {
+async function drill(path, business) {
   const source = createRun();
   const marker = randomBytes(16).toString('hex');
   const operatorPassword = 'Aa1!' + randomBytes(24).toString('hex');
   let target;
+  let rollback;
   try {
     const from = await source.start();
     await seedPostgres(from, marker);
     await verifyPostgres(from, marker);
     await seedStorage(from, marker);
+    if (business) await seedBusiness(from);
     const serviceEvidence = await seedServices(from, marker, operatorPassword);
+    const recoveryPoint = business ? new Date() : undefined;
+    const expectedBusiness = business ? await businessSnapshot(from) : undefined;
     const postgres = await backupPostgres(from);
     const object = await backupStorage(from, marker);
     await verifyStorage(from, marker, object);
@@ -53,6 +58,8 @@ async function drill(path) {
       'Captured four PostgreSQL databases and private RustFS bytes while Aspire full was running',
     );
 
+    const incident = business ? new Date() : undefined;
+    const incidentClock = business ? performance.now() : undefined;
     await assert.rejects(source.reset('wrong-run'), /refusing reset/u);
     await source.reset(source.id);
     console.log(
@@ -75,23 +82,58 @@ async function drill(path) {
     await verifyStorage(to, backup.marker, backup.files.object);
     await verifyOldStorageSecretDenied(to, backup.marker, from.s3.secret);
     await verifyServices(to, backup.serviceEvidence, operatorPassword);
+    if (business) {
+      assert.deepEqual(await businessSnapshot(to), expectedBusiness);
+      const ready = new Date();
+      const elapsed = performance.now() - incidentClock;
+      const rpoUpperBound = incident - recoveryPoint;
+      assert(rpoUpperBound >= 0, 'wall clock moved backwards during backup');
+      console.log(`Fixture recovery point lower bound UTC: ${recoveryPoint.toISOString()}`);
+      console.log(`Fixture incident UTC: ${incident.toISOString()}`);
+      console.log(`Fixture verified readiness UTC: ${ready.toISOString()}`);
+      console.log(`Fixture RPO upper bound: ${rpoUpperBound} ms; restore wall clock: ${elapsed.toFixed(0)} ms`);
+      assert(rpoUpperBound <= 24 * 60 * 60 * 1000, 'fixture RPO exceeds 24 hours');
+      assert(elapsed <= 4 * 60 * 60 * 1000, 'fixture RTO exceeds 4 hours');
+
+      // Restore the same verified pre-change archive into another fresh graph;
+      // never roll back a graph with unknown writers or pre-existing resources.
+      await target.reset(target.id);
+      rollback = createRun();
+      const reverted = await rollback.start();
+      await verifyFreshPostgres(reverted, backup.marker);
+      await verifyFreshStorage(reverted, backup.marker);
+      await verifyFreshServices(reverted, backup.serviceEvidence);
+      await reverted.restoreWithServicesStopped(() => restorePostgres(reverted, backup.files));
+      await restoreStorage(reverted, backup.marker, backup.files.object);
+      await verifyPostgres(reverted, backup.marker);
+      await verifyStorage(reverted, backup.marker, backup.files.object);
+      await verifyServices(reverted, backup.serviceEvidence, operatorPassword);
+      assert.deepEqual(await businessSnapshot(reverted), expectedBusiness);
+      console.log('Safe rollback by independent restore matched the captured business snapshot');
+      console.log('Not verified: scheduled retention, pending provider replay, product media, production writer coordination, pipeline resume and owner signoff.');
+    }
     console.log(
       'Recovered database owners and grants, private object bytes, successful Dagster run and Metabase collection',
     );
   } finally {
     try {
-      await target?.cleanup();
+      await rollback?.cleanup();
     } finally {
-      await source.cleanup();
+      try {
+        await target?.cleanup();
+      } finally {
+        await source.cleanup();
+      }
     }
   }
 }
 
-assert.deepEqual(
-  process.argv.slice(2),
-  ['--isolated-fixture'],
-  'explicit --isolated-fixture required',
+const args = process.argv.slice(2);
+assert(
+  args.length === 1 && ['--isolated-fixture', '--business-recovery'].includes(args[0]),
+  'explicit --isolated-fixture or --business-recovery required',
 );
+const business = args[0] === '--business-recovery';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 assert(
   (await lstat(join(root, '.git'))).isFile(),
@@ -104,7 +146,7 @@ try {
   const folder = await mkdtemp(join(tmpdir(), 'mec-aspire-recovery-'));
   const archive = join(folder, 'fixture.json');
   try {
-    await drill(archive);
+    await drill(archive, business);
   } finally {
     await rm(archive, { force: true });
     await rmdir(folder);
