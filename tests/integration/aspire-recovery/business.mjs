@@ -144,6 +144,8 @@ export async function replayPendingPayment(ctx, expected) {
     Date.parse(expected.deadline) - Date.now() > 180_000,
     'insufficient original payment deadline for replay',
   );
+  const restored = await paymentState(ctx, expected.orderId);
+  assertPending(restored);
   // The first genuine signed callback is applied but its acknowledgement is
   // lost; the dispatcher must retry the same event, not create a new receipt.
   ctx.gate.allow({ webhook: true, jobs: false, dropAck: expected.event });
@@ -154,7 +156,7 @@ export async function replayPendingPayment(ctx, expected) {
   );
   assert.deepEqual(stablePayment(state), stablePayment(expected));
   assert.equal(ctx.gate.lostAcknowledgements, 1);
-  assert(state.attempts >= 2);
+  assert(state.attempts >= restored.attempts + 2);
   assert.equal(state.orderStatus, 'AWAITING_CONFIRMATION');
   assert.equal(state.obligationStatus, 'SETTLED');
   assert.equal(state.ingressCount, 1);
