@@ -1035,6 +1035,7 @@ function AnalyticsReports() {
 
   async function load() {
     setBusy(true);
+    setResult(undefined);
     setError('');
     try {
       setResult(await api(`/analytics/${tab}?${query.toString()}`));
@@ -1114,7 +1115,11 @@ function AnalyticsReports() {
             role="tab"
             aria-selected={tab === item.id}
             aria-controls="analytics-report"
-            onClick={() => setTab(item.id)}
+            disabled={busy}
+            onClick={() => {
+              setResult(undefined);
+              setTab(item.id);
+            }}
           >
             {item.label}
           </button>
@@ -1125,8 +1130,12 @@ function AnalyticsReports() {
           Từ ngày (bao gồm)
           <Input
             type="date"
+            disabled={busy}
             value={from}
-            onChange={(event) => setFrom(event.target.value)}
+            onChange={(event) => {
+              setFrom(event.target.value);
+              setResult(undefined);
+            }}
           />
         </label>
         <label>
@@ -1134,7 +1143,11 @@ function AnalyticsReports() {
           <Input
             type="date"
             value={to}
-            onChange={(event) => setTo(event.target.value)}
+            disabled={busy}
+            onChange={(event) => {
+              setTo(event.target.value);
+              setResult(undefined);
+            }}
           />
         </label>
         {tab === 'products' && (
@@ -1142,15 +1155,23 @@ function AnalyticsReports() {
             <label>
               SKU ID
               <Input
+                disabled={busy}
                 value={skuId}
-                onChange={(event) => setSkuId(event.target.value)}
+                onChange={(event) => {
+                  setSkuId(event.target.value);
+                  setResult(undefined);
+                }}
               />
             </label>
             <label>
               Danh mục ID
               <Input
+                disabled={busy}
                 value={categoryId}
-                onChange={(event) => setCategoryId(event.target.value)}
+                onChange={(event) => {
+                  setCategoryId(event.target.value);
+                  setResult(undefined);
+                }}
               />
             </label>
           </>
