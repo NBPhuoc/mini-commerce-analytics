@@ -28,6 +28,7 @@ jobs:
       - run: pnpm verify
       - run: pnpm test:integration
       - run: pnpm test:recovery
+      - run: node --test tests/integration/aspire-recovery/archive.test.mjs
       - run: pnpm --filter mec-shell-browser-smoke exec playwright-core install --with-deps chromium
       - run: pnpm test:e2e
   data:

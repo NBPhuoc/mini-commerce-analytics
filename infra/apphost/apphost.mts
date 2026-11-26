@@ -12,12 +12,28 @@ const profile = process.env.APP_PROFILE ?? 'core';
 if (profile !== 'core' && profile !== 'full')
   throw new Error('APP_PROFILE must be core or full');
 
+const recoveryRunId = process.env.MEC_RECOVERY_RUN_ID;
+if (
+  recoveryRunId !== undefined &&
+  (!/^[0-9a-f]{32}$/u.test(recoveryRunId) ||
+    profile !== 'full' ||
+    process.env.MEC_S3_VOLUME !== 'mec-rustfs-recovery-' + recoveryRunId)
+) {
+  throw new Error(
+    'Isolated recovery requires the full profile and its dedicated RustFS volume.',
+  );
+}
+
+const recoveryArgs = recoveryRunId
+  ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
+  : [];
 const builder = await createBuilder();
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const image = (name: string, pin: (typeof lock.images)['postgres']) =>
   builder
     .addContainer(name, { image: pin.repository, tag: pin.tag })
-    .withImageSHA256(pin.digest.replace(/^sha256:/, ''));
+    .withImageSHA256(pin.digest.replace(/^sha256:/, ''))
+    .withContainerRuntimeArgs(recoveryArgs);
 const secret = (name: string) =>
   builder.addParameter(name, {
     value: randomBytes(24).toString('hex'),
@@ -172,6 +188,7 @@ if (profile === 'full') {
     root,
     refExpr`postgresql://merchant_extractor:${merchantExtractor}@${source}/mec`,
     migrate,
+    recoveryRunId,
   );
 }
 
