@@ -20,19 +20,46 @@ const v2 = '33333333-3333-4333-8333-333333333333';
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function docker(args, env = {}) {
-  const result = spawnSync('docker', args, { encoding: 'utf8', env: { ...process.env, ...env } });
-  if (result.status !== 0) throw new Error(`docker ${args[0]}: ${result.stderr}`);
+  const result = spawnSync('docker', args, {
+    encoding: 'utf8',
+    timeout: 120000,
+    env: { ...process.env, ...env },
+  });
+  if (result.status !== 0)
+    throw new Error(`docker ${args[0]}: ${result.stderr}`);
   return result.stdout.trim();
 }
 
 async function start(name, secret) {
-  docker(['run', '-d', '--name', name, '--platform', pins.images.postgres.platform,
-    '-e', 'POSTGRES_PASSWORD', '-p', '127.0.0.1::5432', image], { POSTGRES_PASSWORD: secret });
+  docker(
+    [
+      'run',
+      '-d',
+      '--name',
+      name,
+      '--platform',
+      pins.images.postgres.platform,
+      '-e',
+      'POSTGRES_PASSWORD',
+      '-p',
+      '127.0.0.1::5432',
+      image,
+    ],
+    { POSTGRES_PASSWORD: secret },
+  );
   containers.push(name);
   const port = Number(docker(['port', name, '5432/tcp']).split(':').at(-1));
   for (let i = 0; i < 60; i++) {
     try {
-      const client = new pg.Client({ host: '127.0.0.1', port, user: 'postgres', password: secret, database: 'postgres' });
+      const client = new pg.Client({
+        host: '127.0.0.1',
+        port,
+        user: 'postgres',
+        password: secret,
+        database: 'postgres',
+        connectionTimeoutMillis: 2000,
+        statement_timeout: 15000,
+      });
       await client.connect();
       clients.push(client);
       return { port, client };
@@ -44,7 +71,16 @@ async function start(name, secret) {
 }
 
 async function connect(port, user, secret, application_name) {
-  const client = new pg.Client({ host: '127.0.0.1', port, user, password: secret, database: 'postgres', application_name });
+  const client = new pg.Client({
+    host: '127.0.0.1',
+    port,
+    user,
+    password: secret,
+    database: 'postgres',
+    connectionTimeoutMillis: 2000,
+    statement_timeout: 15000,
+    application_name,
+  });
   await client.connect();
   clients.push(client);
   return client;
@@ -90,9 +126,11 @@ CREATE VIEW published.current_version AS SELECT version, cutoff FROM ops.pointer
 GRANT USAGE ON SCHEMA published TO bi;
 GRANT SELECT ON ALL TABLES IN SCHEMA published TO bi;
 CREATE FUNCTION ops.publish(candidate uuid) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE c ops.versions%ROWTYPE; actual_count bigint; actual_total bigint;
+DECLARE c ops.versions%ROWTYPE; actual_count bigint; actual_total bigint; current_cutoff bigint;
 BEGIN
+  SELECT cutoff INTO current_cutoff FROM ops.pointer WHERE singleton FOR UPDATE;
   SELECT * INTO STRICT c FROM ops.versions WHERE version = candidate AND state = 'candidate' FOR UPDATE;
+  IF c.cutoff <= current_cutoff THEN RAISE EXCEPTION 'stale publication cutoff'; END IF;
   SELECT count(*), coalesce(sum(amount), 0) INTO actual_count, actual_total FROM ops.rows WHERE version = candidate;
   IF actual_count <> c.expected_count OR actual_total <> c.expected_total THEN
     RAISE EXCEPTION 'DQ mismatch';
@@ -116,62 +154,154 @@ async function expectDenied(promise) {
 }
 
 function exportCsv(version) {
-  return docker(['exec', '-e', `PGPASSWORD=${biPassword}`, warehouse, 'psql', '-h', '127.0.0.1', '-U', 'bi', '-d', 'postgres', '-X', '-q', '-c',
-    `COPY (SELECT item, amount FROM published.versioned_items WHERE version = '${version}' ORDER BY item) TO STDOUT WITH (FORMAT csv, HEADER true)`]);
+  return docker(
+    [
+      'exec',
+      '-e',
+      'PGPASSWORD',
+      warehouse,
+      'psql',
+      '-h',
+      '127.0.0.1',
+      '-U',
+      'bi',
+      '-d',
+      'postgres',
+      '-X',
+      '-q',
+      '-c',
+      `COPY (SELECT item, amount FROM published.versioned_items WHERE version = '${version}' ORDER BY item) TO STDOUT WITH (FORMAT csv, HEADER true)`,
+    ],
+    { PGPASSWORD: biPassword },
+  );
 }
 
 try {
   const analytics = await start(warehouse, adminPassword);
   const merchant = await start(oltp, oltpPassword);
   const admin = analytics.client;
-  await merchant.client.query('CREATE SCHEMA merchant; CREATE TABLE merchant.orders (id integer); INSERT INTO merchant.orders VALUES (1)');
+  await merchant.client.query(
+    'CREATE SCHEMA merchant; CREATE TABLE merchant.orders (id integer); INSERT INTO merchant.orders VALUES (1)',
+  );
   await admin.query(sql);
   const reader = await connect(analytics.port, 'bi', biPassword, 'sp05-reader');
   const other = await connect(analytics.port, 'bi', biPassword, 'sp05-other');
-  await assert.rejects(connect(merchant.port, 'bi', biPassword, 'sp05-oltp-denied'), (e) => e.code === '28P01');
+  await assert.rejects(
+    connect(merchant.port, 'bi', biPassword, 'sp05-oltp-denied'),
+    (e) => e.code === '28P01',
+  );
   await expectDenied(reader.query('SELECT * FROM raw.private_customer'));
   await expectDenied(reader.query('SELECT * FROM ops.rows'));
-  await assert.rejects(reader.query('SELECT email FROM published.items'), (e) => e.code === '42703');
-  console.log('PASS BI role: raw and ops denied, PII absent, separate OLTP authentication denied');
+  await assert.rejects(
+    reader.query('SELECT email FROM published.items'),
+    (e) => e.code === '42703',
+  );
+  console.log(
+    'PASS BI role: raw and ops denied, PII absent, separate OLTP authentication denied',
+  );
 
   await admin.query('SELECT ops.publish($1)', [v1]);
-  const current = async (client) => (await client.query('SELECT p.version, p.cutoff::int, t.total, (SELECT sum(amount)::int FROM published.items) AS item_total FROM published.current_version p CROSS JOIN published.totals t')).rows;
+  const current = async (client) =>
+    (
+      await client.query(
+        'SELECT p.version, p.cutoff::int, t.total, (SELECT sum(amount)::int FROM published.items) AS item_total FROM published.current_version p CROSS JOIN published.totals t',
+      )
+    ).rows;
   const oldState = [{ version: v1, cutoff: 100, total: 30, item_total: 30 }];
   const newState = [{ version: v2, cutoff: 102, total: 70, item_total: 70 }];
   assert.deepEqual(await current(reader), oldState);
-  await assert.rejects(admin.query('SELECT ops.publish($1)', [bad]), /DQ mismatch/);
+  await assert.rejects(
+    admin.query('SELECT ops.publish($1)', [bad]),
+    /DQ mismatch/,
+  );
   assert.deepEqual(await current(reader), oldState);
-  assert.deepEqual((await reader.query('SELECT * FROM published.versioned_items WHERE version = $1', [bad])).rows, []);
-  await assert.rejects(admin.query('UPDATE ops.rows SET amount = 0 WHERE version = $1', [v1]), /published rows immutable/);
-  console.log('PASS failed DQ preserves v1 and cutoff 100; published rows immutable');
+  assert.deepEqual(
+    (
+      await reader.query(
+        'SELECT * FROM published.versioned_items WHERE version = $1',
+        [bad],
+      )
+    ).rows,
+    [],
+  );
+  await assert.rejects(
+    admin.query('UPDATE ops.rows SET amount = 0 WHERE version = $1', [v1]),
+    /published rows immutable/,
+  );
+  console.log(
+    'PASS failed DQ preserves v1 and cutoff 100; published rows immutable',
+  );
 
   await admin.query('BEGIN');
   await admin.query('SELECT ops.publish($1)', [v2]);
-  assert.deepEqual((await other.query('SELECT version, cutoff::int FROM published.current_version')).rows, [{ version: v1, cutoff: 100 }]);
+  assert.deepEqual(
+    (
+      await other.query(
+        'SELECT version, cutoff::int FROM published.current_version',
+      )
+    ).rows,
+    [{ version: v1, cutoff: 100 }],
+  );
   const blocked = current(reader);
   let waiting = false;
   for (let i = 0; i < 50; i++) {
-    const result = await admin.query("SELECT cardinality(pg_blocking_pids(pid)) > 0 AS blocked FROM pg_stat_activity WHERE application_name = 'sp05-reader'");
-    if (result.rows[0]?.blocked) { waiting = true; break; }
+    const result = await admin.query(
+      "SELECT cardinality(pg_blocking_pids(pid)) > 0 AS blocked FROM pg_stat_activity WHERE application_name = 'sp05-reader'",
+    );
+    if (result.rows[0]?.blocked) {
+      waiting = true;
+      break;
+    }
     await delay(100);
   }
   assert.ok(waiting, 'current view reader waits for uncommitted view switch');
-  assert.deepEqual((await other.query('SELECT item, amount FROM published.versioned_items WHERE version = $1 ORDER BY item', [v1])).rows,
-    [{ item: 'alpha', amount: 10 }, { item: 'beta', amount: 20 }]);
+  assert.deepEqual(
+    (
+      await other.query(
+        'SELECT item, amount FROM published.versioned_items WHERE version = $1 ORDER BY item',
+        [v1],
+      )
+    ).rows,
+    [
+      { item: 'alpha', amount: 10 },
+      { item: 'beta', amount: 20 },
+    ],
+  );
   assert.equal(exportCsv(v1), 'item,amount\nalpha,10\nbeta,20');
   await admin.query('COMMIT');
   assert.deepEqual(await blocked, newState);
   assert.deepEqual(await current(other), newState);
   const [pinnedOld, pinnedNew] = await Promise.all([
-    reader.query('SELECT item, amount FROM published.versioned_items WHERE version = $1 ORDER BY item', [v1]),
-    other.query('SELECT item, amount FROM published.versioned_items WHERE version = $1 ORDER BY item', [v2]),
+    reader.query(
+      'SELECT item, amount FROM published.versioned_items WHERE version = $1 ORDER BY item',
+      [v1],
+    ),
+    other.query(
+      'SELECT item, amount FROM published.versioned_items WHERE version = $1 ORDER BY item',
+      [v2],
+    ),
   ]);
-  assert.deepEqual(pinnedOld.rows, [{ item: 'alpha', amount: 10 }, { item: 'beta', amount: 20 }]);
-  assert.deepEqual(pinnedNew.rows, [{ item: 'alpha', amount: 30 }, { item: 'beta', amount: 40 }]);
+  assert.deepEqual(pinnedOld.rows, [
+    { item: 'alpha', amount: 10 },
+    { item: 'beta', amount: 20 },
+  ]);
+  assert.deepEqual(pinnedNew.rows, [
+    { item: 'alpha', amount: 30 },
+    { item: 'beta', amount: 40 },
+  ]);
   assert.equal(exportCsv(v1), 'item,amount\nalpha,10\nbeta,20');
   assert.equal(exportCsv(v2), 'item,amount\nalpha,30\nbeta,40');
-  console.log('PASS atomic view/pointer switch, blocked concurrent reader, independent pinned queries and CSV exports');
-  console.log(`PASS PostgreSQL ${pins.images.postgres.tag} ${pins.images.postgres.digest}; cutoffs 100 -> 102`);
+  await assert.rejects(
+    admin.query('SELECT ops.publish($1)', [bad]),
+    /stale publication cutoff/,
+  );
+  assert.deepEqual(await current(reader), newState);
+  console.log(
+    'PASS atomic view/pointer switch, blocked concurrent reader, independent pinned queries and CSV exports',
+  );
+  console.log(
+    `PASS PostgreSQL ${pins.images.postgres.tag} ${pins.images.postgres.digest}; cutoffs 100 -> 102`,
+  );
 } finally {
   for (const client of clients.reverse()) await client.end().catch(() => {});
   for (const name of containers.reverse()) {
