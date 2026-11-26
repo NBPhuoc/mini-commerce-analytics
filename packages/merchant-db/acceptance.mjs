@@ -131,6 +131,11 @@ try {
     "INSERT INTO merchant.account_roles (account_id,role_code) VALUES ($1,'CUSTOMER')",
     [existingCustomer],
   );
+  for (const statement of migrations[3].sql) await fixture.query(statement);
+  await fixture.query(
+    'INSERT INTO merchant.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',
+    [migrations[3].hash, migrations[3].folderMillis],
+  );
   await fixture.end();
   for (const db of ['postgres', 'upgrade_fixture']) {
     run('scripts/migrate.mjs', env(db));
@@ -380,6 +385,157 @@ try {
         id,
         'upsert',
       ]);
+      const category = randomUUID();
+      const product = randomUUID();
+      const sku = randomUUID();
+      await runtime.query(
+        "INSERT INTO merchant.categories(id,name) VALUES ($1,'Synthetic')",
+        [category],
+      );
+      await runtime.query(
+        "INSERT INTO merchant.products(id,category_id,name) VALUES ($1,$2,'Synthetic')",
+        [product, category],
+      );
+      await runtime.query(
+        'INSERT INTO merchant.skus(id,product_id,code,attributes,price_vnd) VALUES ($1,$2,\'SKU_1\',\'{"size":"m"}\',1000000000)',
+        [sku, product],
+      );
+      await deny(
+        runtime,
+        'INSERT INTO merchant.skus(product_id,code,attributes,price_vnd) VALUES ($1,\'SKU_2\',\'{"size":"m"}\',0)',
+        [product],
+        '23505',
+      );
+      await deny(
+        runtime,
+        'INSERT INTO merchant.skus(product_id,code,attributes,price_vnd) VALUES ($1,\'SKU_3\',\'{"Size":"m"}\',0)',
+        [product],
+        '23514',
+      );
+      await deny(
+        runtime,
+        "INSERT INTO merchant.skus(product_id,code,attributes,price_vnd) VALUES ($1,'SKU_4','{}',1000000001)",
+        [product],
+        '23514',
+      );
+      await runtime.query(
+        'INSERT INTO merchant.inventory_balances(sku_id,physical,reserved) VALUES ($1,10,2)',
+        [sku],
+      );
+      await deny(
+        runtime,
+        'UPDATE merchant.inventory_balances SET physical=1 WHERE sku_id=$1',
+        [sku],
+        '23514',
+      );
+      const movement = randomUUID();
+      const effect = randomUUID();
+      const insertMovement =
+        "INSERT INTO merchant.stock_movements(id,sku_id,effect_type,effect_ref,delta_physical,delta_reserved,physical_after,reserved_after,balance_version,actor_id,reason,correlation_id) VALUES ($1,$2,'ADJUST',$3,10,2,10,2,1,$4,'synthetic',$5)";
+      await runtime.query(insertMovement, [
+        movement,
+        sku,
+        effect,
+        id,
+        randomUUID(),
+      ]);
+      await deny(
+        runtime,
+        insertMovement,
+        [randomUUID(), sku, effect, id, randomUUID()],
+        '23505',
+      );
+      await deny(
+        runtime,
+        'UPDATE merchant.stock_movements SET physical_after=11',
+      );
+      await deny(runtime, 'DELETE FROM merchant.stock_movements');
+      await deny(extractor, 'SELECT * FROM merchant.skus');
+      await deny(extractor, 'SELECT * FROM merchant.product_images');
+      assert.deepEqual(
+        (
+          await extractor.query(
+            'SELECT physical,reserved,available FROM merchant.inventory_balance_projection WHERE sku_id=$1',
+            [sku],
+          )
+        ).rows[0],
+        { physical: 10, reserved: 2, available: 8 },
+      );
+      await runtime.query('BEGIN');
+      await runtime.query(
+        'UPDATE merchant.inventory_balances SET physical=3 WHERE sku_id=$1',
+        [sku],
+      );
+      await other.query('BEGIN');
+      await other.query("SET LOCAL lock_timeout = '100ms'");
+      await deny(
+        other,
+        'SELECT sku_id FROM merchant.inventory_balances WHERE sku_id=$1 FOR UPDATE',
+        [sku],
+        '55P03',
+      );
+      await other.query('ROLLBACK');
+      await runtime.query('COMMIT');
+      const loser = await other.query(
+        'UPDATE merchant.inventory_balances SET physical=physical-2 WHERE sku_id=$1 AND physical-reserved>=2',
+        [sku],
+      );
+      assert.equal(loser.rowCount, 0);
+      const changes = [
+        { entity: 'sku', entity_key: sku, version: 1, op: 'upsert' },
+        {
+          entity: 'inventory_balance',
+          entity_key: sku,
+          version: 1,
+          op: 'upsert',
+        },
+      ];
+      await runtime.query('BEGIN');
+      const batch = await runtime.query(
+        'SELECT merchant.record_changes($1::jsonb) AS revision',
+        [JSON.stringify(changes)],
+      );
+      await deny(
+        runtime,
+        "SELECT merchant.record_change('customer',$1,1,'upsert')",
+        [id],
+        'P0001',
+      );
+      await runtime.query('ROLLBACK');
+      assert.equal(
+        (
+          await extractor.query(
+            'SELECT * FROM merchant.change_journal_projection WHERE revision=$1',
+            [batch.rows[0].revision],
+          )
+        ).rowCount,
+        0,
+      );
+      const committed = await runtime.query(
+        'SELECT merchant.record_changes($1::jsonb) AS revision',
+        [JSON.stringify(changes)],
+      );
+      assert.equal(
+        (
+          await extractor.query(
+            'SELECT * FROM merchant.change_journal_projection WHERE revision=$1',
+            [committed.rows[0].revision],
+          )
+        ).rowCount,
+        2,
+      );
+      await deny(
+        runtime,
+        'SELECT merchant.record_changes($1::jsonb)',
+        [JSON.stringify([{ ...changes[0], entity_key: sku.toUpperCase() }])],
+        'P0001',
+      );
+      await deny(
+        runtime,
+        'SELECT merchant.record_changes($1::jsonb)',
+        [JSON.stringify([{ ...changes[0], extra: 'bad' }])],
+        'P0001',
+      );
       console.log(
         `PASS ${db}: migrations, constraints, role boundaries, admin guard contention`,
       );

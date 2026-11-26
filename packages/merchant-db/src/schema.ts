@@ -4,6 +4,8 @@ import {
   boolean,
   check,
   index,
+  integer,
+  jsonb,
   pgSchema,
   primaryKey,
   text,
@@ -245,6 +247,7 @@ export const changeRevision = merchant.table(
     revision: bigint('revision', { mode: 'bigint' })
       .notNull()
       .default(sql`0`),
+    lastTransaction: text('last_transaction'),
   },
   (t) => [
     check('change_revision_singleton_check', sql`${t.id}`),
@@ -267,7 +270,179 @@ export const changeJournal = merchant.table(
     check('change_journal_version_check', sql`${t.version} > 0`),
     check(
       'change_journal_entity_check',
-      sql`${t.entity} = 'customer' AND ${t.op} = 'upsert' AND ${t.entityKey} = (${t.entityKey}::uuid)::text`,
+      sql`${t.entity} IN ('customer', 'category', 'product', 'sku', 'inventory_balance', 'stock_movement') AND ${t.op} = 'upsert' AND ${t.entityKey} = (${t.entityKey}::uuid)::text`,
+    ),
+  ],
+);
+
+export const categories = merchant.table(
+  'categories',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: varchar('name', { length: 120 }).notNull(),
+    status: text('status').notNull().default('ACTIVE'),
+    version: version(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('categories_name_check', sql`length(btrim(${t.name})) > 0`),
+    check(
+      'categories_status_check',
+      sql`${t.status} IN ('ACTIVE', 'INACTIVE')`,
+    ),
+    check('categories_version_check', sql`${t.version} > 0`),
+  ],
+);
+
+export const products = merchant.table(
+  'products',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    categoryId: uuid('category_id')
+      .notNull()
+      .references(() => categories.id),
+    name: varchar('name', { length: 200 }).notNull(),
+    description: varchar('description', { length: 5000 }).notNull().default(''),
+    status: text('status').notNull().default('DRAFT'),
+    version: version(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('products_name_check', sql`length(btrim(${t.name})) > 0`),
+    check(
+      'products_status_check',
+      sql`${t.status} IN ('DRAFT', 'ACTIVE', 'INACTIVE', 'ARCHIVED')`,
+    ),
+    check('products_version_check', sql`${t.version} > 0`),
+    index('products_catalog_idx').on(t.status, t.categoryId, t.createdAt, t.id),
+  ],
+);
+
+export const skus = merchant.table(
+  'skus',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+    code: varchar('code', { length: 64 }).notNull(),
+    attributes: jsonb('attributes').$type<Record<string, string>>().notNull(),
+    priceVnd: bigint('price_vnd', { mode: 'bigint' }).notNull(),
+    status: text('status').notNull().default('ACTIVE'),
+    lowStockThreshold: integer('low_stock_threshold'),
+    version: version(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('skus_code_uidx').on(t.code),
+    uniqueIndex('skus_product_attributes_uidx').on(t.productId, t.attributes),
+    check('skus_code_check', sql`${t.code} ~ '^[A-Z0-9_-]{1,64}$'`),
+    check(
+      'skus_attributes_check',
+      sql`merchant.canonical_sku_attributes(${t.attributes})`,
+    ),
+    check('skus_price_check', sql`${t.priceVnd} BETWEEN 0 AND 1000000000`),
+    check(
+      'skus_status_check',
+      sql`${t.status} IN ('ACTIVE', 'INACTIVE', 'ARCHIVED')`,
+    ),
+    check(
+      'skus_threshold_check',
+      sql`${t.lowStockThreshold} IS NULL OR ${t.lowStockThreshold} >= 0`,
+    ),
+    check('skus_version_check', sql`${t.version} > 0`),
+  ],
+);
+
+export const productImages = merchant.table(
+  'product_images',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id),
+    objectKey: text('object_key').notNull(),
+    position: integer('position').notNull(),
+    contentType: text('content_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('product_images_product_position_uidx').on(
+      t.productId,
+      t.position,
+    ),
+    uniqueIndex('product_images_object_key_uidx').on(t.objectKey),
+    check('product_images_key_check', sql`length(btrim(${t.objectKey})) > 0`),
+    check('product_images_position_check', sql`${t.position} BETWEEN 0 AND 7`),
+    check(
+      'product_images_content_type_check',
+      sql`${t.contentType} IN ('image/jpeg', 'image/png', 'image/webp')`,
+    ),
+    check(
+      'product_images_size_check',
+      sql`${t.sizeBytes} BETWEEN 1 AND 5242880`,
+    ),
+  ],
+);
+
+export const inventoryBalances = merchant.table(
+  'inventory_balances',
+  {
+    skuId: uuid('sku_id')
+      .primaryKey()
+      .references(() => skus.id),
+    physical: integer('physical').notNull().default(0),
+    reserved: integer('reserved').notNull().default(0),
+    version: version(),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      'inventory_balances_quantities_check',
+      sql`${t.physical} >= ${t.reserved} AND ${t.reserved} >= 0`,
+    ),
+    check('inventory_balances_version_check', sql`${t.version} > 0`),
+  ],
+);
+
+export const stockMovements = merchant.table(
+  'stock_movements',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    skuId: uuid('sku_id')
+      .notNull()
+      .references(() => skus.id),
+    effectType: text('effect_type').notNull(),
+    effectRef: uuid('effect_ref').notNull(),
+    deltaPhysical: integer('delta_physical').notNull(),
+    deltaReserved: integer('delta_reserved').notNull(),
+    physicalAfter: integer('physical_after').notNull(),
+    reservedAfter: integer('reserved_after').notNull(),
+    balanceVersion: bigint('balance_version', { mode: 'bigint' }).notNull(),
+    actorId: uuid('actor_id').notNull(),
+    reason: varchar('reason', { length: 500 }).notNull(),
+    correlationId: uuid('correlation_id').notNull(),
+    occurredAt: instant('occurred_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('stock_movements_effect_uidx').on(
+      t.effectType,
+      t.effectRef,
+      t.skuId,
+    ),
+    index('stock_movements_sku_time_idx').on(t.skuId, t.occurredAt, t.id),
+    check(
+      'stock_movements_effect_type_check',
+      sql`${t.effectType} ~ '^[A-Z][A-Z0-9_]{0,63}$'`,
+    ),
+    check('stock_movements_reason_check', sql`length(btrim(${t.reason})) > 0`),
+    check(
+      'stock_movements_after_check',
+      sql`${t.physicalAfter} >= ${t.reservedAfter} AND ${t.reservedAfter} >= 0 AND ${t.balanceVersion} > 0`,
     ),
   ],
 );
