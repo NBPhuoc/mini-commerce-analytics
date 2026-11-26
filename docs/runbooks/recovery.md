@@ -1,11 +1,17 @@
-# Recovery: isolated G3 fixture
+# G3 recovery drill
 
-## Execute
+Run `pnpm test:recovery` from the repository root to verify the archive, two independent restores, corruption rejection and reset guards. The test uses Node 24, Docker Linux containers, and the pinned PostgreSQL and RustFS digests. It creates its own source and target containers and removes only those container IDs and their anonymous volumes.
 
-From the repository root, run `node tests/integration/recovery/run.mjs` (existing root alias: `pnpm test:recovery`). Node 24, Docker, and the exact cached PostgreSQL and RustFS digests in `infra/versions.lock.json` are required. No pnpm install is needed. The runner creates its own randomly allocated Docker containers, binds RustFS only to an ephemeral loopback port, uses PostgreSQL tmpfs and removes only its own container IDs and anonymous volumes. No input Docker resource names or endpoints are accepted. Failures return nonzero; cleanup is attempted in `finally`.
+For a persistent synthetic archive, create the Git-ignored `backups` directory, then use a new filename.
 
-The command runs backup, verification, restore and reset together on synthetic data. It snapshots both OLTP schemas in one PostgreSQL dump, and separately dumps analytics with synthetic Dagster and Metabase metadata. The archive retains grants; the fixture's only role definition is captured without passwords. Actual RustFS object bytes are fetched, hashed and restored. Its in-memory manifest records format, timestamp, source Git commit, pinned image digests, content digests and a manifest checksum. Verification precedes all target writes; a corrupt object is rejected. Source containers are destroyed before restoring into fresh targets. Data, matching synthetic references, restored access and a cross-schema permission denial are checked. Reset requires exact `test`, target and confirmation values and can affect only the fixture's own target.
+```sh
+pnpm backup --fixture --archive backups/g3-fixture.json
+pnpm restore --fixture --archive backups/g3-fixture.json
+pnpm db:reset --fixture --env test --target synthetic-recovery-target --confirm synthetic-recovery-target
+```
 
-## Boundaries
+Backup uses an exclusive file create and cleans up its fixture source. Restore validates image pins, manifest checksum and each payload checksum before creating independent targets. A corrupt archive exits nonzero. Retry into a fresh fixture after checking the archive, image pins and Docker health. Inspect the process output for the validation and cleanup result. Keep invalid archives for review if needed and put fresh backups in new files. Reset operates on a synthetic database created by that invocation and requires all four options shown above.
 
-This command does not produce a durable archive and cannot back up or restore the running Aspire environment. Its single fixture role and object are not enumeration of an application installation; Dagster/Metabase tables are synthetic, not application metadata. The manifest checksum detects accidental corruption, not an attacker able to replace both data and checksum. Archives are in process memory and should never receive real data. PostgreSQL snapshots are separately captured; there is no cross-resource atomicity or quiescence protocol. Redis/outbox recovery, stable provider reconciliation beyond a synthetic reference, secrets/credential rotation, migrations, full application readiness, retention, scheduling and rollback drills remain open. No production restore, RPO or RTO is established. Operational aliases for `backup`, `restore`, and `db:reset` must not be advertised until those gaps and safe durable archive/target ownership are resolved.
+The drill uses one consistent dump of both OLTP schemas, separate warehouse, Dagster and Metabase databases in an analytics PostgreSQL container, password-free role metadata and grants, and bytes retrieved from RustFS. It verifies stable merchant/mock references, warehouse cutoff, role isolation, metadata and object bytes in the fresh target. The manifest records source commit, capture time, cutoff and hashes. The checksum detects accidental damage. Use only archive files produced by this fixture in a trusted local directory.
+
+Live Aspire backup and reset, active Dagster and Metabase service metadata, full role inventories, writer quiescence, retention scheduling, outbox recovery and production RPO/RTO require separate acceptance. The databases and metadata in this drill are synthetic.
