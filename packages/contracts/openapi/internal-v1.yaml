@@ -210,17 +210,17 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [action]
-              properties:
-                action:
-                  type: string
-                  enum: [PAY, DECLINE, CANCEL]
+            schema: { $ref: '#/components/schemas/HostedCheckoutAction' }
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/HostedCheckoutAction' }
       responses:
         '202':
           description: Provider outcome processing; callback delivery remains asynchronous
+        '303':
+          description: Browser form submission returns to the configured merchant order-status page.
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
         '404':
           $ref: '#/components/responses/NotFound'
   /internal/v1/mock-payment/test/scenarios/{scenarioId}:
@@ -327,6 +327,14 @@ components:
         type: string
         pattern: '^v1=[0-9a-f]{64}$'
   schemas:
+    HostedCheckoutAction:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [PAY, DECLINE, CANCEL]
     Identifier:
       type: string
       minLength: 1

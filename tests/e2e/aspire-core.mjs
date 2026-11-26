@@ -16,6 +16,7 @@ const suites = {
     'tests/integration/m3-live/settings.mjs',
     'tests/integration/m3-live/cart-quote.mjs',
   ],
+  'm4-provider': ['tests/integration/m4-provider-live/run.mjs'],
 };
 const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
@@ -29,6 +30,8 @@ const env = {
   APP_PROFILE: 'core',
   MEC_S3_VOLUME: volume,
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
+  MEC_DEMO_MOCK_SESSION_WRITER: randomBytes(32).toString('hex'),
+  MEC_DEMO_MOCK_TRANSACTION_READER: randomBytes(32).toString('hex'),
 };
 
 function run(executable, args, options = {}) {
@@ -106,6 +109,7 @@ try {
     ...env,
     STOREFRONT_BASE_URL: origin('storefront'),
     ADMIN_BASE_URL: origin('admin'),
+    MERCHANT_API_BASE_URL: origin('merchant-api'),
     MAILPIT_BASE_URL: origin('mailpit'),
     M2_STAFF_EMAIL: 'admin@example.test',
     M2_STAFF_PASSWORD: env.MEC_DEMO_ADMIN_PASSWORD,

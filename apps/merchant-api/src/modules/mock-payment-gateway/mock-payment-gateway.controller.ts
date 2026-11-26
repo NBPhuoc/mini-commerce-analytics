@@ -1,6 +1,36 @@
-import { Body, Controller, ConflictException, Get, Headers, HttpCode, NotFoundException, Param, Post, Res, UnauthorizedException } from '@nestjs/common';
-type HtmlResponse = { set(headers: Record<string, string>): HtmlResponse; send(body: string): void };
-import { ConflictError, MockPaymentGatewayService, type CreateSessionRequest } from './mock-payment-gateway.service.js';
+import {
+  Body,
+  BadRequestException,
+  Controller,
+  ConflictException,
+  Get,
+  Headers,
+  HttpCode,
+  NotFoundException,
+  Param,
+  Post,
+  Res,
+  UnauthorizedException,
+} from '@nestjs/common';
+type HtmlResponse = {
+  set(headers: Record<string, string>): HtmlResponse;
+  status(code: number): HtmlResponse;
+  redirect(code: number, location: string): void;
+  send(body: string): void;
+};
+import {
+  ConflictError,
+  MockPaymentGatewayService,
+  type CreateSessionRequest,
+} from './mock-payment-gateway.service.js';
+
+const hostedHeaders = {
+  'Cache-Control': 'no-store',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Type': 'text/html; charset=utf-8',
+  'Content-Security-Policy':
+    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+};
 
 @Controller()
 export class MockPaymentGatewayController {
@@ -8,18 +38,28 @@ export class MockPaymentGatewayController {
 
   @Post('/internal/v1/mock-payment/checkout-sessions')
   @HttpCode(201)
-  async createSession(@Headers('authorization') authorization: string | undefined, @Headers('idempotency-key') key: string, @Body() body: CreateSessionRequest) {
+  async createSession(
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('idempotency-key') key: string,
+    @Body() body: CreateSessionRequest,
+  ) {
     this.authorize(authorization, 'payment.session.write');
     try {
       return await this.provider.createSession(body, key);
     } catch (error) {
-      if (error instanceof ConflictError) throw new ConflictException({ code: error.code });
+      if (error instanceof ConflictError && error.code === 'INVALID_REQUEST')
+        throw new BadRequestException({ code: error.code });
+      if (error instanceof ConflictError)
+        throw new ConflictException({ code: error.code });
       throw error;
     }
   }
 
   @Get('/internal/v1/mock-payment/transactions/:transactionId')
-  async getById(@Headers('authorization') authorization: string | undefined, @Param('transactionId') transactionId: string) {
+  async getById(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('transactionId') transactionId: string,
+  ) {
     this.authorize(authorization, 'payment.transaction.read');
     const result = await this.provider.getTransactionById(transactionId);
     if (!result) throw new NotFoundException({ code: 'NOT_FOUND' });
@@ -27,7 +67,10 @@ export class MockPaymentGatewayController {
   }
 
   @Get('/internal/v1/mock-payment/transactions/by-attempt/:attemptRef')
-  async getByAttempt(@Headers('authorization') authorization: string | undefined, @Param('attemptRef') attemptRef: string) {
+  async getByAttempt(
+    @Headers('authorization') authorization: string | undefined,
+    @Param('attemptRef') attemptRef: string,
+  ) {
     this.authorize(authorization, 'payment.transaction.read');
     const result = await this.provider.getTransactionByAttempt(attemptRef);
     if (!result) throw new NotFoundException({ code: 'NOT_FOUND' });
@@ -35,35 +78,73 @@ export class MockPaymentGatewayController {
   }
 
   @Get('/api/v1/mock-payment/checkout/:sessionToken')
-  async hostedPage(@Param('sessionToken') token: string, @Res() response: HtmlResponse) {
-    response.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Type': 'text/html; charset=utf-8' });
+  async hostedPage(
+    @Param('sessionToken') token: string,
+    @Res() response: HtmlResponse,
+  ) {
+    response.set(hostedHeaders);
     const view = await this.provider.hostedView(token);
     if (!view) throw new NotFoundException({ code: 'NOT_FOUND' });
     response.send(this.renderPage(token, view));
   }
 
   @Post('/api/v1/mock-payment/checkout/:sessionToken')
-  @HttpCode(202)
-  async hostedAction(@Param('sessionToken') token: string, @Body() body: { action?: unknown }, @Res() response: HtmlResponse) {
-    if (!body || Object.keys(body).some((key) => key !== 'action') || !['PAY', 'DECLINE', 'CANCEL'].includes(String(body.action))) {
-      throw new ConflictException({ code: 'INVALID_ACTION' });
+  async hostedAction(
+    @Param('sessionToken') token: string,
+    @Headers('content-type') contentType: string | undefined,
+    @Body() body: { action?: unknown },
+    @Res() response: HtmlResponse,
+  ) {
+    response.set(hostedHeaders);
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).some((key) => key !== 'action') ||
+      (body.action !== 'PAY' &&
+        body.action !== 'DECLINE' &&
+        body.action !== 'CANCEL')
+    ) {
+      throw new BadRequestException({ code: 'INVALID_REQUEST' });
     }
-    const action = body.action as 'PAY' | 'DECLINE' | 'CANCEL';
-    const state = await this.provider.actOnHostedSession(token, action);
-    if (!state) throw new NotFoundException({ code: 'NOT_FOUND' });
-    response.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Type': 'text/html; charset=utf-8' });
-    response.send(`<!doctype html><html><head><meta charset=\"utf-8\"><title>Mock payment result</title></head><body><h1>MOCK PAYMENT — DEMO ONLY</h1><p>Outcome: ${state}</p><p>Return to <a href=\"${escapeHtml(this.provider.getReturnOrigin())}\">payment status</a>. This page is informational; merchant status is authoritative.</p></body></html>`);
+    const result = await this.provider.actOnHostedSession(token, body.action);
+    if (!result) throw new NotFoundException({ code: 'NOT_FOUND' });
+    const target = this.provider.getReturnUrl(result.orderRef);
+    if (contentType?.split(';')[0] === 'application/x-www-form-urlencoded') {
+      response.redirect(303, target);
+      return;
+    }
+    response
+      .status(202)
+      .send(
+        `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Kết quả mô phỏng</title></head><body><h1>MOCK PAYMENT — DEMO ONLY</h1><p><a href="${escapeHtml(target)}">Kiểm tra trạng thái đơn hàng</a></p></body></html>`,
+      );
   }
 
-  private authorize(header: string | undefined, scope: 'payment.session.write' | 'payment.transaction.read') {
-    if (!this.provider.authorizeWorker(header, scope)) throw new UnauthorizedException({ code: 'UNAUTHORIZED' });
+  private authorize(
+    header: string | undefined,
+    scope: 'payment.session.write' | 'payment.transaction.read',
+  ) {
+    if (!this.provider.authorizeWorker(header, scope))
+      throw new UnauthorizedException({ code: 'UNAUTHORIZED' });
   }
 
-  private renderPage(token: string, view: { merchantId: string; orderRef: string; amount: string; currency: string; state: string; expiresAt: string }): string {
-    const buttons = view.state === 'CREATED' || view.state === 'PENDING'
-      ? '<button name=\"action\" value=\"PAY\">Pay</button><button name=\"action\" value=\"DECLINE\">Simulate decline</button><button name=\"action\" value=\"CANCEL\">Cancel</button>'
-      : `<p>Payment state: ${escapeHtml(view.state)}</p>`;
-    return `<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\"><title>Mock checkout</title></head><body><h1>MOCK PAYMENT — DEMO ONLY</h1><p>Merchant: ${escapeHtml(view.merchantId)}</p><p>Order: ${escapeHtml(view.orderRef)}</p><p>Amount: ${escapeHtml(view.amount)} ${escapeHtml(view.currency)}</p><p>Expires: ${escapeHtml(view.expiresAt)}</p><form method=\"post\" action=\"/api/v1/mock-payment/checkout/${encodeURIComponent(token)}\">${buttons}</form><p>No card or OTP details are collected.</p></body></html>`;
+  private renderPage(
+    token: string,
+    view: {
+      merchantId: string;
+      orderRef: string;
+      amount: string;
+      currency: string;
+      state: string;
+      expiresAt: string;
+    },
+  ): string {
+    const buttons =
+      view.state === 'CREATED' || view.state === 'PENDING'
+        ? '<button name=\"action\" value=\"PAY\">Pay</button><button name=\"action\" value=\"DECLINE\">Simulate decline</button><button name=\"action\" value=\"CANCEL\">Cancel</button>'
+        : `<p>Payment state: ${escapeHtml(view.state)}</p>`;
+    return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Thanh toán mô phỏng</title></head><body><h1>MOCK PAYMENT — DEMO ONLY</h1><p>Cửa hàng ${escapeHtml(view.merchantId)}</p><p>Đơn hàng ${escapeHtml(view.orderRef)}</p><p>Số tiền ${escapeHtml(view.amount)} ${escapeHtml(view.currency)}</p><p>Hết hạn <time datetime="${escapeHtml(view.expiresAt)}">${escapeHtml(view.expiresAt)}</time></p><form method="post" action="/api/v1/mock-payment/checkout/${encodeURIComponent(token)}">${buttons}</form></body></html>`;
   }
 }
 

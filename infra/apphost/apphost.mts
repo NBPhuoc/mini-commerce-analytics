@@ -181,6 +181,25 @@ const admin = await builder
 const apiEndpoint = merchantApi.getEndpoint('http');
 const storefrontEndpoint = storefront.getEndpoint('http');
 const adminEndpoint = admin.getEndpoint('http');
+const mockSessionKey = await secret('mock-session-hmac-key');
+const mockSessionWriter = await builder.addParameter(
+  'mock-session-writer-token',
+  {
+    value:
+      process.env.MEC_DEMO_MOCK_SESSION_WRITER ??
+      randomBytes(32).toString('hex'),
+    secret: true,
+  },
+);
+const mockTransactionReader = await builder.addParameter(
+  'mock-transaction-reader-token',
+  {
+    value:
+      process.env.MEC_DEMO_MOCK_TRANSACTION_READER ??
+      randomBytes(32).toString('hex'),
+    secret: true,
+  },
+);
 const jwtSecret = await builder.addParameter('merchant-jwt-secret', {
   value: randomBytes(32).toString('hex'),
   secret: true,
@@ -202,6 +221,16 @@ const demoAdminInit = await builder
 
 await merchantApi
   .withEnvironment('APP_ENV', 'development')
+  .withEnvironment(
+    'MOCK_RUNTIME_DATABASE_URL',
+    dbUrl('mock_runtime', mockRuntime),
+  )
+  .withEnvironment('MOCK_MERCHANT_ID', 'mec-demo')
+  .withEnvironment('MOCK_SESSION_HMAC_SECRET', mockSessionKey)
+  .withEnvironment('MOCK_HOSTED_ORIGIN', apiEndpoint)
+  .withEnvironment('MOCK_RETURN_ORIGIN', storefrontEndpoint)
+  .withEnvironment('MOCK_WORKER_SESSION_WRITE_TOKEN', mockSessionWriter)
+  .withEnvironment('MOCK_WORKER_TRANSACTION_READ_TOKEN', mockTransactionReader)
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
   .withEnvironment('JWT_SECRET', jwtSecret)
   .withEnvironment('JWT_ISSUER', 'mini-commerce-analytics')
