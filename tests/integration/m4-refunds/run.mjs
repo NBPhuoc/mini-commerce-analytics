@@ -181,7 +181,10 @@ try {
     await import('../../../apps/merchant-api/dist/modules/mock-payment-gateway/mock-payment-gateway.service.js');
   const { MockPaymentDispatcher } =
     await import('../../../apps/merchant-api/dist/modules/mock-payment-gateway/mock-payment-dispatcher.js');
-  const webhookControllers = Reflect.getMetadata('controllers', SettlementModule);
+  const webhookControllers = Reflect.getMetadata(
+    'controllers',
+    SettlementModule,
+  );
   class TestModule {}
   Module({
     controllers: [RefundsController, ...webhookControllers],
@@ -398,7 +401,10 @@ try {
         'content-type': 'application/json',
         'idempotency-key': lostKey,
       },
-      body: JSON.stringify({ expectedVersion: '1', reason: 'Synthetic response loss' }),
+      body: JSON.stringify({
+        expectedVersion: '1',
+        reason: 'Synthetic response loss',
+      }),
     },
   );
   assert.equal(lostResponse.status, 200);
@@ -411,7 +417,7 @@ try {
        (SELECT count(*)::int FROM merchant.confirmed_refunds WHERE refund_id=f.id) AS confirmations
      FROM merchant.refund_obligations f
      JOIN merchant.refund_attempts a ON a.refund_id=f.id
-     JOIN mock_payment.refunds p ON p.merchant_refund_ref=a.attempt_ref
+     JOIN mock_payment.refunds p ON p.merchant_refund_ref=a.attempt_ref::text
      JOIN mock_payment.events e ON e.transaction_id=$2
      JOIN mock_payment.deliveries d ON d.event_id=e.id
      WHERE f.id=$1`,
@@ -429,16 +435,18 @@ try {
   assert.equal(original.attempt_ref, original.merchant_refund_ref);
   assert.equal(original.idempotency_key, original.provider_key);
   assert.equal(original.delivery_state, 'PENDING');
-  assert.deepEqual(provider.requests, [{
-    input: {
-      merchantRefundRef: original.attempt_ref,
-      receiptId: lost.receipt,
-      amount: '100',
-      currency: 'VND',
+  assert.deepEqual(provider.requests, [
+    {
+      input: {
+        merchantRefundRef: original.attempt_ref,
+        receiptId: lost.receipt,
+        amount: '100',
+        currency: 'VND',
+      },
+      key: original.idempotency_key,
+      merchantId: 'mec-demo',
     },
-    key: original.idempotency_key,
-    merchantId: 'mec-demo',
-  }]);
+  ]);
   provider.lookups = [];
   provider.evidenceQueries = [];
   provider.authorizations = [];
@@ -446,15 +454,19 @@ try {
   assert.deepEqual(provider.authorizations, [
     { scope: 'payment.refund.read', authorized: true },
   ]);
-  assert.deepEqual(provider.lookups, [{
-    ref: original.attempt_ref,
-    merchantId: 'mec-demo',
-    refundId: original.provider_ref,
-  }]);
-  assert.deepEqual(provider.evidenceQueries, [{
-    refundId: original.provider_ref,
-    merchantId: 'mec-demo',
-  }]);
+  assert.deepEqual(provider.lookups, [
+    {
+      ref: original.attempt_ref,
+      merchantId: 'mec-demo',
+      refundId: original.provider_ref,
+    },
+  ]);
+  assert.deepEqual(provider.evidenceQueries, [
+    {
+      refundId: original.provider_ref,
+      merchantId: 'mec-demo',
+    },
+  ]);
   assert.equal(provider.requests.length, 1);
   await assertConfirmedIdentity(lost, lostResult);
 
@@ -462,30 +474,66 @@ try {
   // first successful acknowledgement so the dispatcher redelivers the event.
   process.env.MOCK_WEBHOOK_KEY_ID = 'pg18-test';
   process.env.MOCK_WEBHOOK_SIGNING_SECRET = randomBytes(32).toString('hex');
+  const callbackPath = '/api/v1/integrations/mock/webhooks';
   const deliveries = [];
   relay = createServer(async (req, res) => {
+    if (req.method !== 'POST' || req.url !== callbackPath) {
+      res.writeHead(404).end();
+      return;
+    }
     try {
       const chunks = [];
-      for await (const chunk of req) chunks.push(chunk);
-      const raw = Buffer.concat(chunks);
-      const response = await fetch(`${base}/api/v1/integrations/mock/webhooks`, {
+      let bytes = 0;
+      for await (const chunk of req) {
+        bytes += chunk.length;
+        if (bytes > 65_536) {
+          res.writeHead(413).end();
+          return;
+        }
+        chunks.push(chunk);
+      }
+      const raw = Buffer.concat(chunks, bytes);
+      const { eventId } = JSON.parse(raw.toString('utf8'));
+      if (eventId !== original.event_id) {
+        res.writeHead(404).end();
+        return;
+      }
+      const headers = Object.fromEntries(
+        [
+          'content-type',
+          'x-mock-key-id',
+          'x-mock-timestamp',
+          'x-mock-signature',
+        ]
+          .map((name) => [name, req.headers[name]])
+          .filter(([, value]) => typeof value === 'string'),
+      );
+      const response = await fetch(base + callbackPath, {
         method: 'POST',
-        headers: req.headers,
+        headers,
         body: raw,
+        redirect: 'error',
+        signal: AbortSignal.timeout(8_000),
       });
       deliveries.push({
-        eventId: JSON.parse(raw.toString()).eventId,
+        eventId,
         digest: createHash('sha256').update(raw).digest('hex'),
         status: response.status,
       });
-      res.writeHead(deliveries.length === 1 && response.status === 204 ? 503 : response.status).end();
+      res
+        .writeHead(
+          deliveries.length === 1 && response.status === 204
+            ? 503
+            : response.status,
+        )
+        .end();
     } catch {
       res.writeHead(500).end();
     }
   });
   await new Promise((resolve) => relay.listen(0, '127.0.0.1', resolve));
   process.env.MOCK_WEBHOOK_ORIGIN = `http://127.0.0.1:${relay.address().port}`;
-  const unsigned = await fetch(`${base}/api/v1/integrations/mock/webhooks`, {
+  const unsigned = await fetch(base + callbackPath, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: original.payload,
@@ -498,7 +546,9 @@ try {
     [original.event_id],
   );
   assert.deepEqual(failedDelivery.rows[0], {
-    state: 'PENDING', attempts: 1, last_status: 503,
+    state: 'PENDING',
+    attempts: 1,
+    last_status: 503,
   });
   await assertConfirmedIdentity(lost, lostResult);
   // Accelerate only this observed retry, without modifying its event.
@@ -508,8 +558,16 @@ try {
   );
   assert.equal(await dispatcher.dispatchDueOnce(), 1);
   assert.deepEqual(deliveries, [
-    { eventId: original.event_id, digest: createHash('sha256').update(original.payload).digest('hex'), status: 204 },
-    { eventId: original.event_id, digest: createHash('sha256').update(original.payload).digest('hex'), status: 204 },
+    {
+      eventId: original.event_id,
+      digest: createHash('sha256').update(original.payload).digest('hex'),
+      status: 204,
+    },
+    {
+      eventId: original.event_id,
+      digest: createHash('sha256').update(original.payload).digest('hex'),
+      status: 204,
+    },
   ]);
   const delivered = await admin.query(
     `SELECT d.state,d.attempts,d.last_status,
@@ -520,11 +578,17 @@ try {
     [original.event_id, lost.receipt, lost.tx, lost.refund],
   );
   assert.deepEqual(delivered.rows[0], {
-    state: 'DELIVERED', attempts: 2, last_status: 204,
-    refunds: 1, events: 1, attempts_merchant: 1,
+    state: 'DELIVERED',
+    attempts: 2,
+    last_status: 204,
+    refunds: 1,
+    events: 1,
+    attempts_merchant: 1,
   });
   await assertConfirmedIdentity(lost, lostResult);
-  console.log('PASS PG-18: post-commit response loss, authenticated recovery and signed callback redelivery');
+  console.log(
+    'PASS PG-18: post-commit response loss, authenticated recovery and signed callback redelivery',
+  );
   const first = await fixture(),
     key = randomUUID(),
     body = { expectedVersion: '1', reason: 'Approved synthetic refund' };
