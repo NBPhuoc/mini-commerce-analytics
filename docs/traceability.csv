@@ -105,8 +105,8 @@ FR-09,FR-09.A,S12,ADR-16,T19,M4,integration,,planned,,
 FR-09,FR-09.A,S12,ADR-16,T49,M4,integration,,planned,,
 FR-09,FR-09.A,S12,ADR-16,PG-27,M4,integration,,planned,,
 FR-09,FR-09.A,S12,ADR-16,PG-28,M4,integration,,planned,,
-FR-09,FR-09.B,S12,ADR-16,PG-01,M4,integration,,planned,,
-FR-09,FR-09.B,S12,ADR-16,PG-02,M4,integration,,planned,,
+FR-09,FR-09.B,S12,ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
+FR-09,FR-09.B,S12,ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
 FR-09,FR-09.B,S12,ADR-16,PG-10,M4,integration,,planned,,
 FR-09,FR-09.B,S12,ADR-16,PG-11,M4,integration,,planned,,
 FR-09,FR-09.B,S12,ADR-16,T53,M4,integration,,planned,,
@@ -280,8 +280,8 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T50,M4,integration,tests/integration/m4-c
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T53,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T54,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T55,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-01,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-02,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-03,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted decline retained original deadline and hold with zero receipts and a new attempt before expiry.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-04,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted cancel affected the attempt only and successfully allowed a new attempt with original deadline.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-05,M4,integration,,planned,,
@@ -358,7 +358,7 @@ AT-01,,S06,,PG-28,M1–6,integration,,planned,,
 AT-02,,S06,,E02,M4/M6,e2e,tests/integration/m4-commerce/run.mjs,passed,docs/evidence/m4.md,
 AT-02,,S06,,T14,M4/M6,integration,,planned,,
 AT-02,,S06,,T15,M4/M6,integration,,planned,,
-AT-02,,S06,,PG-01,M4/M6,integration,,planned,,
+AT-02,,S06,,PG-01,M4/M6,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
 AT-02,,S06,,PG-08,M4/M6,integration,,planned,,
 AT-02,,S06,,PG-09,M4/M6,integration,,planned,,
 AT-02,,S06,,PG-14,M4/M6,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
@@ -491,8 +491,8 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06,,E04,M6,e2e,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m4.md,
 ,,S06,,E05,M6,e2e,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 ,,S06,,E06,M6,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
-,,S08,ADR-16,PG-01,M4,integration,,planned,,
-,,S08,ADR-16,PG-02,M4,integration,,planned,,
+,,S08,ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
+,,S08,ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
 ,,S08,ADR-16,PG-03,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted decline retained original deadline and hold with zero receipts and a new attempt before expiry.
 ,,S08,ADR-16,PG-04,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted cancel affected the attempt only and successfully allowed a new attempt with original deadline.
 ,,S08,ADR-16,PG-05,M4,integration,,planned,,
