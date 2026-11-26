@@ -1,0 +1,369 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const apphost = 'infra/apphost/apphost.mts';
+const flags = ['--apphost', apphost, '--non-interactive', '--nologo'];
+const profile = {
+  oltp: 'oltp-postgres',
+  analytics: 'analytics-postgres',
+  storage: 'object-storage',
+  dagsterCode: 'dagster-code',
+  dagsterDaemon: 'dagster-daemon',
+  dagsterWeb: 'dagster-web',
+  metabase: 'metabase',
+};
+const health = [
+  ...Object.values(profile),
+  'merchant-api',
+  'merchant-worker',
+  'redis',
+  'mailpit',
+  'storefront',
+  'admin',
+];
+const jobs = [
+  'oltp-init',
+  'merchant-migrate',
+  'object-storage-init',
+  'analytics-init',
+];
+const consumers = ['dagsterDaemon', 'dagsterWeb', 'dagsterCode', 'metabase'];
+const token = () => randomBytes(16).toString('hex');
+const secretKeyName = 'MEC_RECOVERY_RUN_ID';
+
+function execute(
+  bin,
+  args,
+  { env = process.env, input, encoding = 'utf8', timeout = 90000 } = {},
+) {
+  return spawnSync(bin, args, {
+    cwd: root,
+    env,
+    input,
+    encoding,
+    timeout,
+    windowsHide: true,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+function result(bin, args, options) {
+  const r = execute(bin, args, options);
+  assert(
+    r.status === 0,
+    bin + ' ' + args[0] + ' failed (' + (r.error?.code ?? r.status) + ')',
+  );
+  return options?.encoding === null ? r.stdout : r.stdout.trim();
+}
+
+const docker = (args, options) => result('docker', args, options);
+const aspire = (args, env) =>
+  result('aspire', [...args, ...flags], { env, timeout: 240000 });
+
+async function until(label, action, seconds) {
+  const deadline = Date.now() + seconds * 1000;
+  while (Date.now() < deadline) {
+    const value = await action();
+    if (value) return value;
+    await delay(600);
+  }
+  throw new Error(label + ' timed out');
+}
+
+function inspect(id) {
+  return JSON.parse(docker(['container', 'inspect', id]))[0];
+}
+
+function envValue(container, key) {
+  return container.Config.Env.find((item) => item.startsWith(key + '='))?.slice(
+    key.length + 1,
+  );
+}
+
+function ownedContainer(resource, runId) {
+  assert(
+    resource && /^[a-z0-9-]+$/u.test(resource.name),
+    'expected an Aspire container resource',
+  );
+  const container = inspect(resource.name);
+  assert(/^[a-f0-9]{64}$/u.test(container.Id), 'expected Docker container ID');
+  assert(
+    envValue(container, secretKeyName) === runId,
+    'container belongs to a different recovery run',
+  );
+  return container;
+}
+
+function urlFor(resources, name) {
+  const value = resources
+    .get(name)
+    ?.urls?.find(({ url }) => url.startsWith('http://'))?.url;
+  const url = new URL(value);
+  assert(
+    ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname),
+    'expected a loopback endpoint',
+  );
+  assert(
+    url.pathname === '/' &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash,
+    'expected a local origin',
+  );
+  return url.origin;
+}
+
+export function createRun() {
+  const id = token();
+  const volume = 'mec-rustfs-recovery-' + id;
+  const appSecret = token();
+  const env = {
+    ...process.env,
+    APP_PROFILE: 'full',
+    MEC_S3_VOLUME: volume,
+    MEC_S3_APP_SECRET: appSecret,
+    MEC_RECOVERY_RUN_ID: id,
+  };
+  const preexisting = new Set(
+    docker(['volume', 'ls', '--format', '{{.Name}}']).split(/\r?\n/u),
+  );
+  assert(!preexisting.has(volume), 'recovery volume already exists');
+  const volumes = new Set([volume]);
+  const describe = () =>
+    new Map(
+      JSON.parse(aspire(['describe', '--format', 'Json'], env)).resources.map(
+        (r) => [r.displayName, r],
+      ),
+    );
+  let launched = false;
+
+  function capture(resources, required) {
+    const ids = {};
+    for (const [key, name] of Object.entries(profile)) {
+      const resource = resources.get(name);
+      if (!required && resource?.state !== 'Running') continue;
+      const container = ownedContainer(resource, id);
+      if (required)
+        assert(container.State.Running, 'recovery container must be running');
+      ids[key] = container.Id;
+      for (const mount of container.Mounts) {
+        if (mount.Type !== 'volume') continue;
+        assert(
+          mount.Name === volume || /^[a-f0-9]{64}$/u.test(mount.Name),
+          'unexpected volume name',
+        );
+        assert(!preexisting.has(mount.Name), 'refusing a pre-existing volume');
+        volumes.add(mount.Name);
+      }
+      if (key === 'storage') {
+        assert(
+          container.Mounts.some(
+            (mount) =>
+              mount.Type === 'volume' &&
+              mount.Name === volume &&
+              mount.Destination === '/data',
+          ),
+          'wrong RustFS volume',
+        );
+      }
+      for (const mapping of Object.values(container.NetworkSettings.Ports)
+        .flat()
+        .filter(Boolean)) {
+        assert(
+          ['127.0.0.1', '::1'].includes(mapping.HostIp),
+          'unexpected non-loopback container port',
+        );
+      }
+    }
+    return ids;
+  }
+
+  return {
+    id,
+    async start() {
+      const preflight = execute(
+        'aspire',
+        ['describe', '--format', 'Json', ...flags],
+        { env },
+      );
+      assert(
+        /No AppHost is currently running/u.test(
+          preflight.stdout + preflight.stderr,
+        ),
+        'refusing to take over an existing AppHost',
+      );
+      launched = true;
+      const start = Date.now();
+      aspire(
+        ['run', '--detach', '--isolated', '--no-build', '--format', 'Json'],
+        env,
+      );
+      const resources = await until(
+        'full profile',
+        () => {
+          const current = describe();
+          for (const name of [...health, ...jobs]) {
+            const resource = current.get(name);
+            if (['Failed', 'FailedToStart', 'Exited'].includes(resource?.state))
+              throw new Error(name + ' entered ' + resource.state);
+          }
+          return health.every((name) => {
+            const r = current.get(name);
+            return (
+              r?.state === 'Running' &&
+              (!r.healthStatus || r.healthStatus === 'Healthy')
+            );
+          }) && jobs.every((name) => current.get(name)?.state === 'Finished')
+            ? current
+            : null;
+        },
+        270,
+      );
+      assert(
+        ![...resources.keys()].some((name) => /gateway/i.test(name)),
+        'unexpected gateway resource',
+      );
+      const containers = capture(resources, true);
+      const urls = {
+        api: urlFor(resources, 'merchant-api'),
+        storage: urlFor(resources, 'object-storage'),
+        dagster: urlFor(resources, 'dagster-web'),
+        metabase: urlFor(resources, 'metabase'),
+      };
+      function authorize(containerId) {
+        assert(
+          Object.values(containers).includes(containerId),
+          'operation requires an owned container ID',
+        );
+        assert(
+          envValue(inspect(containerId), secretKeyName) === id,
+          'recovery container ownership changed',
+        );
+      }
+      console.log(
+        'Aspire full ready in ' +
+          ((Date.now() - start) / 1000).toFixed(1) +
+          ' s',
+      );
+      return {
+        containers,
+        urls,
+        s3: {
+          endpoint: new URL(urls.storage),
+          bucket: 'mec-media',
+          access: 'mec-media-app',
+          secret: appSecret,
+        },
+        docker(args, options) {
+          const index = args.findIndex((value) =>
+            Object.values(containers).includes(value),
+          );
+          assert(
+            args[0] === 'exec' &&
+              index > 0 &&
+              args
+                .slice(1, index)
+                .every((flag) => flag === '-i' || flag === '--interactive'),
+            'restricted fixture Docker exec required',
+          );
+          authorize(args[index]);
+          return docker(args, options);
+        },
+        async restoreWithServicesStopped(action) {
+          const scoped = consumers.map((name) => containers[name]);
+          for (const containerId of scoped) authorize(containerId);
+          docker(['stop', '-t', '12', ...scoped]);
+          assert(
+            scoped.every((containerId) => !inspect(containerId).State.Running),
+            'metadata consumers did not stop',
+          );
+          try {
+            await action();
+          } finally {
+            for (const key of [
+              'dagsterCode',
+              'dagsterDaemon',
+              'dagsterWeb',
+              'metabase',
+            ]) {
+              authorize(containers[key]);
+              docker(['start', containers[key]]);
+            }
+          }
+          await until(
+            'restored service health',
+            async () => {
+              for (const url of [
+                urls.api + '/health/ready',
+                urls.dagster + '/server_info',
+                urls.metabase + '/api/health',
+              ]) {
+                try {
+                  if (
+                    !(await fetch(url, { signal: AbortSignal.timeout(2500) }))
+                      .ok
+                  )
+                    return false;
+                } catch {
+                  return false;
+                }
+              }
+              return true;
+            },
+            100,
+          );
+        },
+      };
+    },
+    async reset(confirmation) {
+      assert(
+        confirmation === id && launched,
+        'refusing reset without the owned run confirmation',
+      );
+      await this.cleanup();
+    },
+    async cleanup() {
+      if (launched) {
+        let captureError;
+        try {
+          capture(describe(), false);
+        } catch (error) {
+          captureError = error;
+        }
+        aspire(['stop'], env);
+        launched = false;
+        if (captureError)
+          console.error(
+            'Some anonymous volumes could not be verified before stop: ' +
+              captureError.message,
+          );
+      }
+      for (const name of volumes) {
+        await until(
+          'owned volume cleanup',
+          () => {
+            const existing = docker([
+              'volume',
+              'ls',
+              '--filter',
+              'name=' + name,
+              '--format',
+              '{{.Name}}',
+            ]).split(/\r?\n/u);
+            return (
+              !existing.includes(name) ||
+              execute('docker', ['volume', 'rm', name], { timeout: 12000 })
+                .status === 0
+            );
+          },
+          40,
+        );
+      }
+    },
+  };
+}

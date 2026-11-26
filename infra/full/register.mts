@@ -16,6 +16,7 @@ export async function registerFull(
   root: string,
   sourceConnection: ReferenceExpression,
   sourceReady: ExecutableResource,
+  recoveryRunId?: string,
 ) {
   const secret = (name: string) =>
     builder.addParameter(name, {
@@ -40,6 +41,7 @@ export async function registerFull(
     .withImageSHA256(lock.images.postgres.digest.replace(/^sha256:/, ''))
     .withEnvironment('POSTGRES_PASSWORD', adminPassword)
     .withEnvironment('POSTGRES_DB', database)
+    .withEnvironment('MEC_RECOVERY_RUN_ID', recoveryRunId ?? '')
     .withEndpoint({ name: 'postgres', targetPort: 5432 });
   const endpoint = pg.getEndpoint('postgres');
   const port = await endpoint.property(EndpointProperty.Port);
@@ -72,6 +74,7 @@ export async function registerFull(
     })
     .withImageSHA256(metabaseImage.digest.replace(/^sha256:/, ''))
     .withEnvironment('MB_DB_TYPE', 'postgres')
+    .withEnvironment('MEC_RECOVERY_RUN_ID', recoveryRunId ?? '')
     .withEnvironment('MB_DB_HOST', host)
     .withEnvironment('MB_DB_PORT', port)
     .withEnvironment('MB_DB_DBNAME', 'metabase')
@@ -92,6 +95,7 @@ export async function registerFull(
     builder
       .addDockerfile(name, root, { dockerfilePath: 'data/Dockerfile' })
       .withArgs([mode])
+      .withEnvironment('MEC_RECOVERY_RUN_ID', recoveryRunId ?? '')
       .withEnvironment('DAGSTER_HOME', '/tmp/mec-dagster')
       .withEnvironment('DAGSTER_STORAGE_URL', dagsterStorage)
       .waitForCompletion(init);

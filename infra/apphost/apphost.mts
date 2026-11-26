@@ -12,6 +12,18 @@ const profile = process.env.APP_PROFILE ?? 'core';
 if (profile !== 'core' && profile !== 'full')
   throw new Error('APP_PROFILE must be core or full');
 
+const recoveryRunId = process.env.MEC_RECOVERY_RUN_ID;
+if (
+  recoveryRunId !== undefined &&
+  (!/^[0-9a-f]{32}$/u.test(recoveryRunId) ||
+    profile !== 'full' ||
+    process.env.MEC_S3_VOLUME !== 'mec-rustfs-recovery-' + recoveryRunId)
+) {
+  throw new Error(
+    'Isolated recovery requires the full profile and its dedicated RustFS volume.',
+  );
+}
+
 const builder = await createBuilder();
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const image = (name: string, pin: (typeof lock.images)['postgres']) =>
@@ -28,6 +40,7 @@ const pgPassword = await secret('local-postgres-password');
 const postgres = await image('oltp-postgres', lock.images.postgres)
   .withEnvironment('POSTGRES_PASSWORD', pgPassword)
   .withEnvironment('POSTGRES_DB', 'mec')
+  .withEnvironment('MEC_RECOVERY_RUN_ID', recoveryRunId ?? '')
   .withArgs(['-c', 'track_commit_timestamp=on'])
   .withEndpoint({ name: 'postgres', targetPort: 5432 });
 const postgresPort = await postgres
@@ -105,6 +118,7 @@ const storage = await image('object-storage', lock.images.rustfs)
   .withEnvironment('RUSTFS_ACCESS_KEY', storageRootKey)
   .withEnvironment('RUSTFS_SECRET_KEY', storageRootSecret)
   .withEnvironment('RUSTFS_CONSOLE_ENABLE', 'false')
+  .withEnvironment('MEC_RECOVERY_RUN_ID', recoveryRunId ?? '')
   .withEnvironment('RUSTFS_ADDRESS', ':9000')
   .withEnvironment('RUSTFS_REGION', 'us-east-1')
   .withVolume('/data', { name: storageVolume })
@@ -172,6 +186,7 @@ if (profile === 'full') {
     root,
     refExpr`postgresql://merchant_extractor:${merchantExtractor}@${source}/mec`,
     migrate,
+    recoveryRunId,
   );
 }
 
