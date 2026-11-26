@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+
 export async function seedPendingPayment(ctx) {
   const { call, customer, shop, sku } =
     await import('../m3-live/cart-quote.mjs');
@@ -36,7 +38,7 @@ export async function seedPendingPayment(ctx) {
     confirmFingerprint: quote.fingerprint,
   });
   assert.equal(order.status, 'AWAITING_PAYMENT');
-  assert.match(order.id, /^[0-9a-f-]{36}$/u);
+  assert.match(order.id, uuid);
   const attempt = await request(
     'POST',
     '/orders/' + order.id + '/payment-attempts',
@@ -86,7 +88,7 @@ function assertPending(state) {
 }
 
 async function paymentState(ctx, orderId) {
-  assert.match(orderId, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
+  assert.match(orderId, uuid);
   const result = await query(
     ctx,
     ctx.containers.oltp,
@@ -139,16 +141,44 @@ export async function verifyPendingPayment(ctx, expected) {
   assertPending(state);
 }
 
+async function makeDeliveryDue(ctx, eventId) {
+  assert.match(eventId, uuid);
+  // Advance only the fixture's retry clock. The dispatcher owns the signed payload and the effect.
+  await query(
+    ctx,
+    ctx.containers.oltp,
+    'mec',
+    `
+    UPDATE mock_payment.deliveries SET next_attempt_at=clock_timestamp()
+    WHERE event_id='${eventId}' AND state='PENDING' AND lease_token IS NULL;`,
+  );
+}
+
 export async function replayPendingPayment(ctx, expected) {
   assert(
     Date.parse(expected.deadline) - Date.now() > 180_000,
     'insufficient original payment deadline for replay',
   );
-  const restored = await paymentState(ctx, expected.orderId);
+  const restored = await waitForPayment(
+    ctx,
+    expected.orderId,
+    (row) => !row.leased,
+  );
   assertPending(restored);
   // The first genuine signed callback is applied but its acknowledgement is
   // lost; the dispatcher must retry the same event, not create a new receipt.
   ctx.gate.allow({ webhook: true, jobs: false, dropAck: expected.event });
+  await makeDeliveryDue(ctx, expected.event);
+  await waitForPayment(
+    ctx,
+    expected.orderId,
+    (row) =>
+      ctx.gate.lostAcknowledgements === 1 &&
+      row.delivery === 'PENDING' &&
+      row.lastStatus === 503 &&
+      !row.leased,
+  );
+  await makeDeliveryDue(ctx, expected.event);
   const state = await waitForPayment(
     ctx,
     expected.orderId,
