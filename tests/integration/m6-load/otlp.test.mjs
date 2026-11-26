@@ -15,7 +15,11 @@ async function makeCollector() {
   return collector;
 }
 
-function span(traceId, durationMs, { kind = 2, name = 'HTTP GET', method = 'GET' } = {}) {
+function span(
+  traceId,
+  durationMs,
+  { kind = 2, name = 'HTTP GET', method = 'GET' } = {},
+) {
   const start = 1_000_000_000n;
   return {
     traceId,
@@ -24,16 +28,24 @@ function span(traceId, durationMs, { kind = 2, name = 'HTTP GET', method = 'GET'
     kind,
     startTimeUnixNano: String(start),
     endTimeUnixNano: String(start + BigInt(durationMs) * 1_000_000n),
-    attributes: [{ key: 'http.request.method', value: { stringValue: method } }],
+    attributes: [
+      { key: 'http.request.method', value: { stringValue: method } },
+    ],
   };
 }
 
 function exportBody(spans, serviceName = 'merchant-api') {
   return {
-    resourceSpans: [{
-      resource: { attributes: [{ key: 'service.name', value: { stringValue: serviceName } }] },
-      scopeSpans: [{ spans }],
-    }],
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [
+            { key: 'service.name', value: { stringValue: serviceName } },
+          ],
+        },
+        scopeSpans: [{ spans }],
+      },
+    ],
   };
 }
 
@@ -72,12 +84,28 @@ test('accepts scoped OTLP JSON and reports nearest-rank p95 with category covera
 
   assert.deepEqual(collector.finish(), {
     reads: { p95Ms: 1_000, count: 4, coverage: { registered: 4, received: 4 } },
-    orderCreation: { p95Ms: 2_000, count: 2, coverage: { registered: 2, received: 2 } },
+    orderCreation: {
+      p95Ms: 2_000,
+      count: 2,
+      coverage: { registered: 2, received: 2 },
+    },
     categories: {
-      catalog: { p95Ms: 1_000, count: 3, coverage: { registered: 3, received: 3 } },
+      catalog: {
+        p95Ms: 1_000,
+        count: 3,
+        coverage: { registered: 3, received: 3 },
+      },
       orders: { p95Ms: 50, count: 1, coverage: { registered: 1, received: 1 } },
-      create: { p95Ms: 2_000, count: 1, coverage: { registered: 1, received: 1 } },
-      orderPlacement: { p95Ms: 300, count: 1, coverage: { registered: 1, received: 1 } },
+      create: {
+        p95Ms: 2_000,
+        count: 1,
+        coverage: { registered: 1, received: 1 },
+      },
+      orderPlacement: {
+        p95Ms: 300,
+        count: 1,
+        coverage: { registered: 1, received: 1 },
+      },
     },
   });
 });
@@ -89,18 +117,49 @@ test('ignores missing trace coverage and rejects unauthenticated or unrelated re
   collector.note(seen, 'catalog');
   collector.note(missing, 'orders');
 
-  assert.equal((await post(collector, exportBody([span(seen, 25)]), 'Bearer wrong-token')).status, 401);
+  assert.equal(
+    (await post(collector, exportBody([span(seen, 25)]), 'Bearer wrong-token'))
+      .status,
+    401,
+  );
   assert.equal((await fetch(`${collector.origin}/health`)).status, 404);
-  assert.equal((await post(collector, exportBody([span(seen, 25)]))).status, 200);
-  assert.equal((await post(collector, exportBody([span(seen, 25)], 'other-service'))).status, 200);
+  assert.equal(
+    (await post(collector, exportBody([span(seen, 25)]))).status,
+    200,
+  );
+  assert.equal(
+    (await post(collector, exportBody([span(seen, 25)], 'other-service')))
+      .status,
+    200,
+  );
   assert.deepEqual(collector.finish(), {
     reads: { p95Ms: 25, count: 1, coverage: { registered: 2, received: 1 } },
-    orderCreation: { p95Ms: null, count: 0, coverage: { registered: 0, received: 0 } },
+    orderCreation: {
+      p95Ms: null,
+      count: 0,
+      coverage: { registered: 0, received: 0 },
+    },
     categories: {
-      catalog: { p95Ms: 25, count: 1, coverage: { registered: 1, received: 1 } },
-      orders: { p95Ms: null, count: 0, coverage: { registered: 1, received: 0 } },
-      create: { p95Ms: null, count: 0, coverage: { registered: 0, received: 0 } },
-      orderPlacement: { p95Ms: null, count: 0, coverage: { registered: 0, received: 0 } },
+      catalog: {
+        p95Ms: 25,
+        count: 1,
+        coverage: { registered: 1, received: 1 },
+      },
+      orders: {
+        p95Ms: null,
+        count: 0,
+        coverage: { registered: 1, received: 0 },
+      },
+      create: {
+        p95Ms: null,
+        count: 0,
+        coverage: { registered: 0, received: 0 },
+      },
+      orderPlacement: {
+        p95Ms: null,
+        count: 0,
+        coverage: { registered: 0, received: 0 },
+      },
     },
   });
 });
@@ -109,7 +168,10 @@ test('bounds request bodies and keeps exporter credentials out of responses', as
   const collector = await makeCollector();
   const response = await fetch(`${collector.origin}/v1/traces`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
     body: ' '.repeat(1_100_000),
   });
   assert.equal(response.status, 413);

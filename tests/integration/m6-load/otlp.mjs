@@ -18,7 +18,9 @@ export async function startLoadCollector({ token }) {
 
   const registrations = new Map();
   const durations = new Map(categories.map((category) => [category, []]));
-  const receivedTraces = new Map(categories.map((category) => [category, new Set()]));
+  const receivedTraces = new Map(
+    categories.map((category) => [category, new Set()]),
+  );
   const seenSpans = new Set();
   const expectedAuthorization = Buffer.from(`Bearer ${token}`);
   const server = createServer((request, response) => {
@@ -36,9 +38,10 @@ export async function startLoadCollector({ token }) {
       return;
     }
     const authorization = request.headers.authorization;
-    const supplied = typeof authorization === 'string'
-      ? Buffer.from(authorization)
-      : Buffer.alloc(0);
+    const supplied =
+      typeof authorization === 'string'
+        ? Buffer.from(authorization)
+        : Buffer.alloc(0);
     if (
       supplied.length !== expectedAuthorization.length ||
       !timingSafeEqual(supplied, expectedAuthorization)
@@ -136,19 +139,27 @@ export async function startLoadCollector({ token }) {
 function collect(payload, registrations, durations, receivedTraces, seenSpans) {
   if (!payload || !Array.isArray(payload.resourceSpans)) return;
   for (const resourceSpans of payload.resourceSpans) {
-    if (attribute(resourceSpans?.resource?.attributes, 'service.name') !== 'merchant-api')
+    if (
+      attribute(resourceSpans?.resource?.attributes, 'service.name') !==
+      'merchant-api'
+    )
       continue;
     if (!Array.isArray(resourceSpans.scopeSpans)) continue;
     for (const scopeSpans of resourceSpans.scopeSpans) {
       if (!Array.isArray(scopeSpans?.spans)) continue;
       for (const span of scopeSpans.spans) {
-        if (!span || (span.kind !== 2 && span.kind !== 'SPAN_KIND_SERVER')) continue;
+        if (!span || (span.kind !== 2 && span.kind !== 'SPAN_KIND_SERVER'))
+          continue;
         const traceId = span.traceId;
-        const normalizedTraceId = typeof traceId === 'string' ? traceId.toLowerCase() : '';
+        const normalizedTraceId =
+          typeof traceId === 'string' ? traceId.toLowerCase() : '';
         const category = registrations.get(normalizedTraceId);
         if (!category || !/^[0-9a-f]{16}$/iu.test(span.spanId)) continue;
         const method = attribute(span.attributes, 'http.request.method');
-        if (method !== methodByCategory[category] || span.name !== `HTTP ${method}`)
+        if (
+          method !== methodByCategory[category] ||
+          span.name !== `HTTP ${method}`
+        )
           continue;
         const start = nanos(span.startTimeUnixNano);
         const end = nanos(span.endTimeUnixNano);
