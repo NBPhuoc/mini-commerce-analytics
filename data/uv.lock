@@ -10,6 +10,7 @@ members = [
 constraints = [
     { name = "dagster", specifier = "==1.11.16" },
     { name = "dagster-dbt", specifier = "==0.27.16" },
+    { name = "dagster-postgres", specifier = "==0.27.16" },
     { name = "dagster-webserver", specifier = "==1.11.16" },
     { name = "dbt-core", specifier = "==1.9.4" },
     { name = "dbt-postgres", specifier = "==1.9.1" },
@@ -291,6 +292,19 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/f3/99/90d53f4c0335fef6e215311b4c82c2b260a81e2903bfe86413fa25df1a47/dagster_pipes-1.11.16.tar.gz", hash = "sha256:12396aa004f850401fe2d17006ab94e40033756fa42ffd3aac5b9017cef2307e", size = 20854, upload-time = "2025-10-23T21:02:51.966Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/2f/31/3e7260b2d35564309d4863fb567d2a7ec3700cf9cd0f773d73ca503f6ff5/dagster_pipes-1.11.16-py3-none-any.whl", hash = "sha256:63119c5cc0fb62aea44c847bcd736df806bd87154e65412fa3f18648f60f8b67", size = 20623, upload-time = "2025-10-23T21:02:51.042Z" },
+]
+
+[[package]]
+name = "dagster-postgres"
+version = "0.27.16"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "dagster" },
+    { name = "psycopg2-binary" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/1d/6c/58b2ce857f60f18da6dde33e9195a730225d1c6b0e5e54656c3cbb11ce59/dagster_postgres-0.27.16.tar.gz", hash = "sha256:b0e61102766a79f42ab04276413300ee9d7ae875eb6e9efffcdfe775b56dc546", size = 16432, upload-time = "2025-10-23T21:07:09.808Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bd/2b/f4ebd44035a15a7929c505540579e8b7197913e78137f2ad50507c41ed02/dagster_postgres-0.27.16-py3-none-any.whl", hash = "sha256:5f54d8a7d00ff9408958523028b2c2ba729adb6d1e72bcc6100dbf383e7d87d0", size = 22962, upload-time = "2025-10-23T21:07:08.553Z" },
 ]
 
 [[package]]
@@ -816,6 +830,7 @@ source = { virtual = "elt" }
 dependencies = [
     { name = "dagster" },
     { name = "dagster-dbt" },
+    { name = "dagster-postgres" },
     { name = "dagster-webserver" },
     { name = "dbt-core" },
     { name = "dbt-postgres" },
@@ -833,6 +848,7 @@ dev = [
 requires-dist = [
     { name = "dagster", specifier = "==1.11.16" },
     { name = "dagster-dbt", specifier = "==0.27.16" },
+    { name = "dagster-postgres", specifier = "==0.27.16" },
     { name = "dagster-webserver", specifier = "==1.11.16" },
     { name = "dbt-core", specifier = "==1.9.4" },
     { name = "dbt-postgres", specifier = "==1.9.1" },
