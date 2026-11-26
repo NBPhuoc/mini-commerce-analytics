@@ -51,6 +51,8 @@ try {
     '-d',
     '--name',
     container,
+    '--tmpfs',
+    '/var/lib/postgresql/data',
     '-e',
     'POSTGRES_PASSWORD',
     '-p',
