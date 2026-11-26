@@ -535,7 +535,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,A07,,AX-10,M1–6,integration,,planned,,
 NFR-01,,S06,,NFR-01,M6,manual,,planned,,
 NFR-02,,S06,,NFR-02,M6,manual,,planned,,
-NFR-03,,S06,,NFR-03,M6,manual,,planned,,
+NFR-03,,S06,,NFR-03,M6,integration,tests/integration/m6-load/full.mjs,failed,docs/evidence/m6-load-baseline.json,Read p95 exceeded the 500 ms threshold on the diagnostic graph.
 NFR-04,,S06,,NFR-04,M6,manual,,planned,,
 NFR-05,,S06,,NFR-05,M6,manual,,planned,,
 NFR-06,,S06,,NFR-06,M6,manual,,planned,,

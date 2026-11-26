@@ -42,11 +42,11 @@ for (const row of rows) {
   assert.equal(row.length, 11);
   const [, , , , testId, , , path, status, evidence] = row;
   assert(
-    ['planned', 'retired', 'pass', 'passed'].includes(status),
+    ['planned', 'retired', 'pass', 'passed', 'failed'].includes(status),
     `Unknown status for ${testId}`,
   );
   assert.equal(status === 'retired', retired.has(testId), testId);
-  if (status === 'pass' || status === 'passed') {
+  if (status === 'pass' || status === 'passed' || status === 'failed') {
     assert(path && read(path).length, `Missing test path for ${testId}`);
     assert(evidence && read(evidence).length, `Missing evidence for ${testId}`);
   }

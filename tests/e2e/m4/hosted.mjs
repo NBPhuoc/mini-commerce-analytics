@@ -44,14 +44,12 @@ try {
     .getByRole('row')
     .filter({ hasText: placed.orderCode });
   await orderRow.getByRole('button', { name: 'Chi tiết' }).click();
-  const detail = operator
-    .getByRole('article')
-    .filter({
-      has: operator.getByRole('heading', {
-        name: `Đơn ${placed.orderCode}`,
-        exact: true,
-      }),
-    });
+  const detail = operator.getByRole('article').filter({
+    has: operator.getByRole('heading', {
+      name: `Đơn ${placed.orderCode}`,
+      exact: true,
+    }),
+  });
   await detail.waitFor();
   const confirm = detail.getByRole('button', {
     name: 'Xác nhận đơn đã thanh toán',
