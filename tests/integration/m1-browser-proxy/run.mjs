@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { after, before, test } from 'node:test';
+import { proxyBrowserRequest } from '../../../packages/contracts/dist/browser-proxy.js';
+
+const upstreamRequests = [];
+let upstream;
+let proxy;
+let proxyOrigin;
+const browserOrigin = 'http://127.0.0.1:4173';
+
+function listen(server) {
+  server.listen(0, '127.0.0.1');
+  return once(server, 'listening').then(
+    () => `http://127.0.0.1:${server.address().port}`,
+  );
+}
+
+before(async () => {
+  upstream = createServer((request, response) => {
+    upstreamRequests.push(request);
+    request.resume();
+    if (request.url === '/api/v1/auth/password-reset/request') {
+      response.writeHead(302, { location: 'http://127.0.0.1/private' });
+      response.end();
+      return;
+    }
+    const status = request.url === '/api/v1/me' ? 401 : 200;
+    response.writeHead(status, {
+      'content-type': 'application/json',
+      'set-cookie': [
+        'mec_admin_refresh=opaque; HttpOnly; Path=/api/v1/auth/refresh',
+        'mec_admin_csrf=token; Path=/',
+      ],
+    });
+    response.end(
+      JSON.stringify(
+        status === 401 ? { code: 'UNAUTHENTICATED' } : { ok: true },
+      ),
+    );
+  });
+  const upstreamOrigin = await listen(upstream);
+  proxy = createServer(async (incoming, outgoing) => {
+    const chunks = [];
+    for await (const chunk of incoming) chunks.push(chunk);
+    const method = incoming.method ?? 'GET';
+    const request = new Request(
+      new URL(incoming.url ?? '/', 'http://127.0.0.1'),
+      {
+        method,
+        headers: incoming.headers,
+        body: chunks.length ? Buffer.concat(chunks) : undefined,
+      },
+    );
+    const response = await proxyBrowserRequest(request, {
+      apiInternalBaseUrl: upstreamOrigin,
+      browserOrigin,
+    });
+    outgoing.statusCode = response.status;
+    for (const name of ['cache-control', 'content-type', 'retry-after']) {
+      const value = response.headers.get(name);
+      if (value) outgoing.setHeader(name, value);
+    }
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length) outgoing.setHeader('set-cookie', cookies);
+    outgoing.end(Buffer.from(await response.arrayBuffer()));
+  });
+  proxyOrigin = await listen(proxy);
+});
+
+after(async () => {
+  for (const server of [proxy, upstream]) {
+    if (!server) continue;
+    server.close();
+    await once(server, 'close');
+  }
+});
+
+test('allowlisted auth request forwards credentials, preserves JSON status and each Set-Cookie', async () => {
+  const beforeCount = upstreamRequests.length;
+  const response = await fetch(`${proxyOrigin}/api/v1/auth/login`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Bearer synthetic-access',
+      cookie: 'mec_admin_csrf=synthetic',
+      origin: browserOrigin,
+      'x-csrf-token': 'synthetic-csrf',
+      'idempotency-key': 'synthetic-key',
+      'x-forwarded-host': 'attacker.example',
+    },
+    body: JSON.stringify({
+      email: 'demo@example.test',
+      password: 'synthetic-password',
+    }),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true });
+  assert.equal(response.headers.getSetCookie().length, 2);
+  assert.equal(upstreamRequests.length, beforeCount + 1);
+  const forwarded = upstreamRequests.at(-1);
+  assert.equal(forwarded.headers.authorization, 'Bearer synthetic-access');
+  assert.equal(forwarded.headers.cookie, 'mec_admin_csrf=synthetic');
+  assert.equal(forwarded.headers.origin, browserOrigin);
+  assert.equal(forwarded.headers['x-csrf-token'], 'synthetic-csrf');
+  assert.equal(forwarded.headers['idempotency-key'], 'synthetic-key');
+  assert.equal(forwarded.headers['x-forwarded-host'], undefined);
+});
+
+test('preserves upstream authentication status and denies when the API URL is unset', async () => {
+  const response = await fetch(`${proxyOrigin}/api/v1/me`);
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { code: 'UNAUTHENTICATED' });
+
+  const beforeCount = upstreamRequests.length;
+  const denied = await proxyBrowserRequest(
+    new Request('http://127.0.0.1/api/v1/me'),
+    {},
+  );
+  assert.equal(denied.status, 503);
+  assert.equal(upstreamRequests.length, beforeCount);
+});
+
+test('upstream redirects are denied and not followed', async () => {
+  const beforeCount = upstreamRequests.length;
+  const response = await fetch(
+    `${proxyOrigin}/api/v1/auth/password-reset/request`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: browserOrigin },
+      body: '{}',
+    },
+  );
+  assert.equal(response.status, 502);
+  assert.equal(response.headers.get('location'), null);
+  assert.deepEqual(await response.json(), { code: 'UPSTREAM_REDIRECT_DENIED' });
+  assert.equal(upstreamRequests.length, beforeCount + 1);
+});
+
+test('private provider and diagnostic paths are denied before the upstream', async () => {
+  for (const path of [
+    '/api/v1/mock-payment/transactions/synthetic',
+    '/api/v1/mock-payment/test/scenarios/demo',
+    '/api/v1/integrations/mock/webhooks',
+    '/api/v1/health/ready',
+    '/api/v1/admin/private-diagnostics',
+  ]) {
+    const beforeCount = upstreamRequests.length;
+    const response = await fetch(`${proxyOrigin}${path}`, {
+      method: 'POST',
+    });
+    assert.equal(response.status, 404, path);
+    assert.equal(upstreamRequests.length, beforeCount, path);
+  }
+});
+
+test('mutation origin must match configured browser origin and trusted origin reaches upstream unchanged', async () => {
+  const beforeCount = upstreamRequests.length;
+  for (const origin of ['http://attacker.example', undefined, 'null']) {
+    const headers = { 'content-type': 'application/json' };
+    if (origin !== undefined) headers.origin = origin;
+    const response = await fetch(`${proxyOrigin}/api/v1/auth/logout`, {
+      method: 'POST',
+      headers,
+      body: '{}',
+    });
+    assert.equal(response.status, 403);
+    assert.equal(upstreamRequests.length, beforeCount);
+  }
+
+  const response = await fetch(`${proxyOrigin}/api/v1/auth/logout`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: browserOrigin },
+    body: '{}',
+  });
+  assert.equal(response.status, 200);
+  assert.equal(upstreamRequests.at(-1).headers.origin, browserOrigin);
+});
+
+test('oversized and non-JSON bodies are denied without contacting upstream', async () => {
+  for (const [contentType, body, status] of [
+    ['application/json', ' '.repeat(1024 * 1024 + 1), 413],
+    ['text/plain', 'not json', 415],
+  ]) {
+    const beforeCount = upstreamRequests.length;
+    const response = await fetch(`${proxyOrigin}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': contentType, origin: browserOrigin },
+      body,
+    });
+    assert.equal(response.status, status);
+    assert.equal(upstreamRequests.length, beforeCount);
+  }
+});

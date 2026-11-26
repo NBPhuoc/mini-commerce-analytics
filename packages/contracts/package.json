@@ -6,7 +6,8 @@
   "exports": {
     ".": "./dist/index.js",
     "./client": "./dist/client.js",
-    "./generated/v1": "./dist/generated/v1.js"
+    "./generated/v1": "./dist/generated/v1.js",
+    "./browser-proxy": "./dist/browser-proxy.js"
   },
   "scripts": {
     "lint": "redocly lint --config redocly.yaml openapi/v1.yaml && redocly lint --config redocly.yaml openapi/internal-v1.yaml",
