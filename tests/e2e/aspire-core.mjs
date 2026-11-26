@@ -19,9 +19,11 @@ const suites = {
   ],
   'm4-provider': ['tests/integration/m4-provider-live/run.mjs'],
   'm4-commerce': ['tests/integration/m4-commerce/run.mjs'],
+  'm5-full': ['tests/integration/m5-live/run.mjs'],
 };
 const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
+const full = suite === 'm5-full';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const appHost = fileURLToPath(
   new URL('../../infra/apphost/apphost.mts', import.meta.url),
@@ -29,7 +31,7 @@ const appHost = fileURLToPath(
 const volume = 'mec-rustfs-' + suite + '-' + randomBytes(12).toString('hex');
 const env = {
   ...process.env,
-  APP_PROFILE: 'core',
+  APP_PROFILE: full ? 'full' : 'core',
   MEC_S3_VOLUME: volume,
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
   MEC_DEMO_MOCK_SESSION_WRITER: randomBytes(32).toString('hex'),
@@ -70,15 +72,19 @@ assert(!volumes.includes(volume), 'The test volume already exists');
 
 const services = ['storefront', 'admin', 'merchant-api', 'mailpit'];
 const jobs = ['demo-admin-init'];
-if (['m2', 'm3', 'm4-commerce'].includes(suite)) {
+if (['m2', 'm3', 'm4-commerce', 'm5-full'].includes(suite)) {
   services.push('object-storage');
   jobs.push('object-storage-init');
+}
+if (full) {
+  services.push('dagster-web', 'metabase');
+  jobs.push('analytics-init');
 }
 let launched = false;
 try {
   launched = true;
   aspire('run', '--detach', '--isolated', '--no-build', '--format', 'Json');
-  const deadline = Date.now() + 180_000;
+  const deadline = Date.now() + (full ? 300_000 : 180_000);
   let resources;
   while (Date.now() < deadline) {
     resources = new Map(
@@ -115,6 +121,13 @@ try {
     MAILPIT_BASE_URL: origin('mailpit'),
     M2_STAFF_EMAIL: 'admin@example.test',
     M2_STAFF_PASSWORD: env.MEC_DEMO_ADMIN_PASSWORD,
+    ...(full
+      ? {
+          DAGSTER_CODE_CONTAINER: resources.get('dagster-code').name,
+          DAGSTER_BASE_URL: origin('dagster-web'),
+          METABASE_BASE_URL: origin('metabase'),
+        }
+      : {}),
   };
   for (const script of suites[suite]) {
     run(process.execPath, [script], { env: browserEnv, stdio: 'inherit' });

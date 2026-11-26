@@ -184,6 +184,8 @@ const adminEndpoint = admin.getEndpoint('http');
 const mockSessionKey = await secret('mock-session-hmac-key');
 const mockWebhookKey = await secret('mock-webhook-signing-key');
 const orderJobsToken = await secret('merchant-order-jobs-token');
+const mockRefundWriter = await secret('mock-refund-write-token');
+const mockRefundReader = await secret('mock-refund-read-token');
 const mockSessionWriter = await builder.addParameter(
   'mock-session-writer-token',
   {
@@ -238,6 +240,8 @@ await merchantApi
   .withEnvironment('MOCK_WEBHOOK_ORIGIN', apiEndpoint)
   .withEnvironment('MOCK_WEBHOOK_KEY_ID', 'mec-local-v1')
   .withEnvironment('MOCK_WEBHOOK_SIGNING_SECRET', mockWebhookKey)
+  .withEnvironment('MOCK_WORKER_REFUND_WRITE_TOKEN', mockRefundWriter)
+  .withEnvironment('MOCK_WORKER_REFUND_READ_TOKEN', mockRefundReader)
   .withEnvironment('MOCK_WORKER_SESSION_WRITE_TOKEN', mockSessionWriter)
   .withEnvironment('MOCK_WORKER_TRANSACTION_READ_TOKEN', mockTransactionReader)
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
@@ -285,13 +289,14 @@ if (profile === 'full') {
   const source = await postgres
     .getEndpoint('postgres')
     .property(EndpointProperty.HostAndPort);
-  await registerFull(
+  const { biConnection } = await registerFull(
     builder,
     root,
     refExpr`postgresql://merchant_extractor:${merchantExtractor}@${source}/mec`,
     migrate,
     recoveryRunId,
   );
+  await merchantApi.withEnvironment('ANALYTICS_BI_DATABASE_URL', biConnection);
 }
 
 await builder.build().run();

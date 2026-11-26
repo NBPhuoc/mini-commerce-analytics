@@ -163,3 +163,5 @@ assert.equal(
 console.log(
   'PASS M4 paid-only confirmation, preparation, packing, handover, delivery and one stock consumption',
 );
+
+export { observed };

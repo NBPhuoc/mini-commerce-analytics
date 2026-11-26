@@ -34,6 +34,14 @@ export async function registerFull(
   const dagsterPassword = await secret('analytics-dagster-password');
   const metabasePassword = await secret('analytics-metabase-password');
   const sessionSecret = await secret('metabase-session-secret');
+  const customerKey = await builder.addParameter(
+    'analytics-customer-hmac-key',
+    {
+      value:
+        process.env.MEC_CUSTOMER_HMAC_KEY ?? randomBytes(32).toString('hex'),
+      secret: true,
+    },
+  );
   const database = `analytics_${randomBytes(12).toString('hex')}`;
 
   const pg = await builder
@@ -109,6 +117,16 @@ export async function registerFull(
       url('analytics_loader', loaderPassword, database),
     )
     .withEnvironment('SOURCE_READONLY_DATABASE_URL', sourceConnection)
+    .withEnvironment('MEC_MERCHANT_EXTRACT_DSN', sourceConnection)
+    .withEnvironment(
+      'MEC_ANALYTICS_DBT_DSN',
+      url('analytics_dbt', dbtPassword, database),
+    )
+    .withEnvironment(
+      'MEC_ANALYTICS_PUBLISHER_DSN',
+      url('analytics_publisher', publisherPassword, database),
+    )
+    .withEnvironment('MEC_CUSTOMER_HMAC_KEY', customerKey)
     .waitForCompletion(sourceReady)
     .withEndpoint({ name: 'grpc', targetPort: 4000 });
   const codeEndpoint = code.getEndpoint('grpc');
@@ -124,4 +142,6 @@ export async function registerFull(
     .withHttpEndpoint({ name: 'http', targetPort: 3000 })
     .withHttpHealthCheck({ path: '/server_info' })
     .waitFor(code);
+
+  return { biConnection: url('analytics_bi', biPassword, database) };
 }

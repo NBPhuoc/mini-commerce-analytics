@@ -58,6 +58,7 @@ try {
   await client.query(`
     REVOKE ALL ON DATABASE ${database} FROM PUBLIC;
     GRANT CONNECT ON DATABASE ${database} TO analytics_loader, analytics_dbt, analytics_publisher, analytics_bi;
+    GRANT CREATE ON DATABASE ${database} TO analytics_dbt;
     REVOKE ALL ON SCHEMA public FROM PUBLIC;
     CREATE SCHEMA raw AUTHORIZATION analytics_loader;
     CREATE SCHEMA stg AUTHORIZATION analytics_dbt;
