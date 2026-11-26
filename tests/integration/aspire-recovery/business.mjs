@@ -141,7 +141,7 @@ export async function verifyPendingPayment(ctx, expected) {
   assertPending(state);
 }
 
-async function makeDeliveryDue(ctx, eventId) {
+export async function makeDeliveryDue(ctx, eventId) {
   assert.match(eventId, uuid);
   // Advance only the fixture's retry clock. The dispatcher owns the signed payload and the effect.
   await query(

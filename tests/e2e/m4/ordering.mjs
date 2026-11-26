@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { lstat, open, rm } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { makeDeliveryDue } from '../../integration/aspire-recovery/business.mjs';
 import { createRun } from '../../integration/aspire-recovery/runtime.mjs';
 
 const lockPath = new URL(
@@ -218,9 +219,17 @@ try {
     ['AWAITING_CONFIRMATION', ['WEBHOOK'], 1, 1],
   );
   assert(beforeFollow.settlingReceiptId);
-  const firstBrowser = await storefrontPage(browser, ctx, fixture, fixture.placed.id);
+  const firstBrowser = await storefrontPage(
+    browser,
+    ctx,
+    fixture,
+    fixture.placed.id,
+  );
   await firstBrowser.page.goto(return01);
-  await firstBrowser.page.getByText('Đã xác nhận thanh toán', { exact: true }).waitFor();
+  await firstBrowser.page
+    .locator('p[aria-live="polite"]')
+    .getByText('Đã xác nhận thanh toán', { exact: true })
+    .waitFor();
   const detail01 = checked(
     await own('GET', '/orders/' + fixture.placed.id),
     200,
@@ -231,9 +240,14 @@ try {
     1,
   );
   const admin01 = checked(
-    await fixture.call(fixture.admin, 'GET', '/admin/orders/' + fixture.placed.id, {
-      token: fixture.staff.accessToken,
-    }),
+    await fixture.call(
+      fixture.admin,
+      'GET',
+      '/admin/orders/' + fixture.placed.id,
+      {
+        token: fixture.staff.accessToken,
+      },
+    ),
     200,
     'PG-01 Admin history',
   );
@@ -243,7 +257,12 @@ try {
   );
   const final01 = await persisted(ctx, fixture.placed.id);
   assert.deepEqual(
-    [final01.transactionId, final01.attemptRef, final01.receiptId, final01.eventId],
+    [
+      final01.transactionId,
+      final01.attemptRef,
+      final01.receiptId,
+      final01.eventId,
+    ],
     [
       beforeFollow.transactionId,
       beforeFollow.attemptRef,
@@ -264,11 +283,17 @@ try {
   );
   assert.equal(final01.settlingReceiptId, beforeFollow.settlingReceiptId);
   assert.deepEqual(
-    checked(await own('GET', '/orders/' + fixture.placed.id), 200, 'PG-01 repeat history'),
+    checked(
+      await own('GET', '/orders/' + fixture.placed.id),
+      200,
+      'PG-01 repeat history',
+    ),
     detail01,
   );
   await firstBrowser.page.close();
-  console.log('PASS PG-01: signed webhook settled once before explicit Storefront follow of HTTP 303 Location');
+  console.log(
+    'PASS PG-01: signed webhook settled once before explicit Storefront follow of HTTP 303 Location',
+  );
 
   // PG-02: actual Storefront navigation follows the hosted action's HTTP 303
   // while the real signed callback relay is closed; only webhook opens settlement.
@@ -293,15 +318,19 @@ try {
       response.request().method() === 'POST' &&
       new URL(response.url()).origin === ctx.urls.api,
   );
-  await secondBrowser.page.getByRole('button', { name: 'Pay', exact: true }).click();
+  await secondBrowser.page
+    .getByRole('button', { name: 'Pay', exact: true })
+    .click();
   const response02 = await hostedSubmit;
   assert.equal(response02.status(), 303, 'hosted action returns HTTP 303');
   assert.equal(response02.headers().location, secondBrowser.orderUrl.href);
   await secondBrowser.page.waitForURL(secondBrowser.orderUrl.href);
-  await secondBrowser.page.getByText(
-    'Đang xác minh thanh toán. Trạng thái sẽ tự cập nhật khi hệ thống xác nhận.',
-    { exact: true },
-  ).waitFor();
+  await secondBrowser.page
+    .getByText(
+      'Đang xác minh thanh toán. Trạng thái sẽ tự cập nhật khi hệ thống xác nhận.',
+      { exact: true },
+    )
+    .waitFor();
   const unpaid02 = checked(
     await own('GET', '/orders/' + second.id + '/payment-status'),
     200,
@@ -316,6 +345,7 @@ try {
     () => persisted(ctx, second.id),
     (state) =>
       state.transactionState === 'SUCCEEDED' &&
+      state.deliveryState === 'PENDING' &&
       state.deliveryAttempts > 0 &&
       state.lastStatus === 503,
   );
@@ -330,12 +360,16 @@ try {
     ['AWAITING_PAYMENT', 'UNPAID', 0, 0, 0],
   );
   ctx.gate.allow({ webhook: true, jobs: false });
+  await makeDeliveryDue(ctx, pending02.eventId);
   await eventually(
     'PG-02 authentic webhook settlement',
     () => persisted(ctx, second.id),
     (state) => state.paymentStatus === 'SETTLED' && state.ingressCount === 1,
   );
-  await secondBrowser.page.getByText('Đã xác nhận thanh toán', { exact: true }).waitFor();
+  await secondBrowser.page
+    .locator('p[aria-live="polite"]')
+    .getByText('Đã xác nhận thanh toán', { exact: true })
+    .waitFor();
   const detail02 = checked(
     await own('GET', '/orders/' + second.id),
     200,
@@ -351,7 +385,8 @@ try {
   for (const history of [detail02, admin02]) {
     assert.equal(history.paymentStatus, 'SETTLED');
     assert.equal(
-      history.timeline.filter((event) => event.type === 'PaymentSettled').length,
+      history.timeline.filter((event) => event.type === 'PaymentSettled')
+        .length,
       1,
     );
   }
@@ -383,7 +418,11 @@ try {
   );
   assert(final02.settlingReceiptId);
   assert.deepEqual(
-    checked(await own('GET', '/orders/' + second.id), 200, 'repeat customer history'),
+    checked(
+      await own('GET', '/orders/' + second.id),
+      200,
+      'repeat customer history',
+    ),
     detail02,
   );
   const status02 = checked(
