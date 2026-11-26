@@ -82,7 +82,7 @@ try {
     MERCHANT_MIGRATOR_DATABASE_URL: url('merchant_migrator', port),
     MOCK_MIGRATOR_DATABASE_URL: url('mock_migrator', port),
   });
-  pool = new pg.Pool({ connectionString: url('merchant_runtime', port) });
+  pool = new pg.Pool({ connectionString: url('merchant_runtime', port), statement_timeout: 25000 });
   const { CaptureService } =
     await import('../../../apps/merchant-api/dist/modules/settlement/capture.service.js');
   const service = new CaptureService(pool, 'merchant-test');
@@ -391,6 +391,8 @@ try {
     `SELECT (SELECT count(*)::int FROM merchant.receipts) receipts,(SELECT count(*)::int FROM merchant.refund_obligations) refunds,(SELECT count(*)::int FROM merchant.business_event_deliveries) deliveries`,
   );
   assert.deepEqual(counts.rows[0], { receipts: 6, refunds: 5, deliveries: 17 });
+  const { ax02 } = await import('./ax02.mjs');
+  await ax02({ admin, pool, fixture, owner, connectionString: url('merchant_runtime', port) });
   console.log('M4 capture PostgreSQL integration passed');
 } finally {
   if (pool) await pool.end();
