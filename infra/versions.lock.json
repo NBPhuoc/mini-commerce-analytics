@@ -50,7 +50,12 @@
       "linuxAmd64Manifest": "sha256:d56a18b722567850f35bb11f9767d145809e5a98548d4fd3b20fd77318db8774",
       "linuxAmd64Attestation": "sha256:3388da1ffaaacb6ed6a7766b5fb130bfc2af6fce7ac9fab57e9f2dc7f9da3970",
       "imageSignature": "unverified",
-      "evidencePath": "docs/evidence/sp06.md"
+      "evidencePath": "docs/evidence/sp06.md",
+      "localProvenanceAcceptance": {
+        "date": "2026-11-26",
+        "scope": "local development",
+        "record": "https://github.com/NBPhuoc/mini-commerce-analytics/issues/4"
+      }
     }
   },
   "verification": {

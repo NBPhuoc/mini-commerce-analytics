@@ -17,14 +17,14 @@ The integration command starts disposable PostgreSQL and Redis containers on loo
 
 ## Start the local preview
 
-With Docker running, restore the Aspire SDK and build the workspace.
+With the pinned prerequisites available, bootstrap the workspace, build the apps, then start Aspire. Bootstrap installs frozen dependencies and restores the Aspire SDK. Each AppHost run generates its local credentials.
 
 ```sh
-aspire restore --apphost infra/apphost/apphost.mts
+pnpm bootstrap
 pnpm build
 pnpm dev --isolated
 ```
 
-The core profile starts the four app shells, PostgreSQL, Redis, Mailpit and RustFS. Use the authenticated loopback dashboard for health and local endpoints. Stop with Ctrl+C. The RustFS volume is scoped to this checkout and is reused across restarts. The SQL databases are fresh development clusters. Use `MEC_S3_VOLUME=mec-rustfs-<fixture-name>` to select a distinct RustFS volume for a disposable run.
+The core profile starts the four app shells, PostgreSQL, Redis, Mailpit and RustFS. Use the authenticated loopback dashboard for health and local endpoints. Stop with Ctrl+C or `pnpm dev:stop` from the same checkout. The RustFS volume is scoped to this checkout and is reused across restarts. The SQL databases are fresh development clusters. Use `MEC_S3_VOLUME=mec-rustfs-<fixture-name>` to select a distinct RustFS volume for a disposable run.
 
-Run `pnpm dev:full --isolated` for core plus a separate analytics PostgreSQL, Dagster and Metabase. See the [analytics graph](infra/full/README.md) for first-time BI setup and the [SP-06 evidence](docs/evidence/sp06.md) for run commands and acceptance gates.
+Run `pnpm dev:full --isolated` for core plus a separate analytics PostgreSQL, Dagster and Metabase. Use `pnpm smoke` and `pnpm smoke:full` for disposable profile validation with restart. See the [analytics graph](infra/full/README.md) for first-time BI setup and the [SP-06 evidence](docs/evidence/sp06.md) for run commands and acceptance gates.

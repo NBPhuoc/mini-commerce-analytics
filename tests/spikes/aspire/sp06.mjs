@@ -296,48 +296,47 @@ try {
   verifyStorage(resources);
   await verifyTrace(resources);
   if (profile === 'full') await verifyFull(resources);
-  if (profile === 'core') {
-    const bytes = randomBytes(1091);
-    const path = `/mec-media/sp06-restart-${token()}`;
-    const storage = config(storageEnv(resources));
-    await expect(
-      await request(storage, 'PUT', path, { body: bytes }),
-      [200],
-      'put before restart',
-    );
-    stop();
-    await until(
-      'old RustFS container stopped',
-      () =>
-        !run('docker', [
-          'ps',
-          '-q',
-          '--filter',
-          `name=${resources['object-storage'].name}`,
-        ]),
-    );
-    env.MEC_S3_APP_SECRET = token();
-    const restarted = config(storageEnv(await start()));
-    await expect(
-      await request({ ...restarted, secret: storage.secret }, 'GET', path),
-      [403],
-      'old scoped key revoked',
-    );
-    const restored = await expect(
-      await request(restarted, 'GET', path),
-      [200],
-      'get after restart',
-    );
-    assert.deepEqual(Buffer.from(await restored.arrayBuffer()), bytes);
-    await expect(
-      await request(restarted, 'DELETE', path),
-      [204],
-      'delete restart fixture',
-    );
-    console.log(
-      'Aspire core stop/start preserved scoped object bytes and rotated the app secret',
-    );
-  }
+  const bytes = randomBytes(1091);
+  const path = `/mec-media/sp06-restart-${token()}`;
+  const storage = config(storageEnv(resources));
+  await expect(
+    await request(storage, 'PUT', path, { body: bytes }),
+    [200],
+    'put before restart',
+  );
+  stop();
+  await until(
+    'old RustFS container stopped',
+    () =>
+      !run('docker', [
+        'ps',
+        '-q',
+        '--filter',
+        `name=${resources['object-storage'].name}`,
+      ]),
+  );
+  env.MEC_S3_APP_SECRET = token();
+  const restarted = config(storageEnv(await start()));
+  await expect(
+    await request({ ...restarted, secret: storage.secret }, 'GET', path),
+    [403],
+    'old scoped key revoked',
+  );
+  const restored = await expect(
+    await request(restarted, 'GET', path),
+    [200],
+    'get after restart',
+  );
+  assert.deepEqual(Buffer.from(await restored.arrayBuffer()), bytes);
+  await expect(
+    await request(restarted, 'DELETE', path),
+    [204],
+    'delete restart fixture',
+  );
+  console.log(
+    profile +
+      ' stop/start preserved scoped object bytes and rotated the app secret',
+  );
 } finally {
   if (owned) stop();
   for (const name of volumes) {
