@@ -102,3 +102,86 @@ Runtime protocol: authorize an active Customer with current CUSTOMER grant, or a
 For every cart refresh/checkout re-read current SKU/product state, price and available stock; require explicit acknowledgment of changed prices and explicit resolution/discard of every unresolved conflict on the owned cart. Resolve under the same cart lock/version check, validate current catalog/limits, update the line and conflict status atomically, and preserve the original snapshot. Cart and merge tables are not extractor projections. M2 lock order and checkout interaction must be implemented and integration-tested by the owning services.
 
 Remaining checks: fresh and 0005-upgrade PostgreSQL migrations, grants and all ownership/bounds constraints; concurrent merge/replay, lease expiry, cross-account denial, stale versions, 50-line/99-quantity boundaries, preserved conflicting quantities/prices, refresh acknowledgment, checkout blocking and zero stock effects. Schema constraints alone do not implement these behaviors.
+
+## M3 checkout and order persistence step 2 (#14)
+
+Migration `0007_m3_order` follows `0006_m3_cart`; run the serialized migration
+runner, not schema push. No settings are seeded and no checkout, expiry,
+payment, fulfillment, outbox or authorization service is implemented here.
+The lead owns settings bootstrap. All money is bigint integer VND; all times
+are UTC instants. Table/column contract for dependent writers:
+
+- `store_settings`: singleton `id=true`, `locality`, `shipping_fee_vnd`,
+  nullable `free_shipping_threshold_vnd`, positive `version`, `updated_at`.
+  Null threshold disables free shipping; otherwise fee is zero when subtotal
+  meets or exceeds the threshold. The writer validates locality and updates
+  the row under lock, increments version, audits and invalidates old quotes.
+- `checkout_quotes`: `id`, `account_id`, `cart_id`, `cart_version`,
+  `address_id`, `address_version`, `settings_version`, `recipient`, `phone`,
+  `locality`, `address_detail`, `order_note`, `lines`, `subtotal_vnd`,
+  `shipping_fee_vnd`, `total_vnd`, `payment_method`, `fingerprint`, `issued_at`,
+  `expires_at`. `lines` is an immutable JSON array; the checkout owner must
+  define and consistently validate its canonical line snapshots including
+  SKU/product/category IDs, SKU/catalog versions, names, attributes,
+  quantities and prices. The fingerprint is lowercase SHA-256 over canonical
+  authoritative inputs including note. Expiry is exactly ten minutes after
+  issue. Runtime may insert/read, not update/delete quotes. Quote issuance
+  does not reserve inventory.
+- `orders`: `id`, unique opaque `code`, `account_id`, unique `quote_id`,
+  immutable receiver `recipient`, `phone`, `locality`, `address_detail`,
+  `order_note`, `subtotal_vnd`, `shipping_fee_vnd`, `total_vnd`,
+  `payment_method`, `created_at`, original `payment_deadline`; mutable
+  `status`, `version`, `updated_at`, `confirmed_at`, `completed_at`,
+  `cancelled_at`, `expired_at`. Deadline is exactly creation plus 15 minutes.
+  Runtime has column-limited UPDATE; lifecycle timestamps must be set once.
+  Checkout operation identity lives in `operation_keys`, with `result_ref`
+  equal to order ID; quote uniqueness is an additional guard, not a
+  replacement for the durable operation-key protocol.
+- `order_lines`: `id`, `order_id`, `sku_id`, `product_id`, `category_id`,
+  `product_name`, `category_name`, `sku_code`, `attributes`, `quantity`,
+  `unit_price_vnd`, `line_total_vnd`. Immutable and unique by order/SKU.
+  Snapshot values are copied from the accepted authoritative quote/catalog;
+  application checks sum of lines equals order subtotal.
+- `payment_obligations`: `id`, unique `order_id`, `amount_vnd`, `currency`,
+  `status`, nullable unique `settling_receipt_id`, `version`, `created_at`,
+  `updated_at`. Initial UNPAID, positive VND amount equals order total. M4
+  owns receipt evidence and the single UNPAID-to-SETTLED transition; the
+  receipt reference is deliberately not a foreign key until its table exists.
+- `reservations`: `id`, unique `order_line_id`, `quantity`, `status`,
+  `expires_at`, `version`, `created_at`, `updated_at`. Initial ACTIVE quantity
+  equals the line quantity and expiry equals the order's original deadline.
+  Transition exactly once to RELEASED or CONSUMED, never both. These
+  cross-table invariants and state transitions are command responsibilities.
+
+Serialize the operation key first. Coordinate with the existing M2 writers:
+lock affected categories, products and SKUs in UUID order, then cart, quote,
+settings and address as applicable; lock order/obligation before reservation
+and inventory balance rows sorted by SKU. Never lock a product or SKU after a
+balance. Under those locks revalidate ownership, versions, serviceability,
+prices, note/fingerprint, quote expiry and all availability. Create order,
+lines, obligation, reservations and `stock_movements` atomically, and clear
+only purchased cart lines while incrementing cart version. Use each reservation
+ID as `effect_ref` and `RESERVE`, `RELEASE` or `CONSUME` as `effect_type`;
+reserve `(0,+q)`, release `(0,-q)`, consume `(-q,-q)`. Lock the order before
+release/consume, guard ACTIVE, update balance and movement in the same
+transaction; preserve the original deadline even after payment. Audit,
+operation outcome and S11 outbox are part of the same transaction. Failed
+validation or audit must leave no partial effects. Neither schema nor SQL
+privileges enforce cross-table arithmetic, authorization, exact state
+transitions, or ledger reconciliation.
+
+`record_changes` retains the existing single commit-ordered allocator. It
+also accepts `order` and `order_line` UUID keys; journal each changed order at
+its current version and each newly inserted immutable line at version 1, in
+the same final batch as changed balances and movements. No cart, quote,
+settings, reservation or obligation is extracted. Extractor views are
+`order_projection(id, account_id, status, payment_method, subtotal_vnd,
+shipping_fee_vnd, total_vnd, version, created_at, updated_at, payment_deadline,
+confirmed_at, completed_at, cancelled_at, expired_at)` and
+`order_line_projection(id, order_id, sku_id, product_id, category_id, quantity,
+unit_price_vnd, line_total_vnd)`. Account IDs require downstream pseudonymization;
+views intentionally exclude all snapshots containing names, attributes,
+contacts, address or note. A05 requests historical names/attributes while this
+task prohibits free text in extracts: these candidate views favor privacy;
+integration owner must resolve the historical descriptive-dimension contract.
+M4 will add receipt/refund/shipment projections and lifecycle evidence.

@@ -50,6 +50,13 @@
       "when": 1795712753285,
       "tag": "0006_m3_cart",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795713127402,
+      "tag": "0007_m3_order",
+      "breakpoints": true
     }
   ]
 }
