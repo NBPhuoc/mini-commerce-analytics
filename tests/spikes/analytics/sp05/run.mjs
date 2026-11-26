@@ -9,6 +9,9 @@ const password = () => randomBytes(24).toString('hex');
 const adminPassword = password();
 const oltpPassword = password();
 const biPassword = password();
+const extractorPassword = password();
+const writerPassword = password();
+const publisherPassword = password();
 const warehouse = `sp05-warehouse-${suffix}`;
 const oltp = `sp05-oltp-${suffix}`;
 const containers = [];
@@ -39,6 +42,8 @@ async function start(name, secret) {
       name,
       '--platform',
       pins.images.postgres.platform,
+      '--tmpfs',
+      '/var/lib/postgresql/data:rw,size=256m',
       '-e',
       'POSTGRES_PASSWORD',
       '-p',
@@ -87,8 +92,6 @@ async function connect(port, user, secret, application_name) {
 }
 
 const sql = `
-CREATE ROLE bi LOGIN PASSWORD '${biPassword}';
-REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 CREATE SCHEMA raw;
 CREATE TABLE raw.private_customer (email text);
 INSERT INTO raw.private_customer VALUES ('synthetic@example.invalid');
@@ -96,7 +99,8 @@ CREATE SCHEMA ops;
 CREATE SCHEMA published;
 CREATE TABLE ops.versions (
   version uuid PRIMARY KEY, cutoff bigint NOT NULL, expected_count integer NOT NULL,
-  expected_total integer NOT NULL, state text NOT NULL CHECK (state IN ('candidate', 'published'))
+  expected_total integer NOT NULL, expected_hash text NOT NULL,
+  state text NOT NULL CHECK (state IN ('candidate', 'published'))
 );
 CREATE TABLE ops.rows (version uuid NOT NULL REFERENCES ops.versions, item text NOT NULL,
   amount integer NOT NULL, PRIMARY KEY (version, item));
@@ -126,13 +130,15 @@ CREATE VIEW published.current_version AS SELECT version, cutoff FROM ops.pointer
 GRANT USAGE ON SCHEMA published TO bi;
 GRANT SELECT ON ALL TABLES IN SCHEMA published TO bi;
 CREATE FUNCTION ops.publish(candidate uuid) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE c ops.versions%ROWTYPE; actual_count bigint; actual_total bigint; current_cutoff bigint;
+DECLARE c ops.versions%ROWTYPE; actual_count bigint; actual_total bigint; actual_hash text; current_cutoff bigint;
 BEGIN
   SELECT cutoff INTO current_cutoff FROM ops.pointer WHERE singleton FOR UPDATE;
   SELECT * INTO STRICT c FROM ops.versions WHERE version = candidate AND state = 'candidate' FOR UPDATE;
   IF c.cutoff <= current_cutoff THEN RAISE EXCEPTION 'stale publication cutoff'; END IF;
-  SELECT count(*), coalesce(sum(amount), 0) INTO actual_count, actual_total FROM ops.rows WHERE version = candidate;
-  IF actual_count <> c.expected_count OR actual_total <> c.expected_total THEN
+  SELECT count(*), coalesce(sum(amount), 0),
+    md5(coalesce(string_agg(json_build_array(item, amount)::text, E'\\n' ORDER BY item), ''))
+    INTO actual_count, actual_total, actual_hash FROM ops.rows WHERE version = candidate;
+  IF actual_count <> c.expected_count OR actual_total <> c.expected_total OR actual_hash <> c.expected_hash THEN
     RAISE EXCEPTION 'DQ mismatch';
   END IF;
   UPDATE ops.versions SET state = 'published' WHERE version = candidate;
@@ -141,12 +147,48 @@ BEGIN
   UPDATE ops.pointer SET version = candidate, cutoff = c.cutoff WHERE singleton;
 END $$;
 REVOKE ALL ON FUNCTION ops.publish(uuid) FROM PUBLIC;
-INSERT INTO ops.versions VALUES
-  ('${v1}', 100, 2, 30, 'candidate'), ('${bad}', 101, 2, 99, 'candidate'), ('${v2}', 102, 2, 70, 'candidate');
-INSERT INTO ops.rows VALUES
-  ('${v1}', 'alpha', 10), ('${v1}', 'beta', 20),
-  ('${bad}', 'alpha', 40), ('${bad}', 'beta', 20),
-  ('${v2}', 'alpha', 30), ('${v2}', 'beta', 40);
+`;
+
+async function snapshot(source, concurrentWrite = async () => {}) {
+  await source.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  const { rows: [cutoff] } = await source.query(
+    'SELECT max(revision)::int AS revision, transaction_timestamp() AS snapshot_time FROM merchant.journal',
+  );
+  await concurrentWrite();
+  const { rows: [manifest] } = await source.query(`
+    SELECT count(*)::int AS count, coalesce(sum(amount), 0)::int AS total,
+      md5(coalesce(string_agg(json_build_array(item, amount)::text, E'\\n' ORDER BY item), '')) AS hash
+    FROM merchant.items`);
+  const { rows } = await source.query('SELECT item, amount FROM merchant.items ORDER BY item');
+  await source.query('COMMIT');
+  return { cutoff, manifest, rows };
+}
+
+async function candidate(admin, version, source, rows = source.rows) {
+  await admin.query(
+    'INSERT INTO ops.versions VALUES ($1, $2, $3, $4, $5, $6)',
+    [version, source.cutoff.revision, source.manifest.count, source.manifest.total, source.manifest.hash, 'candidate'],
+  );
+  for (const row of rows) {
+    await admin.query('INSERT INTO ops.rows VALUES ($1, $2, $3)', [version, row.item, row.amount]);
+  }
+}
+
+const sourceSql = `
+CREATE ROLE extractor LOGIN PASSWORD '${extractorPassword}';
+CREATE ROLE source_writer LOGIN PASSWORD '${writerPassword}';
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+CREATE SCHEMA merchant;
+CREATE TABLE merchant.items (item text PRIMARY KEY, amount integer NOT NULL);
+CREATE TABLE merchant.journal (revision bigint PRIMARY KEY);
+INSERT INTO merchant.items VALUES ('alpha', 10), ('beta', 20);
+INSERT INTO merchant.journal VALUES (100);
+GRANT USAGE ON SCHEMA merchant TO extractor, source_writer;
+GRANT SELECT ON ALL TABLES IN SCHEMA merchant TO extractor;
+GRANT SELECT, UPDATE ON merchant.items TO source_writer;
+GRANT INSERT ON merchant.journal TO source_writer;
+CREATE SCHEMA private_data;
+CREATE TABLE private_data.secret (value text);
 `;
 
 async function expectDenied(promise) {
@@ -179,11 +221,26 @@ function exportCsv(version) {
 try {
   const analytics = await start(warehouse, adminPassword);
   const merchant = await start(oltp, oltpPassword);
-  const admin = analytics.client;
-  await merchant.client.query(
-    'CREATE SCHEMA merchant; CREATE TABLE merchant.orders (id integer); INSERT INTO merchant.orders VALUES (1)',
-  );
+  await merchant.client.query(sourceSql);
+  await analytics.client.query(`
+    CREATE ROLE bi LOGIN PASSWORD '${biPassword}';
+    CREATE ROLE publisher LOGIN PASSWORD '${publisherPassword}';
+    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+    GRANT CREATE ON DATABASE postgres TO publisher;
+  `);
+  const admin = await connect(analytics.port, 'publisher', publisherPassword, 'sp05-publisher');
   await admin.query(sql);
+  await analytics.client.query('REVOKE CREATE ON DATABASE postgres FROM publisher');
+  const source = await connect(merchant.port, 'extractor', extractorPassword, 'sp05-extractor');
+  const writer = await connect(merchant.port, 'source_writer', writerPassword, 'sp05-writer');
+  await expectDenied(source.query("UPDATE merchant.items SET amount = 0"));
+  await expectDenied(source.query('SELECT * FROM private_data.secret'));
+  await assert.rejects(connect(analytics.port, 'extractor', extractorPassword, 'sp05-source-denied'), (e) => e.code === '28P01');
+  const first = await snapshot(source);
+  assert.equal(first.cutoff.revision, 100);
+  assert.deepEqual(first.manifest.count, 2);
+  assert.equal(first.manifest.total, 30);
+  await candidate(admin, v1, first);
   const reader = await connect(analytics.port, 'bi', biPassword, 'sp05-reader');
   const other = await connect(analytics.port, 'bi', biPassword, 'sp05-other');
   await assert.rejects(
@@ -210,6 +267,24 @@ try {
   const oldState = [{ version: v1, cutoff: 100, total: 30, item_total: 30 }];
   const newState = [{ version: v2, cutoff: 102, total: 70, item_total: 70 }];
   assert.deepEqual(await current(reader), oldState);
+  await writer.query('BEGIN');
+  await writer.query("UPDATE merchant.items SET amount = CASE item WHEN 'alpha' THEN 30 ELSE 40 END");
+  await writer.query('INSERT INTO merchant.journal VALUES (102)');
+  await writer.query('COMMIT');
+  const second = await snapshot(source, async () => {
+    await writer.query('BEGIN');
+    await writer.query("UPDATE merchant.items SET amount = 999 WHERE item = 'alpha'");
+    await writer.query('INSERT INTO merchant.journal VALUES (103)');
+    await writer.query('COMMIT');
+    assert.deepEqual(await current(reader), oldState);
+  });
+  assert.equal(second.cutoff.revision, 102);
+  assert.equal(second.manifest.count, 2);
+  assert.equal(second.manifest.total, 70);
+  assert.deepEqual(second.rows, [{ item: 'alpha', amount: 30 }, { item: 'beta', amount: 40 }]);
+  assert.equal((await source.query('SELECT max(revision)::int AS revision FROM merchant.journal')).rows[0].revision, 103);
+  await candidate(admin, bad, second, [{ item: 'alpha', amount: 40 }, { item: 'beta', amount: 30 }]);
+  await candidate(admin, v2, second);
   await assert.rejects(
     admin.query('SELECT ops.publish($1)', [bad]),
     /DQ mismatch/,
@@ -229,7 +304,7 @@ try {
     /published rows immutable/,
   );
   console.log(
-    'PASS failed DQ preserves v1 and cutoff 100; published rows immutable',
+    'PASS same-cutoff hash mismatch preserves v1 and cutoff 100; published rows immutable',
   );
 
   await admin.query('BEGIN');
