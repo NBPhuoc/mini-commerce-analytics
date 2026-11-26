@@ -863,6 +863,10 @@ export interface components {
         CategoryInput: {
             name: string;
         };
+        CategoryPatch: {
+            name: string;
+            expectedVersion: components["schemas"]["Version"];
+        };
         CategoryActivation: {
             status: components["schemas"]["CategoryStatus"];
             expectedVersion: components["schemas"]["Version"];
@@ -1877,7 +1881,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CategoryInput"];
+                "application/json": components["schemas"]["CategoryPatch"];
             };
         };
         responses: {

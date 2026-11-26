@@ -147,7 +147,7 @@ try {
     { name: 'Synthetic' },
     key,
   );
-  assert.equal(replay.status, 200);
+  assert.equal(replay.status, 201);
   assert.deepEqual(replay.body, created.body);
   assert.equal(
     (await request(operator, '', 'POST', { name: 'Different' }, key)).body.code,
@@ -210,16 +210,29 @@ try {
     ).body.code,
     'CONFLICT',
   );
+  const renamed = await request(
+    operator,
+    `/${id}`,
+    'PATCH',
+    { name: 'Danh mục đã đổi', expectedVersion: '2' },
+    randomUUID(),
+  );
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.body.name, 'Danh mục đã đổi');
+  assert.equal(renamed.body.version, '3');
   const audit = await admin.query(
-    `SELECT count(*)::int AS n FROM merchant.audit_events WHERE entity_id=$1`,
+    `SELECT count(*) FILTER (WHERE outcome='SUCCEEDED')::int AS succeeded,
+            count(*) FILTER (WHERE outcome='DENIED')::int AS denied
+       FROM merchant.audit_events WHERE entity_id=$1`,
     [id],
   );
   const journal = await admin.query(
     `SELECT count(*)::int AS n FROM merchant.change_journal WHERE entity='category' AND entity_key=$1`,
     [id],
   );
-  assert.equal(audit.rows[0].n, 2);
-  assert.equal(journal.rows[0].n, 2);
+  assert.equal(audit.rows[0].succeeded, 3);
+  assert.equal(audit.rows[0].denied, 2);
+  assert.equal(journal.rows[0].n, 3);
   console.log(
     'M2 category authorization, replay, lifecycle and atomic journal passed',
   );
