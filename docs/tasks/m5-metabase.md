@@ -8,15 +8,15 @@ The fixed names make replay idempotent. A pre-existing data source with the same
 
 All values are process environment; credentials are never command-line arguments or emitted in output. The setup API origin is restricted to HTTP loopback.
 
-| Variable | Value |
-| --- | --- |
-| `METABASE_BASE_URL` | `http://127.0.0.1:<Metabase host endpoint port>` |
-| `METABASE_ADMIN_EMAIL` | Existing local Metabase operator email |
-| `METABASE_ADMIN_PASSWORD` | Existing local operator password, secret |
-| `ANALYTICS_BI_HOST` | Analytics PostgreSQL host reachable from the setup executable |
-| `ANALYTICS_BI_PORT` | Analytics PostgreSQL host endpoint port |
-| `ANALYTICS_BI_DBNAME` | Analytics database name from Dagster code's `ANALYTICS_DATABASE_URL` |
-| `ANALYTICS_BI_PASSWORD` | Aspire `analytics-bi-password` parameter, secret |
+| Variable                  | Value                                                                |
+| ------------------------- | -------------------------------------------------------------------- |
+| `METABASE_BASE_URL`       | `http://127.0.0.1:<Metabase host endpoint port>`                     |
+| `METABASE_ADMIN_EMAIL`    | Existing local Metabase operator email                               |
+| `METABASE_ADMIN_PASSWORD` | Existing local operator password, secret                             |
+| `ANALYTICS_BI_HOST`       | Analytics PostgreSQL host reachable from the setup executable        |
+| `ANALYTICS_BI_PORT`       | Analytics PostgreSQL host endpoint port                              |
+| `ANALYTICS_BI_DBNAME`     | Analytics database name from Dagster code's `ANALYTICS_DATABASE_URL` |
+| `ANALYTICS_BI_PASSWORD`   | Aspire `analytics-bi-password` parameter, secret                     |
 
 The current `infra/full/register.mts` owns the Metabase and analytics resources. Root wiring should register this setup as a one-shot Node executable after Metabase and the published pipeline are ready, pass its host-mapped Metabase endpoint and analytics host/port/database, and resolve only the two passwords from Aspire secret parameters. Do not put secrets in executable arguments, checked-in env files, logs, or the public dashboard. Avoid AppHost root or merchant-auth changes in this scoped handoff; the integration owner owns resource dependencies and environment references. Existing Metabase configuration must keep `MB_ENABLE_PUBLIC_SHARING=false`, `MB_ENABLE_EMBEDDING=false`, and local session authentication enabled.
 

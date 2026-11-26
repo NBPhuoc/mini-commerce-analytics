@@ -128,6 +128,10 @@ export async function registerFull(
       url('analytics_publisher', publisherPassword, database),
     )
     .withEnvironment('MEC_CUSTOMER_HMAC_KEY', customerKey)
+    .withEnvironment(
+      'MEC_DAGSTER_SCHEDULE',
+      recoveryRunId || postgresArgs.length ? 'stopped' : 'running',
+    )
     .waitForCompletion(sourceReady)
     .withEndpoint({ name: 'grpc', targetPort: 4000 });
   const codeEndpoint = code.getEndpoint('grpc');

@@ -19,6 +19,8 @@ const suites = {
   ],
   'm4-provider': ['tests/integration/m4-provider-live/run.mjs'],
   'm4-commerce': ['tests/integration/m4-commerce/run.mjs'],
+  'm4-browser': ['tests/e2e/m4/hosted.mjs'],
+  'm4-exceptions': ['tests/integration/m4-live-exceptions/run.mjs'],
   'm5-full': ['tests/integration/m5-live/run.mjs'],
 };
 const suite = process.argv[2];
@@ -35,6 +37,9 @@ const env = {
   MEC_S3_VOLUME: volume,
   MEC_TEST_MEMORY_STORAGE: process.env.MEC_TEST_MEMORY_STORAGE ?? '1',
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
+  MEC_TEST_PROVIDER_SECRET:
+    suite === 'm4-exceptions' ? randomBytes(32).toString('hex') : '',
+  MERCHANT_JOB_POLL_MS: '1000',
   MEC_DEMO_MOCK_SESSION_WRITER: randomBytes(32).toString('hex'),
   MEC_DEMO_MOCK_TRANSACTION_READER: randomBytes(32).toString('hex'),
 };
@@ -73,10 +78,20 @@ assert(!volumes.includes(volume), 'The test volume already exists');
 
 const services = ['storefront', 'admin', 'merchant-api', 'mailpit'];
 const jobs = ['demo-admin-init'];
-if (['m2', 'm3', 'm4-commerce', 'm5-full'].includes(suite)) {
+if (
+  [
+    'm2',
+    'm3',
+    'm4-commerce',
+    'm4-browser',
+    'm4-exceptions',
+    'm5-full',
+  ].includes(suite)
+) {
   services.push('object-storage');
   jobs.push('object-storage-init');
 }
+if (suite === 'm4-exceptions') services.push('merchant-worker');
 if (full) {
   services.push('dagster-web', 'metabase');
   jobs.push('analytics-init');

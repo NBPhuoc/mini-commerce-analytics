@@ -31,12 +31,25 @@ const inMemoryTestStorage = process.env.MEC_TEST_MEMORY_STORAGE === '1';
 if (
   inMemoryTestStorage &&
   (recoveryRunId ||
-    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m5-full)-[0-9a-f]{24}$/u.test(
+    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m5-full)-[0-9a-f]{24}$/u.test(
       process.env.MEC_S3_VOLUME ?? '',
     ))
 ) {
   throw new Error(
     'In-memory storage is limited to isolated acceptance suites.',
+  );
+}
+const testerSecret = process.env.MEC_TEST_PROVIDER_SECRET;
+if (
+  testerSecret &&
+  (!inMemoryTestStorage ||
+    !/^mec-rustfs-m4-exceptions-[0-9a-f]{24}$/u.test(
+      process.env.MEC_S3_VOLUME ?? '',
+    ) ||
+    !/^[0-9a-f]{64}$/u.test(testerSecret))
+) {
+  throw new Error(
+    'Mock tester controls require the isolated provider exception fixture.',
   );
 }
 const postgresArgs = inMemoryTestStorage
@@ -256,8 +269,17 @@ const demoAdminInit = await builder
   .withEnvironment('MEC_DEMO_ADMIN_PASSWORD', demoAdminPassword)
   .waitForCompletion(migrate);
 
+if (testerSecret) {
+  const credential = await builder.addParameter('mock-tester-secret', {
+    value: testerSecret,
+    secret: true,
+  });
+  await merchantApi
+    .withEnvironment('MOCK_TESTER_ENABLED', 'true')
+    .withEnvironment('MOCK_TESTER_SECRET', credential);
+}
 await merchantApi
-  .withEnvironment('APP_ENV', 'development')
+  .withEnvironment('APP_ENV', testerSecret ? 'test' : 'development')
   .withEnvironment('MERCHANT_ORDER_JOBS_TOKEN', orderJobsToken)
   .withEnvironment(
     'MOCK_RUNTIME_DATABASE_URL',

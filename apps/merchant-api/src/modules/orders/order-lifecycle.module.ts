@@ -298,8 +298,16 @@ async function release(
         [order.id],
       );
       changes[0]!.version = next.rows[0].version;
-      await businessEvent(client, order.id, next.rows[0].version, 'ReservationReleased',
-        actorId, serviceId, correlation, { orderLineId: r.order_line_id, reservationId: r.id });
+      await businessEvent(
+        client,
+        order.id,
+        next.rows[0].version,
+        'ReservationReleased',
+        actorId,
+        serviceId,
+        correlation,
+        { orderLineId: r.order_line_id, reservationId: r.id },
+      );
     }
   }
   const action = target === 'EXPIRED' ? 'order.expire' : 'order.cancel';
@@ -326,10 +334,23 @@ async function release(
     if (!refund.rowCount) checkoutError('INVALID_TRANSITION', 409);
     await client.query(
       "INSERT INTO merchant.audit_events (actor_id,action,entity_type,entity_id,outcome,after_state,correlation_id) VALUES ($1,'refund.require','refund',$2,'SUCCESS',$3,$4)",
-      [actorId, refund.rows[0].id, JSON.stringify({ status: 'REQUIRED' }), correlation],
+      [
+        actorId,
+        refund.rows[0].id,
+        JSON.stringify({ status: 'REQUIRED' }),
+        correlation,
+      ],
     );
-    await businessEvent(client, order.id, changes[0]!.version as string, 'RefundRequired',
-      actorId, serviceId, correlation, { receiptId, refundId: refund.rows[0].id });
+    await businessEvent(
+      client,
+      order.id,
+      changes[0]!.version as string,
+      'RefundRequired',
+      actorId,
+      serviceId,
+      correlation,
+      { receiptId, refundId: refund.rows[0].id },
+    );
   }
   const event = await client.query(
     'INSERT INTO merchant.business_events (event_type,event_version,order_id,aggregate_version,actor_id,service_id,occurred_at,correlation_id) VALUES ($1,1,$2,$3,$4,$5,$6,$7) RETURNING id',
@@ -350,16 +371,32 @@ async function release(
   return changes;
 }
 async function businessEvent(
-  client: PoolClient, orderId: string, orderVersion: string, type: string,
-  actorId: string | null, serviceId: string | null, correlation: string,
+  client: PoolClient,
+  orderId: string,
+  orderVersion: string,
+  type: string,
+  actorId: string | null,
+  serviceId: string | null,
+  correlation: string,
   payload: Record<string, string> = {},
 ) {
   const event = await client.query(
     `INSERT INTO merchant.business_events (event_type,event_version,order_id,aggregate_version,payload,actor_id,service_id,occurred_at,correlation_id)
      VALUES ($1,1,$2,$3,$4::jsonb,$5,$6,clock_timestamp(),$7) RETURNING id`,
-    [type, orderId, orderVersion, JSON.stringify(payload), actorId, serviceId, correlation],
+    [
+      type,
+      orderId,
+      orderVersion,
+      JSON.stringify(payload),
+      actorId,
+      serviceId,
+      correlation,
+    ],
   );
-  await client.query('INSERT INTO merchant.business_event_deliveries (event_id) VALUES ($1)', [event.rows[0].id]);
+  await client.query(
+    'INSERT INTO merchant.business_event_deliveries (event_id) VALUES ($1)',
+    [event.rows[0].id],
+  );
 }
 async function journal(client: PoolClient, changes: Change[]) {
   await client.query(
@@ -510,10 +547,18 @@ export class OrderLifecycleService {
           'SELECT status,settling_receipt_id FROM merchant.payment_obligations WHERE order_id=$1 FOR UPDATE',
           [orderId],
         );
-        const paid = order.status === 'AWAITING_CONFIRMATION' &&
-          obligation.rows[0]?.status === 'SETTLED' && obligation.rows[0]?.settling_receipt_id;
-        if (!obligation.rowCount || (!paid &&
-          !(order.status === 'AWAITING_PAYMENT' && obligation.rows[0].status === 'UNPAID')))
+        const paid =
+          order.status === 'AWAITING_CONFIRMATION' &&
+          obligation.rows[0]?.status === 'SETTLED' &&
+          obligation.rows[0]?.settling_receipt_id;
+        if (
+          !obligation.rowCount ||
+          (!paid &&
+            !(
+              order.status === 'AWAITING_PAYMENT' &&
+              obligation.rows[0].status === 'UNPAID'
+            ))
+        )
           checkoutError('INVALID_TRANSITION', 409);
         if (paid) {
           const shipment = await client.query(
@@ -584,7 +629,10 @@ export class OrderLifecycleService {
             key,
             fingerprint,
             orderId,
-            JSON.stringify({ version: response.version, paymentStatus: response.paymentStatus }),
+            JSON.stringify({
+              version: response.version,
+              paymentStatus: response.paymentStatus,
+            }),
           ],
         );
         await journal(client, changes);
@@ -642,8 +690,11 @@ export class OrderLifecycleService {
       );
       await client.query('COMMIT');
       return rows.rows.map((row) => ({
-        id: row.id, orderId: row.order_id, reason: row.request_reason,
-        createdAt: row.created_at.toISOString(), orderVersion: row.order_version,
+        id: row.id,
+        orderId: row.order_id,
+        reason: row.request_reason,
+        createdAt: row.created_at.toISOString(),
+        orderVersion: row.order_version,
       }));
     } catch (error) {
       await client.query('ROLLBACK');
@@ -653,32 +704,50 @@ export class OrderLifecycleService {
     }
   }
   async cancellationRequest(
-    actor: Actor, orderId: string, requestId: string | null, key: string,
-    input: CancelInput, decision: 'request' | 'approve' | 'reject',
+    actor: Actor,
+    orderId: string,
+    requestId: string | null,
+    key: string,
+    input: CancelInput,
+    decision: 'request' | 'approve' | 'reject',
   ) {
     id(orderId);
     id(key);
     if (requestId) id(requestId);
     if (!input.reason) checkoutError('INVALID_INPUT', 400);
-    const action = decision === 'request' ? 'order.requestCancellation' : `cancellation.${decision}`;
+    const action =
+      decision === 'request'
+        ? 'order.requestCancellation'
+        : `cancellation.${decision}`;
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify({ orderId, requestId, ...input })).digest('hex');
+      .update(JSON.stringify({ orderId, requestId, ...input }))
+      .digest('hex');
     const client = await this.db().connect();
     let committed = false;
     try {
       await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
-        [`${actor.accountId}:${action}:${key}`]);
-      await authorize(client, actor, decision === 'request' ? ['CUSTOMER'] : ['ADMIN']);
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+        [`${actor.accountId}:${action}:${key}`],
+      );
+      await authorize(
+        client,
+        actor,
+        decision === 'request' ? ['CUSTOMER'] : ['ADMIN'],
+      );
       const existing = await client.query(
         'SELECT fingerprint,outcome,result_body FROM merchant.operation_keys WHERE actor_id=$1 AND action=$2 AND key=$3',
         [actor.accountId, action, key],
       );
       if (existing.rowCount) {
         const saved = existing.rows[0];
-        if (saved.fingerprint !== fingerprint) checkoutError('IDEMPOTENCY_CONFLICT', 409);
+        if (saved.fingerprint !== fingerprint)
+          checkoutError('IDEMPOTENCY_CONFLICT', 409);
         if (saved.outcome !== 'SUCCESS')
-          throw new HttpException(saved.result_body.response, saved.result_body.status);
+          throw new HttpException(
+            saved.result_body.response,
+            saved.result_body.status,
+          );
         await client.query('COMMIT');
         committed = true;
         return saved.result_body;
@@ -695,19 +764,28 @@ export class OrderLifecycleService {
           'SELECT status,settling_receipt_id FROM merchant.payment_obligations WHERE order_id=$1 FOR UPDATE',
           [orderId],
         );
-        if (!['CONFIRMED', 'PROCESSING'].includes(order.status) ||
-            obligation.rows[0]?.status !== 'SETTLED' || !obligation.rows[0]?.settling_receipt_id)
+        if (
+          !['CONFIRMED', 'PROCESSING'].includes(order.status) ||
+          obligation.rows[0]?.status !== 'SETTLED' ||
+          !obligation.rows[0]?.settling_receipt_id
+        )
           checkoutError('INVALID_TRANSITION', 409);
-        if (order.version !== input.expectedVersion) checkoutError('CONFLICT', 409);
+        if (order.version !== input.expectedVersion)
+          checkoutError('CONFLICT', 409);
         const shipment = await client.query(
-          'SELECT status FROM merchant.shipments WHERE order_id=$1 FOR UPDATE', [orderId],
+          'SELECT status FROM merchant.shipments WHERE order_id=$1 FOR UPDATE',
+          [orderId],
         );
-        if (!shipment.rowCount || !(order.status === 'CONFIRMED'
-          ? shipment.rows[0].status === 'NOT_PREPARED'
-          : ['PREPARING', 'PACKED'].includes(shipment.rows[0].status)))
+        if (
+          !shipment.rowCount ||
+          !(order.status === 'CONFIRMED'
+            ? shipment.rows[0].status === 'NOT_PREPARED'
+            : ['PREPARING', 'PACKED'].includes(shipment.rows[0].status))
+        )
           checkoutError('INVALID_TRANSITION', 409);
         const pending = await client.query(
-          "SELECT id FROM merchant.cancellation_requests WHERE order_id=$1 AND status='PENDING' FOR UPDATE", [orderId],
+          "SELECT id FROM merchant.cancellation_requests WHERE order_id=$1 AND status='PENDING' FOR UPDATE",
+          [orderId],
         );
         let cancellationId: string;
         let changes: Change[];
@@ -724,48 +802,119 @@ export class OrderLifecycleService {
           cancellationId = pending.rows[0].id;
           await client.query(
             'UPDATE merchant.cancellation_requests SET status=$2,decided_by=$3,decision_reason=$4,decided_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE id=$1',
-            [cancellationId, decision === 'approve' ? 'APPROVED' : 'REJECTED', actor.accountId, input.reason],
+            [
+              cancellationId,
+              decision === 'approve' ? 'APPROVED' : 'REJECTED',
+              actor.accountId,
+              input.reason,
+            ],
           );
         }
         const correlation = randomUUID();
         if (decision === 'approve') {
-          changes = await release(client, order, actor.accountId, null, actor.accountId,
-            input.reason, 'CANCELLED', obligation.rows[0].settling_receipt_id, correlation);
+          changes = await release(
+            client,
+            order,
+            actor.accountId,
+            null,
+            actor.accountId,
+            input.reason,
+            'CANCELLED',
+            obligation.rows[0].settling_receipt_id,
+            correlation,
+          );
         } else {
           const updated = await client.query(
-            'UPDATE merchant.orders SET version=version+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING version::text', [orderId],
+            'UPDATE merchant.orders SET version=version+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING version::text',
+            [orderId],
           );
-          changes = [{ entity: 'order', entity_key: orderId, version: updated.rows[0].version, op: 'upsert' }];
+          changes = [
+            {
+              entity: 'order',
+              entity_key: orderId,
+              version: updated.rows[0].version,
+              op: 'upsert',
+            },
+          ];
         }
-        const status = decision === 'request' ? 'PENDING' : decision === 'approve' ? 'APPROVED' : 'REJECTED';
+        const status =
+          decision === 'request'
+            ? 'PENDING'
+            : decision === 'approve'
+              ? 'APPROVED'
+              : 'REJECTED';
         await client.query(
           "INSERT INTO merchant.audit_events (actor_id,action,entity_type,entity_id,outcome,reason,before_state,after_state,correlation_id) VALUES ($1,$2,'cancellation_request',$3,'SUCCESS',$4,$5,$6,$7)",
-          [actor.accountId, action, cancellationId, input.reason,
-            JSON.stringify({ status: decision === 'request' ? null : 'PENDING' }),
-            JSON.stringify({ status }), correlation],
+          [
+            actor.accountId,
+            action,
+            cancellationId,
+            input.reason,
+            JSON.stringify({
+              status: decision === 'request' ? null : 'PENDING',
+            }),
+            JSON.stringify({ status }),
+            correlation,
+          ],
         );
-        await businessEvent(client, orderId, changes[0]!.version as string,
-          decision === 'request' ? 'CancellationRequested' : decision === 'approve' ? 'CancellationApproved' : 'CancellationRejected',
-          actor.accountId, null, correlation);
-        const result = { id: cancellationId, orderId, status, orderVersion: changes[0]!.version };
+        await businessEvent(
+          client,
+          orderId,
+          changes[0]!.version as string,
+          decision === 'request'
+            ? 'CancellationRequested'
+            : decision === 'approve'
+              ? 'CancellationApproved'
+              : 'CancellationRejected',
+          actor.accountId,
+          null,
+          correlation,
+        );
+        const result = {
+          id: cancellationId,
+          orderId,
+          status,
+          orderVersion: changes[0]!.version,
+        };
         await client.query(
           "INSERT INTO merchant.operation_keys (actor_id,action,key,fingerprint,outcome,result_ref,result_body) VALUES ($1,$2,$3,$4,'SUCCESS',$5,$6::jsonb)",
-          [actor.accountId, action, key, fingerprint, cancellationId, JSON.stringify(result)],
+          [
+            actor.accountId,
+            action,
+            key,
+            fingerprint,
+            cancellationId,
+            JSON.stringify(result),
+          ],
         );
         await journal(client, changes);
         await client.query('COMMIT');
         committed = true;
         return result;
       } catch (error) {
-        if (!(error instanceof HttpException) || error.getStatus() >= 500) throw error;
+        if (!(error instanceof HttpException) || error.getStatus() >= 500)
+          throw error;
         const response = error.getResponse();
-        if (!response || typeof response !== 'object' || !('code' in response) ||
-            typeof response.code !== 'string' || response.code === 'PAYMENT_PENDING') throw error;
+        if (
+          !response ||
+          typeof response !== 'object' ||
+          !('code' in response) ||
+          typeof response.code !== 'string' ||
+          response.code === 'PAYMENT_PENDING'
+        )
+          throw error;
         await client.query('ROLLBACK TO SAVEPOINT command');
         await client.query(
           'INSERT INTO merchant.operation_keys (actor_id,action,key,fingerprint,outcome,result_ref,result_body) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)',
-          [actor.accountId, action, key, fingerprint, response.code, randomUUID(),
-            JSON.stringify({ response, status: error.getStatus() })],
+          [
+            actor.accountId,
+            action,
+            key,
+            fingerprint,
+            response.code,
+            randomUUID(),
+            JSON.stringify({ response, status: error.getStatus() }),
+          ],
         );
         await client.query('COMMIT');
         committed = true;
@@ -892,8 +1041,14 @@ class OwnedOrdersController {
     @Param('orderId') orderId: string,
     @Body() body: unknown,
   ) {
-    return this.service.cancellationRequest(await this.identity.authenticate(auth),
-      orderId, null, key, cancelInput(body, true), 'request');
+    return this.service.cancellationRequest(
+      await this.identity.authenticate(auth),
+      orderId,
+      null,
+      key,
+      cancelInput(body, true),
+      'request',
+    );
   }
 }
 @Controller('api/v1/admin/orders')
@@ -916,8 +1071,12 @@ class AdminOrdersController {
   }
   @Get('cancellation-requests/pending')
   @Header('Cache-Control', 'no-store')
-  async pendingCancellations(@Headers('authorization') auth: string | undefined) {
-    return this.service.pendingCancellations(await this.identity.authenticate(auth));
+  async pendingCancellations(
+    @Headers('authorization') auth: string | undefined,
+  ) {
+    return this.service.pendingCancellations(
+      await this.identity.authenticate(auth),
+    );
   }
   @Get(':orderId')
   @Header('Cache-Control', 'no-store')
@@ -959,9 +1118,16 @@ class AdminOrdersController {
     @Param('decision') decision: string,
     @Body() body: unknown,
   ) {
-    if (decision !== 'approve' && decision !== 'reject') checkoutError('INVALID_INPUT', 400);
-    return this.service.cancellationRequest(await this.identity.authenticate(auth),
-      orderId, requestId, key, cancelInput(body, true), decision);
+    if (decision !== 'approve' && decision !== 'reject')
+      checkoutError('INVALID_INPUT', 400);
+    return this.service.cancellationRequest(
+      await this.identity.authenticate(auth),
+      orderId,
+      requestId,
+      key,
+      cancelInput(body, true),
+      decision,
+    );
   }
 }
 @Module({

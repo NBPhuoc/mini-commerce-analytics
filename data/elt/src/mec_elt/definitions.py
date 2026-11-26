@@ -1,6 +1,8 @@
 """Dagster jobs for the synthetic runtime check and merchant analytics."""
 
-from dagster import Config, Definitions, ScheduleDefinition, job, op
+import os
+
+from dagster import Config, DefaultScheduleStatus, Definitions, ScheduleDefinition, job, op
 
 from mec_elt.pipeline import run_pipeline
 
@@ -33,6 +35,9 @@ def operational_pipeline_job() -> None:
 operational_pipeline_schedule = ScheduleDefinition(
     job=operational_pipeline_job, cron_schedule="*/15 * * * *",
     execution_timezone="UTC",
+    default_status=(DefaultScheduleStatus.STOPPED
+                    if os.environ.get("MEC_DAGSTER_SCHEDULE") == "stopped"
+                    else DefaultScheduleStatus.RUNNING),
 )
 
 

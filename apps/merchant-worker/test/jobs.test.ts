@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { isLoopbackHttpUrl, notificationMessageId } from '../src/jobs.service.js';
+import {
+  isLoopbackHttpUrl,
+  notificationMessageId,
+} from '../src/jobs.service.js';
 
 describe('M4 worker destination and notification identity', () => {
   it.each([

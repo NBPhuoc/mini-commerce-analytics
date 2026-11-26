@@ -42,7 +42,9 @@ async function drill(path, business) {
     if (business) await seedBusiness(from);
     const serviceEvidence = await seedServices(from, marker, operatorPassword);
     const recoveryPoint = business ? new Date() : undefined;
-    const expectedBusiness = business ? await businessSnapshot(from) : undefined;
+    const expectedBusiness = business
+      ? await businessSnapshot(from)
+      : undefined;
     const postgres = await backupPostgres(from);
     const object = await backupStorage(from, marker);
     await verifyStorage(from, marker, object);
@@ -88,11 +90,18 @@ async function drill(path, business) {
       const elapsed = performance.now() - incidentClock;
       const rpoUpperBound = incident - recoveryPoint;
       assert(rpoUpperBound >= 0, 'wall clock moved backwards during backup');
-      console.log(`Fixture recovery point lower bound UTC: ${recoveryPoint.toISOString()}`);
+      console.log(
+        `Fixture recovery point lower bound UTC: ${recoveryPoint.toISOString()}`,
+      );
       console.log(`Fixture incident UTC: ${incident.toISOString()}`);
       console.log(`Fixture verified readiness UTC: ${ready.toISOString()}`);
-      console.log(`Fixture RPO upper bound: ${rpoUpperBound} ms; restore wall clock: ${elapsed.toFixed(0)} ms`);
-      assert(rpoUpperBound <= 24 * 60 * 60 * 1000, 'fixture RPO exceeds 24 hours');
+      console.log(
+        `Fixture RPO upper bound: ${rpoUpperBound} ms; restore wall clock: ${elapsed.toFixed(0)} ms`,
+      );
+      assert(
+        rpoUpperBound <= 24 * 60 * 60 * 1000,
+        'fixture RPO exceeds 24 hours',
+      );
       assert(elapsed <= 4 * 60 * 60 * 1000, 'fixture RTO exceeds 4 hours');
 
       // Restore the same verified pre-change archive into another fresh graph;
@@ -103,14 +112,20 @@ async function drill(path, business) {
       await verifyFreshPostgres(reverted, backup.marker);
       await verifyFreshStorage(reverted, backup.marker);
       await verifyFreshServices(reverted, backup.serviceEvidence);
-      await reverted.restoreWithServicesStopped(() => restorePostgres(reverted, backup.files));
+      await reverted.restoreWithServicesStopped(() =>
+        restorePostgres(reverted, backup.files),
+      );
       await restoreStorage(reverted, backup.marker, backup.files.object);
       await verifyPostgres(reverted, backup.marker);
       await verifyStorage(reverted, backup.marker, backup.files.object);
       await verifyServices(reverted, backup.serviceEvidence, operatorPassword);
       assert.deepEqual(await businessSnapshot(reverted), expectedBusiness);
-      console.log('Safe rollback by independent restore matched the captured business snapshot');
-      console.log('Not verified: scheduled retention, pending provider replay, product media, production writer coordination, pipeline resume and owner signoff.');
+      console.log(
+        'Safe rollback by independent restore matched the captured business snapshot',
+      );
+      console.log(
+        'Not verified: scheduled retention, pending provider replay, product media, production writer coordination, pipeline resume and owner signoff.',
+      );
     }
     console.log(
       'Recovered database owners and grants, private object bytes, successful Dagster run and Metabase collection',
@@ -130,7 +145,8 @@ async function drill(path, business) {
 
 const args = process.argv.slice(2);
 assert(
-  args.length === 1 && ['--isolated-fixture', '--business-recovery'].includes(args[0]),
+  args.length === 1 &&
+    ['--isolated-fixture', '--business-recovery'].includes(args[0]),
   'explicit --isolated-fixture or --business-recovery required',
 );
 const business = args[0] === '--business-recovery';

@@ -63,17 +63,50 @@ const commands = {
     shipmentTo: 'DELIVERED',
     event: 'OrderCompleted',
   },
-  fail: { action: 'shipment.fail', orderFrom: 'IN_FULFILLMENT', orderTo: 'DELIVERY_EXCEPTION', shipmentFrom: 'HANDED_OVER', shipmentTo: 'FAILED', event: 'ShipmentFailed' },
-  retry: { action: 'shipment.retry', orderFrom: 'DELIVERY_EXCEPTION', orderTo: 'IN_FULFILLMENT', shipmentFrom: 'FAILED', shipmentTo: 'HANDED_OVER', event: 'ShipmentRetried' },
-  inspect: { action: 'return.inspect', orderFrom: 'DELIVERY_EXCEPTION', orderTo: 'DELIVERY_EXCEPTION', shipmentFrom: 'FAILED', shipmentTo: 'FAILED', event: 'ReturnInspected' },
-  close: { action: 'return.close', orderFrom: 'DELIVERY_EXCEPTION', orderTo: 'CANCELLED', shipmentFrom: 'RETURN_RECEIVED', shipmentTo: 'RETURN_RECEIVED', event: 'OrderCancelled' },
+  fail: {
+    action: 'shipment.fail',
+    orderFrom: 'IN_FULFILLMENT',
+    orderTo: 'DELIVERY_EXCEPTION',
+    shipmentFrom: 'HANDED_OVER',
+    shipmentTo: 'FAILED',
+    event: 'ShipmentFailed',
+  },
+  retry: {
+    action: 'shipment.retry',
+    orderFrom: 'DELIVERY_EXCEPTION',
+    orderTo: 'IN_FULFILLMENT',
+    shipmentFrom: 'FAILED',
+    shipmentTo: 'HANDED_OVER',
+    event: 'ShipmentRetried',
+  },
+  inspect: {
+    action: 'return.inspect',
+    orderFrom: 'DELIVERY_EXCEPTION',
+    orderTo: 'DELIVERY_EXCEPTION',
+    shipmentFrom: 'FAILED',
+    shipmentTo: 'FAILED',
+    event: 'ReturnInspected',
+  },
+  close: {
+    action: 'return.close',
+    orderFrom: 'DELIVERY_EXCEPTION',
+    orderTo: 'CANCELLED',
+    shipmentFrom: 'RETURN_RECEIVED',
+    shipmentTo: 'RETURN_RECEIVED',
+    event: 'OrderCancelled',
+  },
 } as const;
 type Command = keyof typeof commands;
 type Input = {
   expectedVersion: string;
   trackingRef: string | null;
   reason: string | null;
-  lines: { orderLineId: string; sellableQuantity: number; unsellableQuantity: number; reason: string }[];
+  lines: {
+    orderLineId: string;
+    sellableQuantity: number;
+    unsellableQuantity: number;
+    reason: string;
+  }[];
 };
 type Change = {
   entity: string;
@@ -117,25 +150,56 @@ function parseInput(value: unknown, command: Command): Input {
     checkoutError('INVALID_INPUT', 400);
   const lines: Input['lines'] = [];
   if (command === 'inspect') {
-    if (!Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 50)
+    if (
+      !Array.isArray(body.lines) ||
+      body.lines.length < 1 ||
+      body.lines.length > 50
+    )
       checkoutError('INVALID_INPUT', 400);
     for (const item of body.lines) {
-      if (!item || typeof item !== 'object' || Array.isArray(item) ||
-          Object.keys(item).some((key) => !['orderLineId', 'sellableQuantity', 'unsellableQuantity', 'reason'].includes(key)))
+      if (
+        !item ||
+        typeof item !== 'object' ||
+        Array.isArray(item) ||
+        Object.keys(item).some(
+          (key) =>
+            ![
+              'orderLineId',
+              'sellableQuantity',
+              'unsellableQuantity',
+              'reason',
+            ].includes(key),
+        )
+      )
         checkoutError('INVALID_INPUT', 400);
       const orderLineId = identifier(item.orderLineId);
       const sellableQuantity = item.sellableQuantity;
       const unsellableQuantity = item.unsellableQuantity;
-      if (!Number.isInteger(sellableQuantity) || !Number.isInteger(unsellableQuantity) ||
-          sellableQuantity < 0 || unsellableQuantity < 0 || sellableQuantity > 99 ||
-          unsellableQuantity > 99 || sellableQuantity + unsellableQuantity < 1 ||
-          typeof item.reason !== 'string')
+      if (
+        !Number.isInteger(sellableQuantity) ||
+        !Number.isInteger(unsellableQuantity) ||
+        sellableQuantity < 0 ||
+        unsellableQuantity < 0 ||
+        sellableQuantity > 99 ||
+        unsellableQuantity > 99 ||
+        sellableQuantity + unsellableQuantity < 1 ||
+        typeof item.reason !== 'string'
+      )
         checkoutError('INVALID_INPUT', 400);
       const lineReason = item.reason.normalize('NFC').trim();
-      if (!lineReason || [...lineReason].length > 500 || /[\p{Cc}\p{Cf}]/u.test(lineReason) ||
-          lines.some((line) => line.orderLineId === orderLineId))
+      if (
+        !lineReason ||
+        [...lineReason].length > 500 ||
+        /[\p{Cc}\p{Cf}]/u.test(lineReason) ||
+        lines.some((line) => line.orderLineId === orderLineId)
+      )
         checkoutError('INVALID_INPUT', 400);
-      lines.push({ orderLineId, sellableQuantity, unsellableQuantity, reason: lineReason });
+      lines.push({
+        orderLineId,
+        sellableQuantity,
+        unsellableQuantity,
+        reason: lineReason,
+      });
     }
     lines.sort((a, b) => a.orderLineId.localeCompare(b.orderLineId));
   }
@@ -252,10 +316,34 @@ export class FulfillmentService {
       await client.query('COMMIT');
       const row = order.rows[0];
       return {
-        orderId, status: row.status, version: row.version,
-        shipment: row.shipment_id ? { id: row.shipment_id, status: row.shipment_status, handedOverAt: row.handed_over_at, deliveredAt: row.delivered_at } : null,
-        lines: lines.rows.map((l) => ({ orderLineId: l.id, skuId: l.sku_id, skuCode: l.sku_code, productName: l.product_name, quantity: l.quantity, sellableQuantity: l.sellable, unsellableQuantity: l.unsellable })),
-        inspections: inspections.rows.map((i) => ({ id: i.id, inspectedAt: i.inspected_at, orderLineId: i.order_line_id, sellableQuantity: i.sellable_quantity, unsellableQuantity: i.unsellable_quantity, reason: i.reason })),
+        orderId,
+        status: row.status,
+        version: row.version,
+        shipment: row.shipment_id
+          ? {
+              id: row.shipment_id,
+              status: row.shipment_status,
+              handedOverAt: row.handed_over_at,
+              deliveredAt: row.delivered_at,
+            }
+          : null,
+        lines: lines.rows.map((l) => ({
+          orderLineId: l.id,
+          skuId: l.sku_id,
+          skuCode: l.sku_code,
+          productName: l.product_name,
+          quantity: l.quantity,
+          sellableQuantity: l.sellable,
+          unsellableQuantity: l.unsellable,
+        })),
+        inspections: inspections.rows.map((i) => ({
+          id: i.id,
+          inspectedAt: i.inspected_at,
+          orderLineId: i.order_line_id,
+          sellableQuantity: i.sellable_quantity,
+          unsellableQuantity: i.unsellable_quantity,
+          reason: i.reason,
+        })),
       };
     } catch (error) {
       await client.query('ROLLBACK');
@@ -279,7 +367,13 @@ export class FulfillmentService {
     const spec = commands[command];
     const { lines, ...originalInput } = input;
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify(command === 'inspect' ? { orderId, ...originalInput, lines } : { orderId, ...originalInput }))
+      .update(
+        JSON.stringify(
+          command === 'inspect'
+            ? { orderId, ...originalInput, lines }
+            : { orderId, ...originalInput },
+        ),
+      )
       .digest('hex');
     const client = await this.pool.connect();
     let committed = false;
@@ -365,7 +459,15 @@ export class FulfillmentService {
           'SELECT count(*)::int AS n FROM merchant.order_lines WHERE order_id=$1',
           [orderId],
         );
-        const reservationStatus = ['deliver', 'fail', 'retry', 'inspect', 'close'].includes(command) ? 'CONSUMED' : 'ACTIVE';
+        const reservationStatus = [
+          'deliver',
+          'fail',
+          'retry',
+          'inspect',
+          'close',
+        ].includes(command)
+          ? 'CONSUMED'
+          : 'ACTIVE';
         if (
           !reservations.rowCount ||
           reservations.rowCount !== count.rows[0].n ||
@@ -400,20 +502,47 @@ export class FulfillmentService {
             'SELECT x.order_line_id,sum(x.sellable_quantity+x.unsellable_quantity)::int AS quantity FROM merchant.return_inspection_lines x JOIN merchant.return_inspections i ON i.id=x.inspection_id WHERE i.shipment_id=$1 GROUP BY x.order_line_id',
             [shipment.id],
           );
-          const totals = new Map<string, number>(accounted.rows.map((r) => [r.order_line_id, r.quantity]));
+          const totals = new Map<string, number>(
+            accounted.rows.map((r) => [r.order_line_id, r.quantity]),
+          );
           if (command === 'inspect') {
             for (const line of input.lines) {
-              const reservation = reservations.rows.find((r) => r.order_line_id === line.orderLineId);
-              if (!reservation || (totals.get(line.orderLineId) ?? 0) + line.sellableQuantity + line.unsellableQuantity > reservation.quantity)
+              const reservation = reservations.rows.find(
+                (r) => r.order_line_id === line.orderLineId,
+              );
+              if (
+                !reservation ||
+                (totals.get(line.orderLineId) ?? 0) +
+                  line.sellableQuantity +
+                  line.unsellableQuantity >
+                  reservation.quantity
+              )
                 checkoutError('INVALID_TRANSITION', 409);
             }
             const balances = await client.query(
               'SELECT sku_id FROM merchant.inventory_balances WHERE sku_id=ANY($1::uuid[]) ORDER BY sku_id FOR UPDATE',
-              [reservations.rows.filter((r) => input.lines.some((l) => l.orderLineId === r.order_line_id && l.sellableQuantity > 0)).map((r) => r.sku_id)],
+              [
+                reservations.rows
+                  .filter((r) =>
+                    input.lines.some(
+                      (l) =>
+                        l.orderLineId === r.order_line_id &&
+                        l.sellableQuantity > 0,
+                    ),
+                  )
+                  .map((r) => r.sku_id),
+              ],
             );
-            if (balances.rowCount !== input.lines.filter((l) => l.sellableQuantity > 0).length)
+            if (
+              balances.rowCount !==
+              input.lines.filter((l) => l.sellableQuantity > 0).length
+            )
               checkoutError('INVALID_TRANSITION', 409);
-          } else if (reservations.rows.some((r) => (totals.get(r.order_line_id) ?? 0) !== r.quantity)) {
+          } else if (
+            reservations.rows.some(
+              (r) => (totals.get(r.order_line_id) ?? 0) !== r.quantity,
+            )
+          ) {
             checkoutError('INVALID_TRANSITION', 409);
           }
         }
@@ -511,10 +640,19 @@ export class FulfillmentService {
           );
           for (const line of input.lines) {
             const lineId = randomUUID();
-            const reservation = reservations.rows.find((r) => r.order_line_id === line.orderLineId)!;
+            const reservation = reservations.rows.find(
+              (r) => r.order_line_id === line.orderLineId,
+            )!;
             await client.query(
               'INSERT INTO merchant.return_inspection_lines (id,inspection_id,order_line_id,sellable_quantity,unsellable_quantity,reason) VALUES ($1,$2,$3,$4,$5,$6)',
-              [lineId, inspection, line.orderLineId, line.sellableQuantity, line.unsellableQuantity, line.reason],
+              [
+                lineId,
+                inspection,
+                line.orderLineId,
+                line.sellableQuantity,
+                line.unsellableQuantity,
+                line.reason,
+              ],
             );
             if (line.sellableQuantity > 0) {
               const balance = await client.query(
@@ -522,12 +660,38 @@ export class FulfillmentService {
                 [reservation.sku_id, line.sellableQuantity, instant],
               );
               if (!balance.rowCount) checkoutError('INVALID_TRANSITION', 409);
-              const b = balance.rows[0], movement = randomUUID();
+              const b = balance.rows[0],
+                movement = randomUUID();
               await client.query(
                 "INSERT INTO merchant.stock_movements (id,sku_id,effect_type,effect_ref,delta_physical,delta_reserved,physical_after,reserved_after,balance_version,actor_id,reason,correlation_id,occurred_at) VALUES ($1,$2,'RETURN',$3,$4,0,$5,$6,$7,$8,$9,$10,$11::timestamptz)",
-                [movement, reservation.sku_id, lineId, line.sellableQuantity, b.physical, b.reserved, b.version, actor.accountId, line.reason, correlation, instant],
+                [
+                  movement,
+                  reservation.sku_id,
+                  lineId,
+                  line.sellableQuantity,
+                  b.physical,
+                  b.reserved,
+                  b.version,
+                  actor.accountId,
+                  line.reason,
+                  correlation,
+                  instant,
+                ],
               );
-              changes.push({ entity: 'inventory_balance', entity_key: reservation.sku_id, version: b.version, op: 'upsert' }, { entity: 'stock_movement', entity_key: movement, version: 1, op: 'upsert' });
+              changes.push(
+                {
+                  entity: 'inventory_balance',
+                  entity_key: reservation.sku_id,
+                  version: b.version,
+                  op: 'upsert',
+                },
+                {
+                  entity: 'stock_movement',
+                  entity_key: movement,
+                  version: 1,
+                  op: 'upsert',
+                },
+              );
             }
           }
           const incomplete = await client.query(
@@ -541,16 +705,27 @@ export class FulfillmentService {
             );
             shipment.status = 'RETURN_RECEIVED';
             shipment.version = received.rows[0].version;
-            changes.find((c) => c.entity === 'shipment')!.version = shipment.version;
+            changes.find((c) => c.entity === 'shipment')!.version =
+              shipment.version;
             await client.query(
               "INSERT INTO merchant.shipment_events (shipment_id,effect_ref,from_status,to_status,actor_id,occurred_at) VALUES ($1,$2,'FAILED','RETURN_RECEIVED',$3,$4::timestamptz)",
               [shipment.id, randomUUID(), actor.accountId, instant],
             );
             const receivedEvent = await client.query(
               "INSERT INTO merchant.business_events (event_type,event_version,order_id,aggregate_version,payload,actor_id,occurred_at,correlation_id) VALUES ('ReturnReceived',1,$1,$2,$3::jsonb,$4,$5::timestamptz,$6) RETURNING id",
-              [orderId, orderVersion, JSON.stringify({ shipmentId: shipment.id }), actor.accountId, instant, correlation],
+              [
+                orderId,
+                orderVersion,
+                JSON.stringify({ shipmentId: shipment.id }),
+                actor.accountId,
+                instant,
+                correlation,
+              ],
             );
-            await client.query('INSERT INTO merchant.business_event_deliveries (event_id) VALUES ($1)', [receivedEvent.rows[0].id]);
+            await client.query(
+              'INSERT INTO merchant.business_event_deliveries (event_id) VALUES ($1)',
+              [receivedEvent.rows[0].id],
+            );
           }
         }
         if (command === 'close') {
@@ -561,9 +736,19 @@ export class FulfillmentService {
           if (!refund.rowCount) checkoutError('INVALID_TRANSITION', 409);
           const refundEvent = await client.query(
             "INSERT INTO merchant.business_events (event_type,event_version,order_id,aggregate_version,payload,actor_id,occurred_at,correlation_id) VALUES ('RefundRequired',1,$1,$2,$3::jsonb,$4,$5::timestamptz,$6) RETURNING id",
-            [orderId, orderVersion, JSON.stringify({ refundId: refund.rows[0].id }), actor.accountId, instant, correlation],
+            [
+              orderId,
+              orderVersion,
+              JSON.stringify({ refundId: refund.rows[0].id }),
+              actor.accountId,
+              instant,
+              correlation,
+            ],
           );
-          await client.query('INSERT INTO merchant.business_event_deliveries (event_id) VALUES ($1)', [refundEvent.rows[0].id]);
+          await client.query(
+            'INSERT INTO merchant.business_event_deliveries (event_id) VALUES ($1)',
+            [refundEvent.rows[0].id],
+          );
         }
         await client.query(
           "INSERT INTO merchant.audit_events (actor_id,action,entity_type,entity_id,outcome,reason,before_state,after_state,correlation_id) VALUES ($1,$2,'order',$3,'SUCCESS',$4,$5,$6,$7)",
@@ -580,7 +765,8 @@ export class FulfillmentService {
             JSON.stringify({
               status: spec.orderTo,
               version: orderVersion,
-              shipmentStatus: command === 'inspect' ? shipment.status : spec.shipmentTo,
+              shipmentStatus:
+                command === 'inspect' ? shipment.status : spec.shipmentTo,
             }),
             correlation,
           ],
@@ -670,8 +856,14 @@ class FulfillmentController {
     private readonly service: FulfillmentService,
   ) {}
   @Get(':orderId/return')
-  async readReturn(@Headers('authorization') auth: string | undefined, @Param('orderId') orderId: string) {
-    return this.service.readReturn(await this.identity.authenticate(auth), orderId);
+  async readReturn(
+    @Headers('authorization') auth: string | undefined,
+    @Param('orderId') orderId: string,
+  ) {
+    return this.service.readReturn(
+      await this.identity.authenticate(auth),
+      orderId,
+    );
   }
   @Post(':orderId/actions/confirm')
   @HttpCode(200)
@@ -725,22 +917,42 @@ class FulfillmentController {
   }
   @Post(':orderId/actions/fail')
   @HttpCode(200)
-  async fail(@Headers('authorization') auth: string | undefined, @Headers('idempotency-key') key: string, @Param('orderId') orderId: string, @Body() body: unknown) {
+  async fail(
+    @Headers('authorization') auth: string | undefined,
+    @Headers('idempotency-key') key: string,
+    @Param('orderId') orderId: string,
+    @Body() body: unknown,
+  ) {
     return this.execute(auth, key, orderId, 'fail', body);
   }
   @Post(':orderId/actions/retry')
   @HttpCode(200)
-  async retry(@Headers('authorization') auth: string | undefined, @Headers('idempotency-key') key: string, @Param('orderId') orderId: string, @Body() body: unknown) {
+  async retry(
+    @Headers('authorization') auth: string | undefined,
+    @Headers('idempotency-key') key: string,
+    @Param('orderId') orderId: string,
+    @Body() body: unknown,
+  ) {
     return this.execute(auth, key, orderId, 'retry', body);
   }
   @Post(':orderId/actions/inspect')
   @HttpCode(200)
-  async inspect(@Headers('authorization') auth: string | undefined, @Headers('idempotency-key') key: string, @Param('orderId') orderId: string, @Body() body: unknown) {
+  async inspect(
+    @Headers('authorization') auth: string | undefined,
+    @Headers('idempotency-key') key: string,
+    @Param('orderId') orderId: string,
+    @Body() body: unknown,
+  ) {
     return this.execute(auth, key, orderId, 'inspect', body);
   }
   @Post(':orderId/actions/close')
   @HttpCode(200)
-  async close(@Headers('authorization') auth: string | undefined, @Headers('idempotency-key') key: string, @Param('orderId') orderId: string, @Body() body: unknown) {
+  async close(
+    @Headers('authorization') auth: string | undefined,
+    @Headers('idempotency-key') key: string,
+    @Param('orderId') orderId: string,
+    @Body() body: unknown,
+  ) {
     return this.execute(auth, key, orderId, 'close', body);
   }
   private async execute(

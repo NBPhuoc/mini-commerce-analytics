@@ -9,7 +9,11 @@ import { ProviderFaultController } from './provider-fault.controller.js';
 import { ProviderFaultService } from './provider-fault.service.js';
 
 @Module({
-  controllers: [MockPaymentGatewayController, ProviderRefundController, ProviderFaultController],
+  controllers: [
+    MockPaymentGatewayController,
+    ProviderRefundController,
+    ProviderFaultController,
+  ],
   providers: [
     MockPaymentGatewayDatabase,
     MockPaymentGatewayService,

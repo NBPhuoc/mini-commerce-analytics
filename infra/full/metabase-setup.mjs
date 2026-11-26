@@ -132,12 +132,15 @@ async function api(base, path, { method = 'GET', token, body } = {}) {
     result = null;
   }
   if (!response.ok)
-    throw new Error(`Metabase request failed: ${method} ${path} (HTTP ${response.status})`);
+    throw new Error(
+      `Metabase request failed: ${method} ${path} (HTTP ${response.status})`,
+    );
   return result;
 }
 
 function list(value, label) {
-  if (!Array.isArray(value)) throw new Error(`Metabase returned invalid ${label}`);
+  if (!Array.isArray(value))
+    throw new Error(`Metabase returned invalid ${label}`);
   return value;
 }
 
@@ -148,11 +151,17 @@ function byName(items, name, label) {
 }
 
 async function ensureDatabase(config, token) {
-  const databases = list(await api(config.base, '/api/database', { token }), 'databases');
+  const databases = list(
+    await api(config.base, '/api/database', { token }),
+    'databases',
+  );
   const existing = byName(databases, SOURCE_NAME, 'data sources');
   if (existing) {
-    if (!Number.isInteger(existing.id)) throw new Error('Existing analytics data source has no ID');
-    const detail = await api(config.base, `/api/database/${existing.id}`, { token });
+    if (!Number.isInteger(existing.id))
+      throw new Error('Existing analytics data source has no ID');
+    const detail = await api(config.base, `/api/database/${existing.id}`, {
+      token,
+    });
     const source = detail?.details;
     if (
       detail?.engine !== 'postgres' ||
@@ -161,7 +170,9 @@ async function ensureDatabase(config, token) {
       source?.dbname !== config.database ||
       source?.user !== 'analytics_bi'
     ) {
-      throw new Error('Existing analytics data source does not match the analytics_bi target');
+      throw new Error(
+        'Existing analytics data source does not match the analytics_bi target',
+      );
     }
     return existing.id;
   }
@@ -183,31 +194,48 @@ async function ensureDatabase(config, token) {
       is_full_sync: false,
     },
   });
-  if (!Number.isInteger(created?.id)) throw new Error('Metabase did not create the analytics data source');
+  if (!Number.isInteger(created?.id))
+    throw new Error('Metabase did not create the analytics data source');
   return created.id;
 }
 
 async function ensureCollection(config, token) {
-  const collections = list(await api(config.base, '/api/collection?tree=true', { token }), 'collections');
+  const collections = list(
+    await api(config.base, '/api/collection?tree=true', { token }),
+    'collections',
+  );
   const existing = byName(collections, COLLECTION_NAME, 'collections');
   if (existing) {
-    if (!Number.isInteger(existing.id)) throw new Error('Existing M5 collection has no ID');
+    if (!Number.isInteger(existing.id))
+      throw new Error('Existing M5 collection has no ID');
     return existing.id;
   }
   const created = await api(config.base, '/api/collection', {
     method: 'POST',
     token,
-    body: { name: COLLECTION_NAME, description: 'Protected local M5 analytics demo.' },
+    body: {
+      name: COLLECTION_NAME,
+      description: 'Protected local M5 analytics demo.',
+    },
   });
-  if (!Number.isInteger(created?.id)) throw new Error('Metabase did not create the M5 collection');
+  if (!Number.isInteger(created?.id))
+    throw new Error('Metabase did not create the M5 collection');
   return created.id;
 }
 
-async function ensureCard(config, token, databaseId, collectionId, definition, cards) {
+async function ensureCard(
+  config,
+  token,
+  databaseId,
+  collectionId,
+  definition,
+  cards,
+) {
   const existing = byName(cards, definition.name, 'cards');
   const body = {
     name: definition.name,
-    description: 'Aggregate-only query against the published M5 view; no operational or customer-level data.',
+    description:
+      'Aggregate-only query against the published M5 view; no operational or customer-level data.',
     display: definition.display,
     collection_id: collectionId,
     type: 'question',
@@ -221,8 +249,13 @@ async function ensureCard(config, token, databaseId, collectionId, definition, c
   };
   let card;
   if (existing) {
-    if (!Number.isInteger(existing.id) || existing.collection_id !== collectionId)
-      throw new Error(`Existing card ${definition.name} is outside the M5 collection`);
+    if (
+      !Number.isInteger(existing.id) ||
+      existing.collection_id !== collectionId
+    )
+      throw new Error(
+        `Existing card ${definition.name} is outside the M5 collection`,
+      );
     card = await api(config.base, `/api/card/${existing.id}`, {
       method: 'PUT',
       token,
@@ -232,30 +265,44 @@ async function ensureCard(config, token, databaseId, collectionId, definition, c
     card = await api(config.base, '/api/card', { method: 'POST', token, body });
   }
   const cardId = card?.id ?? existing?.id;
-  if (!Number.isInteger(cardId)) throw new Error(`Metabase did not save card ${definition.name}`);
+  if (!Number.isInteger(cardId))
+    throw new Error(`Metabase did not save card ${definition.name}`);
   return cardId;
 }
 
 async function ensureDashboard(config, token, collectionId) {
-  const dashboards = list(await api(config.base, '/api/dashboard?f=all', { token }), 'dashboards');
+  const dashboards = list(
+    await api(config.base, '/api/dashboard?f=all', { token }),
+    'dashboards',
+  );
   const existing = byName(dashboards, DASHBOARD_NAME, 'dashboards');
   if (existing) {
-    if (!Number.isInteger(existing.id) || existing.collection_id !== collectionId)
+    if (
+      !Number.isInteger(existing.id) ||
+      existing.collection_id !== collectionId
+    )
       throw new Error('Existing M5 dashboard is outside the M5 collection');
-    const detail = await api(config.base, `/api/dashboard/${existing.id}`, { token });
-    return { id: existing.id, dashcards: list(detail?.dashcards ?? [], 'dashboard cards') };
+    const detail = await api(config.base, `/api/dashboard/${existing.id}`, {
+      token,
+    });
+    return {
+      id: existing.id,
+      dashcards: list(detail?.dashcards ?? [], 'dashboard cards'),
+    };
   }
   const created = await api(config.base, '/api/dashboard', {
     method: 'POST',
     token,
     body: {
       name: DASHBOARD_NAME,
-      description: 'Authenticated local dashboard. All cards read published aggregate views.',
+      description:
+        'Authenticated local dashboard. All cards read published aggregate views.',
       collection_id: collectionId,
       parameters: [],
     },
   });
-  if (!Number.isInteger(created?.id)) throw new Error('Metabase did not create the M5 dashboard');
+  if (!Number.isInteger(created?.id))
+    throw new Error('Metabase did not create the M5 dashboard');
   return { id: created.id, dashcards: [] };
 }
 
@@ -306,11 +353,23 @@ export async function provision(config = configFromEnv()) {
   const token = session.id;
   const databaseId = await ensureDatabase(config, token);
   const collectionId = await ensureCollection(config, token);
-  const cards = list(await api(config.base, `/api/card?f=all`, { token }), 'cards');
+  const cards = list(
+    await api(config.base, `/api/card?f=all`, { token }),
+    'cards',
+  );
   const dashboard = await ensureDashboard(config, token, collectionId);
   for (const definition of CARD_DEFINITIONS) {
-    const cardId = await ensureCard(config, token, databaseId, collectionId, definition, cards);
-    const existing = dashboard.dashcards.find((item) => item?.card_id === cardId);
+    const cardId = await ensureCard(
+      config,
+      token,
+      databaseId,
+      collectionId,
+      definition,
+      cards,
+    );
+    const existing = dashboard.dashcards.find(
+      (item) => item?.card_id === cardId,
+    );
     if (!existing) {
       await api(config.base, `/api/dashboard/${dashboard.id}/cards`, {
         method: 'POST',
@@ -328,12 +387,19 @@ export async function provision(config = configFromEnv()) {
   return { dashboard: DASHBOARD_NAME, cards: CARD_DEFINITIONS.length };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   try {
     const result = await provision();
-    console.log(`Provisioned ${result.dashboard} (${result.cards} published-view cards).`);
+    console.log(
+      `Provisioned ${result.dashboard} (${result.cards} published-view cards).`,
+    );
   } catch (error) {
-    console.error(error instanceof Error ? error.message : 'Metabase provisioning failed');
+    console.error(
+      error instanceof Error ? error.message : 'Metabase provisioning failed',
+    );
     process.exitCode = 1;
   }
 }

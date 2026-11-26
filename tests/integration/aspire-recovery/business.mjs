@@ -30,27 +30,66 @@ export async function seedBusiness(ctx) {
 
 async function query(ctx, container, database, statement) {
   return ctx.docker(
-    ['exec', '-i', container, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', database, '-qAt'],
+    [
+      'exec',
+      '-i',
+      container,
+      'psql',
+      '-X',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'postgres',
+      '-d',
+      database,
+      '-qAt',
+    ],
     { input: statement },
   );
 }
 
 export async function businessSnapshot(ctx) {
-  const analytics = await ctx.docker(['exec', ctx.containers.analytics, 'printenv', 'POSTGRES_DB']);
+  const analytics = await ctx.docker([
+    'exec',
+    ctx.containers.analytics,
+    'printenv',
+    'POSTGRES_DB',
+  ]);
   assert.match(analytics, /^analytics_[0-9a-f]{24}$/u);
   const sections = {
-    orders: ['merchant.order_projection', 'merchant.order_line_projection', 'merchant.reservations'],
-    cash: ['merchant.payment_obligations', 'merchant.payment_attempts', 'merchant.payment_ingress', 'merchant.payment_ingress_commits', 'merchant.receipts'],
-    inventory: ['merchant.inventory_balance_projection', 'merchant.stock_movement_projection'],
+    orders: [
+      'merchant.order_projection',
+      'merchant.order_line_projection',
+      'merchant.reservations',
+    ],
+    cash: [
+      'merchant.payment_obligations',
+      'merchant.payment_attempts',
+      'merchant.payment_ingress',
+      'merchant.payment_ingress_commits',
+      'merchant.receipts',
+    ],
+    inventory: [
+      'merchant.inventory_balance_projection',
+      'merchant.stock_movement_projection',
+    ],
     warehouse: ['published.status', 'published.mart_daily_orders_cash'],
   };
   const snapshot = {};
   for (const [section, tables] of Object.entries(sections)) {
     const warehouse = section === 'warehouse';
-    const statement = tables.map((table) =>
-      `SELECT COALESCE(jsonb_agg(row_data ORDER BY row_data::text), '[]'::jsonb)::text FROM (SELECT to_jsonb(t) AS row_data FROM ${table} t) s;`,
-    ).join('\n');
-    const value = await query(ctx, warehouse ? ctx.containers.analytics : ctx.containers.oltp, warehouse ? analytics : 'mec', statement);
+    const statement = tables
+      .map(
+        (table) =>
+          `SELECT COALESCE(jsonb_agg(row_data ORDER BY row_data::text), '[]'::jsonb)::text FROM (SELECT to_jsonb(t) AS row_data FROM ${table} t) s;`,
+      )
+      .join('\n');
+    const value = await query(
+      ctx,
+      warehouse ? ctx.containers.analytics : ctx.containers.oltp,
+      warehouse ? analytics : 'mec',
+      statement,
+    );
     snapshot[section] = createHash('sha256').update(value).digest('hex');
   }
   return snapshot;

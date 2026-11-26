@@ -152,11 +152,14 @@ const newGuest = await call(shop, 'GET', '/cart', {
 assert.notEqual(expect(newGuest, 200).id, cart.id);
 assert.equal(newGuest.headers.getSetCookie().length, 1);
 
+const credentials = {
+  email: 'm3-quote-' + nonce + '@example.test',
+  password: randomBytes(20).toString('hex'),
+};
 const customer = expect(
   await call(shop, 'POST', '/auth/register', {
     body: {
-      email: `m3-quote-${nonce}@example.test`,
-      password: randomBytes(20).toString('hex'),
+      ...credentials,
       displayName: 'Khách checkout',
     },
   }),
@@ -261,4 +264,14 @@ console.log(
   'PASS M3 order creation, original deadline, durable lookup/replay and one reservation',
 );
 
-export { admin, shop, call, customer, staff, placed, sku, stockRoute };
+export {
+  admin,
+  shop,
+  call,
+  customer,
+  staff,
+  placed,
+  sku,
+  stockRoute,
+  credentials,
+};
