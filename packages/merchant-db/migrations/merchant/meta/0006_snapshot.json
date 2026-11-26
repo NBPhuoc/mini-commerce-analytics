@@ -1,0 +1,2308 @@
+{
+  "id": "9f866029-16f0-4cfa-a933-804fd342ef49",
+  "prevId": "c95055b6-f983-44c8-a8cb-8f46f5d3e33b",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "merchant.account_roles": {
+      "name": "account_roles",
+      "schema": "merchant",
+      "columns": {
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role_code": {
+          "name": "role_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "granted_at": {
+          "name": "granted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "account_roles_role_idx": {
+          "name": "account_roles_role_idx",
+          "columns": [
+            {
+              "expression": "role_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "account_roles_account_id_accounts_id_fk": {
+          "name": "account_roles_account_id_accounts_id_fk",
+          "tableFrom": "account_roles",
+          "tableTo": "accounts",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "account_roles_role_code_roles_code_fk": {
+          "name": "account_roles_role_code_roles_code_fk",
+          "tableFrom": "account_roles",
+          "tableTo": "roles",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "role_code"
+          ],
+          "columnsTo": [
+            "code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "account_roles_account_id_role_code_pk": {
+          "name": "account_roles_account_id_role_code_pk",
+          "columns": [
+            "account_id",
+            "role_code"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "merchant.accounts": {
+      "name": "accounts",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "email_normalized": {
+          "name": "email_normalized",
+          "type": "varchar(254)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "password_hash": {
+          "name": "password_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ACTIVE'"
+        },
+        "authz_version": {
+          "name": "authz_version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "accounts_email_normalized_uidx": {
+          "name": "accounts_email_normalized_uidx",
+          "columns": [
+            {
+              "expression": "email_normalized",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "accounts_email_normalized_check": {
+          "name": "accounts_email_normalized_check",
+          "value": "\"merchant\".\"accounts\".\"email_normalized\" = lower(btrim(\"merchant\".\"accounts\".\"email_normalized\")) AND length(\"merchant\".\"accounts\".\"email_normalized\") > 0"
+        },
+        "accounts_status_check": {
+          "name": "accounts_status_check",
+          "value": "\"merchant\".\"accounts\".\"status\" IN ('ACTIVE', 'LOCKED', 'DISABLED')"
+        },
+        "accounts_versions_check": {
+          "name": "accounts_versions_check",
+          "value": "\"merchant\".\"accounts\".\"authz_version\" > 0 AND \"merchant\".\"accounts\".\"version\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.addresses": {
+      "name": "addresses",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient": {
+          "name": "recipient",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "phone": {
+          "name": "phone",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "locality": {
+          "name": "locality",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "detail": {
+          "name": "detail",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_default": {
+          "name": "is_default",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "addresses_account_idx": {
+          "name": "addresses_account_idx",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "addresses_active_default_uidx": {
+          "name": "addresses_active_default_uidx",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"merchant\".\"addresses\".\"is_default\" AND \"merchant\".\"addresses\".\"active\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "addresses_account_id_accounts_id_fk": {
+          "name": "addresses_account_id_accounts_id_fk",
+          "tableFrom": "addresses",
+          "tableTo": "accounts",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "addresses_version_check": {
+          "name": "addresses_version_check",
+          "value": "\"merchant\".\"addresses\".\"version\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.admin_guard": {
+      "name": "admin_guard",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "admin_guard_singleton_check": {
+          "name": "admin_guard_singleton_check",
+          "value": "\"merchant\".\"admin_guard\".\"id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.audit_events": {
+      "name": "audit_events",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "service_id": {
+          "name": "service_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_type": {
+          "name": "entity_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_id": {
+          "name": "entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "before_state": {
+          "name": "before_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "after_state": {
+          "name": "after_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "correlation_id": {
+          "name": "correlation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "audit_events_entity_idx": {
+          "name": "audit_events_entity_idx",
+          "columns": [
+            {
+              "expression": "entity_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "entity_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "audit_events_actor_check": {
+          "name": "audit_events_actor_check",
+          "value": "(\"merchant\".\"audit_events\".\"actor_id\" IS NOT NULL) <> (\"merchant\".\"audit_events\".\"service_id\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.cart_lines": {
+      "name": "cart_lines",
+      "schema": "merchant",
+      "columns": {
+        "cart_id": {
+          "name": "cart_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sku_id": {
+          "name": "sku_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slot": {
+          "name": "slot",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observed_price_vnd": {
+          "name": "observed_price_vnd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "cart_lines_cart_slot_uidx": {
+          "name": "cart_lines_cart_slot_uidx",
+          "columns": [
+            {
+              "expression": "cart_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "slot",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "cart_lines_cart_id_carts_id_fk": {
+          "name": "cart_lines_cart_id_carts_id_fk",
+          "tableFrom": "cart_lines",
+          "tableTo": "carts",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "cart_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "cart_lines_sku_id_skus_id_fk": {
+          "name": "cart_lines_sku_id_skus_id_fk",
+          "tableFrom": "cart_lines",
+          "tableTo": "skus",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "sku_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "cart_lines_cart_id_sku_id_pk": {
+          "name": "cart_lines_cart_id_sku_id_pk",
+          "columns": [
+            "cart_id",
+            "sku_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "cart_lines_slot_check": {
+          "name": "cart_lines_slot_check",
+          "value": "\"merchant\".\"cart_lines\".\"slot\" BETWEEN 1 AND 50"
+        },
+        "cart_lines_quantity_check": {
+          "name": "cart_lines_quantity_check",
+          "value": "\"merchant\".\"cart_lines\".\"quantity\" BETWEEN 1 AND 99"
+        },
+        "cart_lines_price_check": {
+          "name": "cart_lines_price_check",
+          "value": "\"merchant\".\"cart_lines\".\"observed_price_vnd\" BETWEEN 0 AND 1000000000"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.cart_merge_conflicts": {
+      "name": "cart_merge_conflicts",
+      "schema": "merchant",
+      "columns": {
+        "merge_id": {
+          "name": "merge_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sku_id": {
+          "name": "sku_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "guest_quantity": {
+          "name": "guest_quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_quantity": {
+          "name": "customer_quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "guest_price_vnd": {
+          "name": "guest_price_vnd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_price_vnd": {
+          "name": "customer_price_vnd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "current_price_vnd": {
+          "name": "current_price_vnd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line_limit": {
+          "name": "line_limit",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "quantity_limit": {
+          "name": "quantity_limit",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "unavailable": {
+          "name": "unavailable",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "price_changed": {
+          "name": "price_changed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "resolution": {
+          "name": "resolution",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "cart_merge_conflicts_merge_id_cart_merges_id_fk": {
+          "name": "cart_merge_conflicts_merge_id_cart_merges_id_fk",
+          "tableFrom": "cart_merge_conflicts",
+          "tableTo": "cart_merges",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "merge_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "cart_merge_conflicts_sku_id_skus_id_fk": {
+          "name": "cart_merge_conflicts_sku_id_skus_id_fk",
+          "tableFrom": "cart_merge_conflicts",
+          "tableTo": "skus",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "sku_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "cart_merge_conflicts_merge_id_sku_id_pk": {
+          "name": "cart_merge_conflicts_merge_id_sku_id_pk",
+          "columns": [
+            "merge_id",
+            "sku_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "cart_merge_conflicts_quantities_check": {
+          "name": "cart_merge_conflicts_quantities_check",
+          "value": "\"merchant\".\"cart_merge_conflicts\".\"guest_quantity\" BETWEEN 1 AND 99 AND \"merchant\".\"cart_merge_conflicts\".\"customer_quantity\" BETWEEN 0 AND 99"
+        },
+        "cart_merge_conflicts_prices_check": {
+          "name": "cart_merge_conflicts_prices_check",
+          "value": "\"merchant\".\"cart_merge_conflicts\".\"guest_price_vnd\" BETWEEN 0 AND 1000000000 AND \"merchant\".\"cart_merge_conflicts\".\"current_price_vnd\" BETWEEN 0 AND 1000000000 AND ((\"merchant\".\"cart_merge_conflicts\".\"customer_quantity\" = 0 AND \"merchant\".\"cart_merge_conflicts\".\"customer_price_vnd\" IS NULL) OR (\"merchant\".\"cart_merge_conflicts\".\"customer_quantity\" > 0 AND \"merchant\".\"cart_merge_conflicts\".\"customer_price_vnd\" IS NOT NULL AND \"merchant\".\"cart_merge_conflicts\".\"customer_price_vnd\" BETWEEN 0 AND 1000000000))"
+        },
+        "cart_merge_conflicts_reason_check": {
+          "name": "cart_merge_conflicts_reason_check",
+          "value": "\"merchant\".\"cart_merge_conflicts\".\"line_limit\" OR \"merchant\".\"cart_merge_conflicts\".\"quantity_limit\" OR \"merchant\".\"cart_merge_conflicts\".\"unavailable\" OR \"merchant\".\"cart_merge_conflicts\".\"price_changed\""
+        },
+        "cart_merge_conflicts_resolution_check": {
+          "name": "cart_merge_conflicts_resolution_check",
+          "value": "(\"merchant\".\"cart_merge_conflicts\".\"resolution\" IS NULL AND \"merchant\".\"cart_merge_conflicts\".\"resolved_at\" IS NULL) OR (\"merchant\".\"cart_merge_conflicts\".\"resolution\" IS NOT NULL AND \"merchant\".\"cart_merge_conflicts\".\"resolution\" IN ('RESOLVED', 'DISCARDED') AND \"merchant\".\"cart_merge_conflicts\".\"resolved_at\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.cart_merges": {
+      "name": "cart_merges",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "guest_cart_id": {
+          "name": "guest_cart_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "guest_version": {
+          "name": "guest_version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_cart_id": {
+          "name": "customer_cart_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "cart_merges_guest_uidx": {
+          "name": "cart_merges_guest_uidx",
+          "columns": [
+            {
+              "expression": "guest_cart_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "cart_merges_customer_idx": {
+          "name": "cart_merges_customer_idx",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "customer_cart_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "cart_merges_guest_cart_id_carts_id_fk": {
+          "name": "cart_merges_guest_cart_id_carts_id_fk",
+          "tableFrom": "cart_merges",
+          "tableTo": "carts",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "guest_cart_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "cart_merges_account_id_accounts_id_fk": {
+          "name": "cart_merges_account_id_accounts_id_fk",
+          "tableFrom": "cart_merges",
+          "tableTo": "accounts",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "cart_merges_customer_cart_id_carts_id_fk": {
+          "name": "cart_merges_customer_cart_id_carts_id_fk",
+          "tableFrom": "cart_merges",
+          "tableTo": "carts",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "customer_cart_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "cart_merges_version_check": {
+          "name": "cart_merges_version_check",
+          "value": "\"merchant\".\"cart_merges\".\"guest_version\" > 0"
+        },
+        "cart_merges_distinct_carts_check": {
+          "name": "cart_merges_distinct_carts_check",
+          "value": "\"merchant\".\"cart_merges\".\"guest_cart_id\" <> \"merchant\".\"cart_merges\".\"customer_cart_id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.carts": {
+      "name": "carts",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "guest_token_hash": {
+          "name": "guest_token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consumed_at": {
+          "name": "consumed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "carts_account_uidx": {
+          "name": "carts_account_uidx",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "carts_guest_token_uidx": {
+          "name": "carts_guest_token_uidx",
+          "columns": [
+            {
+              "expression": "guest_token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "carts_account_id_accounts_id_fk": {
+          "name": "carts_account_id_accounts_id_fk",
+          "tableFrom": "carts",
+          "tableTo": "accounts",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "carts_owner_check": {
+          "name": "carts_owner_check",
+          "value": "(\"merchant\".\"carts\".\"account_id\" IS NOT NULL AND \"merchant\".\"carts\".\"guest_token_hash\" IS NULL AND \"merchant\".\"carts\".\"expires_at\" IS NULL AND \"merchant\".\"carts\".\"consumed_at\" IS NULL) OR (\"merchant\".\"carts\".\"account_id\" IS NULL AND \"merchant\".\"carts\".\"guest_token_hash\" IS NOT NULL AND \"merchant\".\"carts\".\"guest_token_hash\" ~ '^[0-9a-f]{64}$' AND \"merchant\".\"carts\".\"expires_at\" IS NOT NULL AND \"merchant\".\"carts\".\"expires_at\" > \"merchant\".\"carts\".\"created_at\" AND (\"merchant\".\"carts\".\"consumed_at\" IS NULL OR \"merchant\".\"carts\".\"consumed_at\" >= \"merchant\".\"carts\".\"created_at\"))"
+        },
+        "carts_version_check": {
+          "name": "carts_version_check",
+          "value": "\"merchant\".\"carts\".\"version\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.categories": {
+      "name": "categories",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ACTIVE'"
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "categories_name_check": {
+          "name": "categories_name_check",
+          "value": "length(btrim(\"merchant\".\"categories\".\"name\")) > 0"
+        },
+        "categories_status_check": {
+          "name": "categories_status_check",
+          "value": "\"merchant\".\"categories\".\"status\" IN ('ACTIVE', 'INACTIVE')"
+        },
+        "categories_version_check": {
+          "name": "categories_version_check",
+          "value": "\"merchant\".\"categories\".\"version\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.change_journal": {
+      "name": "change_journal",
+      "schema": "merchant",
+      "columns": {
+        "revision": {
+          "name": "revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity": {
+          "name": "entity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_key": {
+          "name": "entity_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "op": {
+          "name": "op",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "change_journal_revision_entity_entity_key_pk": {
+          "name": "change_journal_revision_entity_entity_key_pk",
+          "columns": [
+            "revision",
+            "entity",
+            "entity_key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "change_journal_revision_check": {
+          "name": "change_journal_revision_check",
+          "value": "\"merchant\".\"change_journal\".\"revision\" > 0"
+        },
+        "change_journal_version_check": {
+          "name": "change_journal_version_check",
+          "value": "\"merchant\".\"change_journal\".\"version\" > 0"
+        },
+        "change_journal_entity_check": {
+          "name": "change_journal_entity_check",
+          "value": "\"merchant\".\"change_journal\".\"entity\" IN ('customer', 'category', 'product', 'sku', 'inventory_balance', 'stock_movement') AND \"merchant\".\"change_journal\".\"op\" = 'upsert' AND \"merchant\".\"change_journal\".\"entity_key\" = (\"merchant\".\"change_journal\".\"entity_key\"::uuid)::text"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.change_revision": {
+      "name": "change_revision",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "last_transaction": {
+          "name": "last_transaction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "change_revision_singleton_check": {
+          "name": "change_revision_singleton_check",
+          "value": "\"merchant\".\"change_revision\".\"id\""
+        },
+        "change_revision_nonnegative_check": {
+          "name": "change_revision_nonnegative_check",
+          "value": "\"merchant\".\"change_revision\".\"revision\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.inventory_balances": {
+      "name": "inventory_balances",
+      "schema": "merchant",
+      "columns": {
+        "sku_id": {
+          "name": "sku_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "physical": {
+          "name": "physical",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "reserved": {
+          "name": "reserved",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "inventory_balances_sku_id_skus_id_fk": {
+          "name": "inventory_balances_sku_id_skus_id_fk",
+          "tableFrom": "inventory_balances",
+          "tableTo": "skus",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "sku_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "inventory_balances_quantities_check": {
+          "name": "inventory_balances_quantities_check",
+          "value": "\"merchant\".\"inventory_balances\".\"physical\" >= \"merchant\".\"inventory_balances\".\"reserved\" AND \"merchant\".\"inventory_balances\".\"reserved\" >= 0"
+        },
+        "inventory_balances_version_check": {
+          "name": "inventory_balances_version_check",
+          "value": "\"merchant\".\"inventory_balances\".\"version\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.operation_keys": {
+      "name": "operation_keys",
+      "schema": "merchant",
+      "columns": {
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "result_ref": {
+          "name": "result_ref",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "result_body": {
+          "name": "result_body",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "operation_keys_actor_id_action_key_pk": {
+          "name": "operation_keys_actor_id_action_key_pk",
+          "columns": [
+            "actor_id",
+            "action",
+            "key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "operation_keys_action_check": {
+          "name": "operation_keys_action_check",
+          "value": "length(btrim(\"merchant\".\"operation_keys\".\"action\")) > 0"
+        },
+        "operation_keys_fingerprint_check": {
+          "name": "operation_keys_fingerprint_check",
+          "value": "\"merchant\".\"operation_keys\".\"fingerprint\" ~ '^[0-9a-f]{64}$'"
+        },
+        "operation_keys_result_check": {
+          "name": "operation_keys_result_check",
+          "value": "length(btrim(\"merchant\".\"operation_keys\".\"outcome\")) > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.product_images": {
+      "name": "product_images",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "object_key": {
+          "name": "object_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_type": {
+          "name": "content_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "product_images_product_position_uidx": {
+          "name": "product_images_product_position_uidx",
+          "columns": [
+            {
+              "expression": "product_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "product_images_object_key_uidx": {
+          "name": "product_images_object_key_uidx",
+          "columns": [
+            {
+              "expression": "object_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "product_images_product_id_products_id_fk": {
+          "name": "product_images_product_id_products_id_fk",
+          "tableFrom": "product_images",
+          "tableTo": "products",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "product_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "product_images_key_check": {
+          "name": "product_images_key_check",
+          "value": "length(btrim(\"merchant\".\"product_images\".\"object_key\")) > 0"
+        },
+        "product_images_position_check": {
+          "name": "product_images_position_check",
+          "value": "\"merchant\".\"product_images\".\"position\" BETWEEN 0 AND 7"
+        },
+        "product_images_content_type_check": {
+          "name": "product_images_content_type_check",
+          "value": "\"merchant\".\"product_images\".\"content_type\" IN ('image/jpeg', 'image/png', 'image/webp')"
+        },
+        "product_images_size_check": {
+          "name": "product_images_size_check",
+          "value": "\"merchant\".\"product_images\".\"size_bytes\" BETWEEN 1 AND 5242880"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.products": {
+      "name": "products",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "category_id": {
+          "name": "category_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "varchar(200)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "varchar(5000)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'DRAFT'"
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "products_catalog_idx": {
+          "name": "products_catalog_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "category_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "products_category_id_categories_id_fk": {
+          "name": "products_category_id_categories_id_fk",
+          "tableFrom": "products",
+          "tableTo": "categories",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "category_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "products_name_check": {
+          "name": "products_name_check",
+          "value": "length(btrim(\"merchant\".\"products\".\"name\")) > 0"
+        },
+        "products_status_check": {
+          "name": "products_status_check",
+          "value": "\"merchant\".\"products\".\"status\" IN ('DRAFT', 'ACTIVE', 'INACTIVE', 'ARCHIVED')"
+        },
+        "products_version_check": {
+          "name": "products_version_check",
+          "value": "\"merchant\".\"products\".\"version\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.refresh_tokens": {
+      "name": "refresh_tokens",
+      "schema": "merchant",
+      "columns": {
+        "digest": {
+          "name": "digest",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issued_at": {
+          "name": "issued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "consumed_at": {
+          "name": "consumed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "refresh_tokens_current_session_uidx": {
+          "name": "refresh_tokens_current_session_uidx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"merchant\".\"refresh_tokens\".\"consumed_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "refresh_tokens_session_id_sessions_id_fk": {
+          "name": "refresh_tokens_session_id_sessions_id_fk",
+          "tableFrom": "refresh_tokens",
+          "tableTo": "sessions",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "refresh_tokens_digest_check": {
+          "name": "refresh_tokens_digest_check",
+          "value": "\"merchant\".\"refresh_tokens\".\"digest\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.reset_tokens": {
+      "name": "reset_tokens",
+      "schema": "merchant",
+      "columns": {
+        "digest": {
+          "name": "digest",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "consumed_at": {
+          "name": "consumed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "reset_tokens_account_idx": {
+          "name": "reset_tokens_account_idx",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "reset_tokens_expiry_idx": {
+          "name": "reset_tokens_expiry_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "reset_tokens_account_id_accounts_id_fk": {
+          "name": "reset_tokens_account_id_accounts_id_fk",
+          "tableFrom": "reset_tokens",
+          "tableTo": "accounts",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "reset_tokens_digest_check": {
+          "name": "reset_tokens_digest_check",
+          "value": "\"merchant\".\"reset_tokens\".\"digest\" ~ '^[0-9a-f]{64}$'"
+        },
+        "reset_tokens_expiry_check": {
+          "name": "reset_tokens_expiry_check",
+          "value": "\"merchant\".\"reset_tokens\".\"expires_at\" > \"merchant\".\"reset_tokens\".\"created_at\" AND \"merchant\".\"reset_tokens\".\"expires_at\" <= \"merchant\".\"reset_tokens\".\"created_at\" + interval '30 minutes'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.roles": {
+      "name": "roles",
+      "schema": "merchant",
+      "columns": {
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "roles_code_check": {
+          "name": "roles_code_check",
+          "value": "\"merchant\".\"roles\".\"code\" IN ('CUSTOMER', 'OPERATOR', 'ADMIN', 'ANALYST', 'DATA_OPERATOR')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.scaffold_items": {
+      "name": "scaffold_items",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "scaffold_items_label_idx": {
+          "name": "scaffold_items_label_idx",
+          "columns": [
+            {
+              "expression": "label",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "merchant.sessions": {
+      "name": "sessions",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "family_id": {
+          "name": "family_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        }
+      },
+      "indexes": {
+        "sessions_family_uidx": {
+          "name": "sessions_family_uidx",
+          "columns": [
+            {
+              "expression": "family_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sessions_account_revoked_idx": {
+          "name": "sessions_account_revoked_idx",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "revoked_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sessions_account_id_accounts_id_fk": {
+          "name": "sessions_account_id_accounts_id_fk",
+          "tableFrom": "sessions",
+          "tableTo": "accounts",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "sessions_expiry_check": {
+          "name": "sessions_expiry_check",
+          "value": "\"merchant\".\"sessions\".\"expires_at\" > \"merchant\".\"sessions\".\"created_at\" AND \"merchant\".\"sessions\".\"expires_at\" <= \"merchant\".\"sessions\".\"created_at\" + interval '7 days'"
+        },
+        "sessions_version_check": {
+          "name": "sessions_version_check",
+          "value": "\"merchant\".\"sessions\".\"version\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.skus": {
+      "name": "skus",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code": {
+          "name": "code",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attributes": {
+          "name": "attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "price_vnd": {
+          "name": "price_vnd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ACTIVE'"
+        },
+        "low_stock_threshold": {
+          "name": "low_stock_threshold",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "skus_code_uidx": {
+          "name": "skus_code_uidx",
+          "columns": [
+            {
+              "expression": "code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "skus_product_attributes_uidx": {
+          "name": "skus_product_attributes_uidx",
+          "columns": [
+            {
+              "expression": "product_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attributes",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "skus_product_id_products_id_fk": {
+          "name": "skus_product_id_products_id_fk",
+          "tableFrom": "skus",
+          "tableTo": "products",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "product_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "skus_code_check": {
+          "name": "skus_code_check",
+          "value": "\"merchant\".\"skus\".\"code\" ~ '^[A-Z0-9_-]{1,64}$'"
+        },
+        "skus_attributes_check": {
+          "name": "skus_attributes_check",
+          "value": "merchant.canonical_sku_attributes(\"merchant\".\"skus\".\"attributes\")"
+        },
+        "skus_price_check": {
+          "name": "skus_price_check",
+          "value": "\"merchant\".\"skus\".\"price_vnd\" BETWEEN 0 AND 1000000000"
+        },
+        "skus_status_check": {
+          "name": "skus_status_check",
+          "value": "\"merchant\".\"skus\".\"status\" IN ('ACTIVE', 'INACTIVE', 'ARCHIVED')"
+        },
+        "skus_threshold_check": {
+          "name": "skus_threshold_check",
+          "value": "\"merchant\".\"skus\".\"low_stock_threshold\" IS NULL OR \"merchant\".\"skus\".\"low_stock_threshold\" >= 0"
+        },
+        "skus_version_check": {
+          "name": "skus_version_check",
+          "value": "\"merchant\".\"skus\".\"version\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "merchant.stock_movements": {
+      "name": "stock_movements",
+      "schema": "merchant",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "sku_id": {
+          "name": "sku_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "effect_type": {
+          "name": "effect_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "effect_ref": {
+          "name": "effect_ref",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delta_physical": {
+          "name": "delta_physical",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delta_reserved": {
+          "name": "delta_reserved",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "physical_after": {
+          "name": "physical_after",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reserved_after": {
+          "name": "reserved_after",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "balance_version": {
+          "name": "balance_version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "correlation_id": {
+          "name": "correlation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "stock_movements_effect_uidx": {
+          "name": "stock_movements_effect_uidx",
+          "columns": [
+            {
+              "expression": "effect_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "effect_ref",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sku_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "stock_movements_sku_time_idx": {
+          "name": "stock_movements_sku_time_idx",
+          "columns": [
+            {
+              "expression": "sku_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "stock_movements_sku_id_skus_id_fk": {
+          "name": "stock_movements_sku_id_skus_id_fk",
+          "tableFrom": "stock_movements",
+          "tableTo": "skus",
+          "schemaTo": "merchant",
+          "columnsFrom": [
+            "sku_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "stock_movements_effect_type_check": {
+          "name": "stock_movements_effect_type_check",
+          "value": "\"merchant\".\"stock_movements\".\"effect_type\" ~ '^[A-Z][A-Z0-9_]{0,63}$'"
+        },
+        "stock_movements_reason_check": {
+          "name": "stock_movements_reason_check",
+          "value": "length(btrim(\"merchant\".\"stock_movements\".\"reason\")) > 0"
+        },
+        "stock_movements_after_check": {
+          "name": "stock_movements_after_check",
+          "value": "\"merchant\".\"stock_movements\".\"physical_after\" >= \"merchant\".\"stock_movements\".\"reserved_after\" AND \"merchant\".\"stock_movements\".\"reserved_after\" >= 0 AND \"merchant\".\"stock_movements\".\"balance_version\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "merchant": "merchant"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

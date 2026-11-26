@@ -447,3 +447,88 @@ export const stockMovements = merchant.table(
     ),
   ],
 );
+
+// Guest carts retain their digest after consumption for scoped merge replay.
+export const carts = merchant.table(
+  'carts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id').references(() => accounts.id),
+    guestTokenHash: text('guest_token_hash'),
+    expiresAt: instant('expires_at'),
+    consumedAt: instant('consumed_at'),
+    version: version(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('carts_account_uidx').on(t.accountId),
+    uniqueIndex('carts_guest_token_uidx').on(t.guestTokenHash),
+    check('carts_owner_check', sql`(${t.accountId} IS NOT NULL AND ${t.guestTokenHash} IS NULL AND ${t.expiresAt} IS NULL AND ${t.consumedAt} IS NULL) OR (${t.accountId} IS NULL AND ${t.guestTokenHash} IS NOT NULL AND ${t.guestTokenHash} ~ '^[0-9a-f]{64}$' AND ${t.expiresAt} IS NOT NULL AND ${t.expiresAt} > ${t.createdAt} AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt}))`),
+    check('carts_version_check', sql`${t.version} > 0`),
+  ],
+);
+
+export const cartLines = merchant.table(
+  'cart_lines',
+  {
+    cartId: uuid('cart_id').notNull().references(() => carts.id),
+    skuId: uuid('sku_id').notNull().references(() => skus.id),
+    slot: integer('slot').notNull(),
+    quantity: integer('quantity').notNull(),
+    observedPriceVnd: bigint('observed_price_vnd', { mode: 'bigint' }).notNull(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.cartId, t.skuId] }),
+    uniqueIndex('cart_lines_cart_slot_uidx').on(t.cartId, t.slot),
+    check('cart_lines_slot_check', sql`${t.slot} BETWEEN 1 AND 50`),
+    check('cart_lines_quantity_check', sql`${t.quantity} BETWEEN 1 AND 99`),
+    check('cart_lines_price_check', sql`${t.observedPriceVnd} BETWEEN 0 AND 1000000000`),
+  ],
+);
+
+export const cartMerges = merchant.table(
+  'cart_merges',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    guestCartId: uuid('guest_cart_id').notNull().references(() => carts.id),
+    guestVersion: bigint('guest_version', { mode: 'bigint' }).notNull(),
+    accountId: uuid('account_id').notNull().references(() => accounts.id),
+    customerCartId: uuid('customer_cart_id').notNull().references(() => carts.id),
+    createdAt: instant('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('cart_merges_guest_uidx').on(t.guestCartId),
+    index('cart_merges_customer_idx').on(t.accountId, t.customerCartId),
+    check('cart_merges_version_check', sql`${t.guestVersion} > 0`),
+    check('cart_merges_distinct_carts_check', sql`${t.guestCartId} <> ${t.customerCartId}`),
+  ],
+);
+
+export const cartMergeConflicts = merchant.table(
+  'cart_merge_conflicts',
+  {
+    mergeId: uuid('merge_id').notNull().references(() => cartMerges.id),
+    skuId: uuid('sku_id').notNull().references(() => skus.id),
+    guestQuantity: integer('guest_quantity').notNull(),
+    customerQuantity: integer('customer_quantity').notNull(),
+    guestPriceVnd: bigint('guest_price_vnd', { mode: 'bigint' }).notNull(),
+    customerPriceVnd: bigint('customer_price_vnd', { mode: 'bigint' }),
+    currentPriceVnd: bigint('current_price_vnd', { mode: 'bigint' }).notNull(),
+    lineLimit: boolean('line_limit').notNull().default(false),
+    quantityLimit: boolean('quantity_limit').notNull().default(false),
+    unavailable: boolean('unavailable').notNull().default(false),
+    priceChanged: boolean('price_changed').notNull().default(false),
+    resolution: text('resolution'),
+    resolvedAt: instant('resolved_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.mergeId, t.skuId] }),
+    check('cart_merge_conflicts_quantities_check', sql`${t.guestQuantity} BETWEEN 1 AND 99 AND ${t.customerQuantity} BETWEEN 0 AND 99`),
+    check('cart_merge_conflicts_prices_check', sql`${t.guestPriceVnd} BETWEEN 0 AND 1000000000 AND ${t.currentPriceVnd} BETWEEN 0 AND 1000000000 AND ((${t.customerQuantity} = 0 AND ${t.customerPriceVnd} IS NULL) OR (${t.customerQuantity} > 0 AND ${t.customerPriceVnd} IS NOT NULL AND ${t.customerPriceVnd} BETWEEN 0 AND 1000000000))`),
+    check('cart_merge_conflicts_reason_check', sql`${t.lineLimit} OR ${t.quantityLimit} OR ${t.unavailable} OR ${t.priceChanged}`),
+    check('cart_merge_conflicts_resolution_check', sql`(${t.resolution} IS NULL AND ${t.resolvedAt} IS NULL) OR (${t.resolution} IS NOT NULL AND ${t.resolution} IN ('RESOLVED', 'DISCARDED') AND ${t.resolvedAt} IS NOT NULL)`),
+  ],
+);
