@@ -82,7 +82,10 @@ try {
     MERCHANT_MIGRATOR_DATABASE_URL: url('merchant_migrator', port),
     MOCK_MIGRATOR_DATABASE_URL: url('mock_migrator', port),
   });
-  pool = new pg.Pool({ connectionString: url('merchant_runtime', port), statement_timeout: 25000 });
+  pool = new pg.Pool({
+    connectionString: url('merchant_runtime', port),
+    statement_timeout: 25000,
+  });
   const { CaptureService } =
     await import('../../../apps/merchant-api/dist/modules/settlement/capture.service.js');
   const service = new CaptureService(pool, 'merchant-test');
@@ -306,7 +309,10 @@ try {
         [crossing.orderRef],
       );
       if (check.rowCount) {
-        assert.deepEqual(check.rows[0], { began_before: true, still_before: true });
+        assert.deepEqual(check.rows[0], {
+          began_before: true,
+          still_before: true,
+        });
         observed = true;
         break;
       }
@@ -331,8 +337,14 @@ try {
     if (outcome.error) throw outcome.error;
     crossingResult = outcome.result;
     assert.equal(crossingResult.disposition, 'LATE');
-    assert.deepEqual(await service.accept(crossing, crossingSource), crossingResult);
-    assert.deepEqual(await service.reconcile(crossingResult.ingressId), crossingResult);
+    assert.deepEqual(
+      await service.accept(crossing, crossingSource),
+      crossingResult,
+    );
+    assert.deepEqual(
+      await service.reconcile(crossingResult.ingressId),
+      crossingResult,
+    );
     const evidence = await admin.query(
       `SELECT pg_xact_commit_timestamp(i.xmin) IS NOT NULL AS has_commit,
               pg_xact_commit_timestamp(i.xmin) = c.committed_at AS persisted_commit,
@@ -354,17 +366,36 @@ try {
        WHERE i.id=$1`,
       [crossingResult.ingressId, crossing.receiptId, reservation, sku],
     );
-    assert.deepEqual(evidence.rows, [{
-      has_commit: true, persisted_commit: true, committed_late: true, receipt_commit: true,
-      order_status: 'AWAITING_PAYMENT', payment_status: 'UNPAID', unpaid: true,
-      disposition: 'LATE', amount: '100', reason_code: 'LATE', refund_amount: '100',
-      currency: 'VND', refund_status: 'REQUIRED', ingress_count: 1, receipt_count: 1,
-      refund_count: 1, reservation_count: 1, reservation_status: 'RELEASED', physical: 10, reserved: 0,
-    }]);
+    assert.deepEqual(evidence.rows, [
+      {
+        has_commit: true,
+        persisted_commit: true,
+        committed_late: true,
+        receipt_commit: true,
+        order_status: 'AWAITING_PAYMENT',
+        payment_status: 'UNPAID',
+        unpaid: true,
+        disposition: 'LATE',
+        amount: '100',
+        reason_code: 'LATE',
+        refund_amount: '100',
+        currency: 'VND',
+        refund_status: 'REQUIRED',
+        ingress_count: 1,
+        receipt_count: 1,
+        refund_count: 1,
+        reservation_count: 1,
+        reservation_status: 'RELEASED',
+        physical: 10,
+        reserved: 0,
+      },
+    ]);
   } finally {
     await admin.query('SELECT pg_advisory_unlock_all()');
     if (pending) await pending;
-    await admin.query('DROP TRIGGER capture_boundary_barrier ON merchant.payment_ingress');
+    await admin.query(
+      'DROP TRIGGER capture_boundary_barrier ON merchant.payment_ingress',
+    );
     await admin.query('DROP FUNCTION merchant.capture_boundary_barrier()');
   }
   const mismatch = await fixture();
@@ -392,7 +423,13 @@ try {
   );
   assert.deepEqual(counts.rows[0], { receipts: 6, refunds: 5, deliveries: 17 });
   const { ax02 } = await import('./ax02.mjs');
-  await ax02({ admin, pool, fixture, owner, connectionString: url('merchant_runtime', port) });
+  await ax02({
+    admin,
+    pool,
+    fixture,
+    owner,
+    connectionString: url('merchant_runtime', port),
+  });
   console.log('M4 capture PostgreSQL integration passed');
 } finally {
   if (pool) await pool.end();
