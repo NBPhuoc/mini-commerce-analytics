@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
+import pins from '../../infra/versions.lock.json' with { type: 'json' };
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const migrationsDir = fileURLToPath(new URL('./migrations/merchant', import.meta.url));
+const migrations = readMigrationFiles({ migrationsFolder: migrationsDir });
+const password = () => randomBytes(24).toString('hex');
+const passwords = Object.fromEntries(['postgres', 'merchant_migrator', 'merchant_runtime', 'merchant_extractor', 'mock_migrator', 'mock_runtime'].map((role) => [role, password()]));
+const container = `mec-m1-28-${randomBytes(8).toString('hex')}`;
+const docker = (...args) => {
+  const result = spawnSync('docker', args, { encoding: 'utf8', env: { ...process.env, POSTGRES_PASSWORD: passwords.postgres } });
+  if (result.status !== 0) throw new Error(`docker ${args[0]} failed: ${result.stderr}`);
+  return result.stdout.trim();
+};
+const run = (file, env) => {
+  const result = spawnSync(process.execPath, [file], { cwd: root, env: { ...process.env, ...env }, encoding: 'utf8' });
+  assert.equal(result.status, 0, `${file}: ${result.stderr}`);
+};
+const deny = async (client, sql, values = [], code = '42501') => {
+  await assert.rejects(client.query(sql, values), (error) => error.code === code);
+};
+let started = false;
+let admin;
+try {
+  const image = pins.images.postgres;
+  docker('run', '-d', '--name', container, '-e', 'POSTGRES_PASSWORD', '-p', '127.0.0.1::5432', `${image.repository}:${image.tag}@${image.digest}`);
+  started = true;
+  const port = docker('port', container, '5432/tcp').split(':').at(-1);
+  const url = (role, db = 'postgres') => `postgresql://${role}:${passwords[role]}@127.0.0.1:${port}/${db}`;
+  for (let i = 0; i < 60; i++) {
+    admin = new pg.Client({ connectionString: url('postgres') });
+    try { await admin.connect(); break; } catch (error) {
+      await admin.end().catch(() => {});
+      admin = undefined;
+      if (i === 59) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  const env = (db = 'postgres') => ({
+    APP_ENV: 'test', BOOTSTRAP_ADMIN_DATABASE_URL: url('postgres', db),
+    MERCHANT_MIGRATOR_PASSWORD: passwords.merchant_migrator,
+    MERCHANT_RUNTIME_PASSWORD: passwords.merchant_runtime,
+    MERCHANT_EXTRACTOR_PASSWORD: passwords.merchant_extractor,
+    MOCK_MIGRATOR_PASSWORD: passwords.mock_migrator,
+    MOCK_RUNTIME_PASSWORD: passwords.mock_runtime,
+    MERCHANT_MIGRATOR_DATABASE_URL: url('merchant_migrator', db),
+    MOCK_MIGRATOR_DATABASE_URL: url('mock_migrator', db),
+  });
+  run('infra/postgres/oltp/bootstrap.mjs', env());
+  await admin.query('CREATE DATABASE upgrade_fixture');
+  const upgradeAdmin = new pg.Client({ connectionString: url('postgres', 'upgrade_fixture') });
+  await upgradeAdmin.connect();
+  await upgradeAdmin.query(await readFile(new URL('../../infra/postgres/oltp/bootstrap-schemas.sql', import.meta.url), 'utf8'));
+  await upgradeAdmin.end();
+  const fixture = new pg.Client({ connectionString: url('merchant_migrator', 'upgrade_fixture') });
+  await fixture.connect();
+  await fixture.query('CREATE TABLE merchant.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)');
+  for (const migration of migrations.slice(0, 2)) {
+    for (const statement of migration.sql) await fixture.query(statement);
+    await fixture.query('INSERT INTO merchant.__drizzle_migrations (hash, created_at) VALUES ($1, $2)', [migration.hash, migration.folderMillis]);
+  }
+  await fixture.query("INSERT INTO merchant.scaffold_items VALUES ('fixture', 'preserved')");
+  await fixture.end();
+  for (const db of ['postgres', 'upgrade_fixture']) {
+    run('scripts/migrate.mjs', env(db));
+    run('scripts/migrate.mjs', env(db));
+    const runtime = new pg.Client({ connectionString: url('merchant_runtime', db) });
+    const extractor = new pg.Client({ connectionString: url('merchant_extractor', db) });
+    const mock = new pg.Client({ connectionString: url('mock_runtime', db) });
+    const other = new pg.Client({ connectionString: url('merchant_runtime', db) });
+    await Promise.all([runtime.connect(), extractor.connect(), mock.connect(), other.connect()]);
+    try {
+      if (db === 'upgrade_fixture') assert.equal((await runtime.query("SELECT label FROM merchant.scaffold_items WHERE id = 'fixture'")).rows[0].label, 'preserved');
+      const id = randomUUID();
+      await runtime.query("INSERT INTO merchant.accounts (id,email_normalized,password_hash,display_name) VALUES ($1,'person@example.test','synthetic-hash','Person')", [id]);
+      await deny(runtime, "INSERT INTO merchant.accounts (email_normalized,password_hash,display_name) VALUES ('Person@example.test','x','x')", [], '23514');
+      await deny(runtime, "INSERT INTO merchant.accounts (email_normalized,password_hash,display_name) VALUES ('person@example.test','x','x')", [], '23505');
+      await runtime.query("INSERT INTO merchant.account_roles (account_id,role_code) VALUES ($1,'CUSTOMER'),($1,'ADMIN')", [id]);
+      await deny(runtime, "INSERT INTO merchant.account_roles (account_id,role_code) VALUES ($1,'ADMIN')", [id], '23505');
+      await deny(runtime, "INSERT INTO merchant.account_roles (account_id,role_code) VALUES ($1,'INVALID')", [id], '23503');
+      const address = "INSERT INTO merchant.addresses (account_id,recipient,phone,locality,detail,is_default,active) VALUES ($1,'A','12345678','HCM','Synthetic',true,$2)";
+      await runtime.query(address, [id, true]);
+      await deny(runtime, address, [id, true], '23505');
+      await runtime.query(address, [id, false]);
+      const session = randomUUID();
+      await runtime.query("INSERT INTO merchant.sessions (id,account_id,expires_at) VALUES ($1,$2,now()+interval '7 days')", [session, id]);
+      const digest = 'a'.repeat(64);
+      await runtime.query('INSERT INTO merchant.refresh_tokens (digest,session_id) VALUES ($1,$2)', [digest, session]);
+      await deny(runtime, 'INSERT INTO merchant.refresh_tokens (digest,session_id) VALUES ($1,$2)', ['b'.repeat(64), session], '23505');
+      await runtime.query('UPDATE merchant.refresh_tokens SET consumed_at=now() WHERE digest=$1', [digest]);
+      await runtime.query('INSERT INTO merchant.refresh_tokens (digest,session_id) VALUES ($1,$2)', ['b'.repeat(64), session]);
+      await deny(runtime, 'INSERT INTO merchant.refresh_tokens (digest,session_id) VALUES ($1,$2)', [digest, session], '23505');
+      await runtime.query("INSERT INTO merchant.reset_tokens (digest,account_id,expires_at) VALUES ($1,$2,now()+interval '30 minutes')", ['c'.repeat(64), id]);
+      await deny(runtime, "INSERT INTO merchant.reset_tokens (digest,account_id,expires_at) VALUES ($1,$2,now()+interval '31 minutes')", ['d'.repeat(64), id], '23514');
+      await runtime.query("INSERT INTO merchant.audit_events (actor_id,action,entity_type,entity_id,outcome,correlation_id) VALUES ($1,'test','account',$1,'ok',$2)", [id, randomUUID()]);
+      await deny(runtime, 'UPDATE merchant.audit_events SET outcome=\'bad\'');
+      await deny(runtime, 'DELETE FROM merchant.audit_events');
+      await deny(runtime, 'SELECT * FROM mock_payment.__drizzle_migrations');
+      await deny(mock, 'SELECT * FROM merchant.accounts');
+      await deny(extractor, 'SELECT * FROM merchant.accounts');
+      await deny(runtime, "INSERT INTO merchant.roles VALUES ('ADMIN')");
+      await deny(runtime, 'DELETE FROM merchant.admin_guard');
+      await runtime.query('BEGIN');
+      await runtime.query('SELECT id FROM merchant.admin_guard WHERE id = true FOR UPDATE');
+      await other.query('BEGIN');
+      await other.query("SET LOCAL lock_timeout = '100ms'");
+      await deny(other, 'SELECT id FROM merchant.admin_guard WHERE id = true FOR UPDATE', [], '55P03');
+      await other.query('ROLLBACK');
+      await runtime.query('ROLLBACK');
+      console.log(`PASS ${db}: migrations, constraints, role boundaries, admin guard contention`);
+    } finally {
+      await Promise.all([runtime.end(), extractor.end(), mock.end(), other.end()]);
+    }
+  }
+} finally {
+  if (admin) await admin.end().catch(() => {});
+  if (started) docker('rm', '-f', '-v', container);
+}

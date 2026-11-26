@@ -15,6 +15,13 @@
       "when": 1764115201000,
       "tag": "0001_g3_04b_index",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795707409570,
+      "tag": "0002_m1_identity",
+      "breakpoints": true
     }
   ]
 }
