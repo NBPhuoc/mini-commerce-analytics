@@ -979,6 +979,242 @@ function AdminOrders() {
 }
 
 
+type AnalyticsRow = Record<string, string | boolean | null>;
+type AnalyticsResult = {
+  state: 'current' | 'stale' | 'no-data';
+  publication: {
+    version: string;
+    cutoffRevision: string;
+    lastSuccessAt: string;
+    stale: boolean;
+  } | null;
+  dataState?: 'available' | 'no-data';
+  items?: AnalyticsRow[];
+};
+
+const analyticsTabs = [
+  { id: 'overview', label: 'Tổng quan', export: 'cash' },
+  { id: 'orders', label: 'Đơn hàng', export: 'cancellation' },
+  { id: 'products', label: 'Sản phẩm', export: 'products' },
+  { id: 'customers', label: 'Khách hàng', export: 'customers' },
+  { id: 'inventory', label: 'Tồn kho', export: 'inventory' },
+] as const;
+
+function formatAnalyticsValue(key: string, value: string | boolean | null) {
+  if (value === null) return 'N/A';
+  if (typeof value === 'boolean') return value ? 'Có' : 'Không';
+  if (key.endsWith('_vnd')) {
+    const [whole = '0', fraction] = value.split('.');
+    const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/gu, '.');
+    return `${grouped}${fraction ? `,${fraction}` : ''} ₫`;
+  }
+  if (key === 'business_date' || key === 'cutoff_at')
+    return value.replace('T', ' ').replace('Z', ' UTC');
+  return value;
+}
+
+function AnalyticsReports() {
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+  }).format(new Date());
+  const tomorrow = new Date(`${today}T00:00:00Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const [tab, setTab] =
+    useState<(typeof analyticsTabs)[number]['id']>('overview');
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(tomorrow.toISOString().slice(0, 10));
+  const [skuId, setSkuId] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [result, setResult] = useState<AnalyticsResult>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const selected = analyticsTabs.find((item) => item.id === tab)!;
+  const query = new URLSearchParams({ from, to });
+  if (tab === 'products' && skuId) query.set('skuId', skuId);
+  if (tab === 'products' && categoryId) query.set('categoryId', categoryId);
+
+  async function load() {
+    setBusy(true);
+    setError('');
+    try {
+      setResult(await api(`/analytics/${tab}?${query.toString()}`));
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Không thể tải báo cáo.',
+      );
+      setResult(undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function exportReport() {
+    setBusy(true);
+    setError('');
+    try {
+      if (!accessToken && !(await refresh()))
+        throw new Error('Phiên đăng nhập hết hạn.');
+      const params = new URLSearchParams({
+        ...Object.fromEntries(query),
+        dataset: selected.export,
+      });
+      const request = () =>
+        fetch(`/api/v1/analytics/export?${params.toString()}`, {
+          credentials: 'include',
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+      let response = await request();
+      if (response.status === 401 && (await refresh()))
+        response = await request();
+      if (!response.ok) throw new Error('Không thể xuất báo cáo.');
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'analytics.csv';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Không thể xuất báo cáo.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, [tab]);
+  const rows = result?.items ?? [];
+  const columns = rows.length
+    ? Object.keys(rows[0] ?? {}).map((key) => ({
+        title: key,
+        dataIndex: key,
+        key,
+        render: (value: string | boolean | null) =>
+          formatAnalyticsValue(key, value),
+      }))
+    : [];
+
+  return (
+    <section className="analytics-panel" aria-labelledby="analytics-heading">
+      <Typography.Title level={2} id="analytics-heading">
+        Phân tích kinh doanh
+      </Typography.Title>
+      <div
+        className="analytics-tabs"
+        role="tablist"
+        aria-label="Báo cáo phân tích"
+      >
+        {analyticsTabs.map((item) => (
+          <button
+            key={item.id}
+            id={`analytics-tab-${item.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            aria-controls="analytics-report"
+            onClick={() => setTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div className="analytics-filters">
+        <label>
+          Từ ngày (bao gồm)
+          <Input
+            type="date"
+            value={from}
+            onChange={(event) => setFrom(event.target.value)}
+          />
+        </label>
+        <label>
+          Đến ngày (không bao gồm)
+          <Input
+            type="date"
+            value={to}
+            onChange={(event) => setTo(event.target.value)}
+          />
+        </label>
+        {tab === 'products' && (
+          <>
+            <label>
+              SKU ID
+              <Input
+                value={skuId}
+                onChange={(event) => setSkuId(event.target.value)}
+              />
+            </label>
+            <label>
+              Danh mục ID
+              <Input
+                value={categoryId}
+                onChange={(event) => setCategoryId(event.target.value)}
+              />
+            </label>
+          </>
+        )}
+        <Button
+          type="primary"
+          disabled={busy || !from || !to || from >= to}
+          onClick={() => void load()}
+        >
+          Áp dụng
+        </Button>
+        <Button
+          disabled={busy || !from || !to || from >= to}
+          onClick={() => void exportReport()}
+        >
+          Xuất CSV đã lọc
+        </Button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {busy && <p role="status">Đang tải báo cáo…</p>}
+      <div
+        id="analytics-report"
+        role="tabpanel"
+        aria-labelledby={`analytics-tab-${tab}`}
+      >
+        {result && (
+          <>
+            <p role="status">
+              {result.state === 'stale' || result.publication?.stale
+                ? 'Dữ liệu cũ — đang hiển thị bản công bố gần nhất.'
+                : result.state === 'no-data' || result.dataState === 'no-data'
+                  ? 'Không có dữ liệu cho kỳ đã chọn.'
+                  : 'Dữ liệu theo bản công bố hiện tại.'}
+              {result.publication && (
+                <>
+                  {' '}
+                  · Bản {result.publication.version} · cutoff{' '}
+                  {result.publication.cutoffRevision} · công bố{' '}
+                  {new Date(result.publication.lastSuccessAt).toLocaleString(
+                    'vi-VN',
+                  )}
+                </>
+              )}
+            </p>
+            {result.dataState === 'no-data' || !rows.length ? (
+              <p role="status">Không có dữ liệu cho kỳ đã chọn.</p>
+            ) : (
+              <Table
+                rowKey={(row) =>
+                  String(row.business_date ?? row.sku_id ?? JSON.stringify(row))
+                }
+                columns={columns}
+                dataSource={rows}
+                pagination={false}
+                scroll={{ x: true }}
+              />
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function App() {
   const [profile, setProfile] = useState<Profile>();
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -1161,7 +1397,7 @@ function App() {
     <ConfigProvider locale={viVN}>
       <Layout className="app-shell">
         <Layout.Header className="app-header">
-          Mini Commerce · Quản trị
+          Mini Commerce · Quản trị và phân tích
         </Layout.Header>
         <Layout.Content className="app-content">
           <main>
@@ -1172,7 +1408,7 @@ function App() {
             {!profile ? (
               <section>
                 <Typography.Title level={2}>
-                  Đăng nhập quản trị
+                  Đăng nhập Admin hoặc Analyst
                 </Typography.Title>
                 <form onSubmit={login}>
                   <label>
@@ -1198,15 +1434,14 @@ function App() {
                 </form>
               </section>
             ) : !profile.roles.some((role) =>
-                ['Admin', 'Operator'].includes(role),
+                ['Admin', 'Operator', 'Analyst'].includes(role),
               ) ? (
               <section>
                 <Typography.Title level={2}>
                   Không có quyền truy cập
                 </Typography.Title>
                 <p role="status">
-                  Tài khoản hiện tại không có quyền quản lý danh mục hoặc tồn
-                  kho.
+                  Tài khoản hiện tại không có quyền quản trị hoặc xem phân tích.
                 </p>
                 <Button onClick={() => void logout()}>Đăng xuất</Button>
               </section>
@@ -1259,8 +1494,16 @@ function App() {
                     </ul>
                   </>
                 )}
-                <CatalogInventory />
-                <AdminOrders />
+                {(profile.roles.includes('Admin') ||
+                  profile.roles.includes('Analyst')) && <AnalyticsReports />}
+                {profile.roles.some((role) =>
+                  ['Admin', 'Operator'].includes(role),
+                ) && (
+                  <>
+                    <CatalogInventory />
+                    <AdminOrders />
+                  </>
+                )}
 
                 <Button onClick={() => void logout()}>Đăng xuất</Button>
               </>
