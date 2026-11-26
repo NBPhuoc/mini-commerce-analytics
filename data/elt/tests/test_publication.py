@@ -1,8 +1,10 @@
 import os
+import re
 from datetime import datetime, timezone
 
 import psycopg
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 
 from mec_elt.publication import (
     ControlComparison,
@@ -20,6 +22,9 @@ pytestmark = pytest.mark.skipif(not DSN, reason="requires an isolated PostgreSQL
 
 @pytest.fixture
 def database():
+    config = conninfo_to_dict(DSN)
+    assert config.get("host") in {"127.0.0.1", "localhost", "::1"}
+    assert re.fullmatch(r"mec_publication_test_[0-9a-f]{16}", config.get("dbname", ""))
     with psycopg.connect(DSN, autocommit=True) as conn:
         conn.execute("DROP SCHEMA IF EXISTS published CASCADE")
         conn.execute("DROP SCHEMA IF EXISTS ops CASCADE")

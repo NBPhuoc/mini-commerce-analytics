@@ -106,6 +106,14 @@ Order placement is active in `feat/m3-14-order-placement` from `aaeb61b` with GP
 
 Provider persistence `9249185` was integrated as `bee0f35`. Its dedicated mock role, append-only event/receipt privileges and full-refund constraints passed PostgreSQL checks. `feat/m4-15-provider-checkout` uses GPT-6 Luna high for normal isolated checkout. Merchant-side settlement evidence schema is active in `feat/m4-15-settlement-schema` with GPT-6.1 Terra high. Provider, merchant and analytics business acceptance remain separate runtime runs.
 
+## M4 normal flow and next handoffs
+
+`914684e` passed the [M4 Aspire Core checkpoint](../evidence/m4.md) for verified signed capture through paid delivery. Provider dispatch, merchant payment attempts, capture/settlement and normal fulfillment are integrated. M4 uses merchant migration 0009 for synchronous ingress and 0010 for refunds, shipments and return inspections. PostgreSQL verifies the original deadline at microsecond precision.
+
+Provider refunds and fulfillment exceptions are active in `feat/m4-15-provider-refunds` and `feat/m4-15-fulfillment-exceptions` with GPT-6.1 Terra high. `feat/m4-15-commerce-ui` uses GPT-6 Luna medium for the payment and fulfillment screens. `feat/m4-15-order-jobs` uses Luna high for expiry polling and the Mailpit outbox worker. The lead owns scoped API authorization, root worker configuration and integration fixtures.
+
+Historical catalog labels and receipt-to-order linkage are available through extractor-safe migrations 0011 and 0012. The extractor and publication seam are integrated. The lead reran their Python suite with the workspace pins on disposable PostgreSQL, with 10 tests passing. `feat/m5-16-dagster-pipeline` uses GPT-6.1 Terra high to map the read-only snapshot into dbt and publish from Dagster. Operational reconciliation and the connected Full graph remain open.
+
 | Scope                                      | OMP model and effort | Branch                      | Handoff                                                                                                                           |
 | ------------------------------------------ | -------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | M3 cart persistence                        | GPT-6.1 Terra, high  | feat/m3-14-cart-schema      | Started from `cf98b58`. Cart/line version, guest identity and merge constraints. Checkout persistence follows the cart migration. |

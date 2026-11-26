@@ -15,6 +15,7 @@ import { FulfillmentModule } from './modules/fulfillment/fulfillment.module.js';
 import { MockPaymentGatewayModule } from './modules/mock-payment-gateway/mock-payment-gateway.module.js';
 import { OrderPlacementModule } from './modules/orders/order-placement.module.js';
 import { OrderLifecycleModule } from './modules/orders/order-lifecycle.module.js';
+import { OrderJobsModule } from './modules/orders/order-jobs.module.js';
 import { PaymentAttemptsModule } from './modules/payment-attempts/payment-attempts.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 import { SettlementModule } from './modules/settlement/settlement.module.js';
@@ -35,6 +36,7 @@ import { SettlementModule } from './modules/settlement/settlement.module.js';
     MockPaymentGatewayModule,
     OrderPlacementModule,
     OrderLifecycleModule,
+    OrderJobsModule,
     PaymentAttemptsModule,
     SettingsModule,
     SettlementModule,

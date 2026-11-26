@@ -158,7 +158,7 @@ const merchantApi = await merchant('merchant-api')
   .withEnvironment('S3_SECRET_KEY', storageAppSecret)
   .withEnvironment('NODE_USE_SYSTEM_CA', '1')
   .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });
-await merchant('merchant-worker')
+const merchantWorker = await merchant('merchant-worker')
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
   .waitFor(redis);
 
@@ -183,6 +183,7 @@ const storefrontEndpoint = storefront.getEndpoint('http');
 const adminEndpoint = admin.getEndpoint('http');
 const mockSessionKey = await secret('mock-session-hmac-key');
 const mockWebhookKey = await secret('mock-webhook-signing-key');
+const orderJobsToken = await secret('merchant-order-jobs-token');
 const mockSessionWriter = await builder.addParameter(
   'mock-session-writer-token',
   {
@@ -222,6 +223,7 @@ const demoAdminInit = await builder
 
 await merchantApi
   .withEnvironment('APP_ENV', 'development')
+  .withEnvironment('MERCHANT_ORDER_JOBS_TOKEN', orderJobsToken)
   .withEnvironment(
     'MOCK_RUNTIME_DATABASE_URL',
     dbUrl('mock_runtime', mockRuntime),
@@ -256,6 +258,24 @@ await storefront
 await admin
   .withEnvironment('API_INTERNAL_BASE_URL', apiEndpoint)
   .withEnvironment('BROWSER_ORIGIN', adminEndpoint);
+
+await merchantWorker
+  .withEnvironment('APP_ENV', 'development')
+  .withEnvironment('MERCHANT_ORDER_JOBS_BASE_URL', apiEndpoint)
+  .withEnvironment('MERCHANT_ORDER_JOBS_TOKEN', orderJobsToken)
+  .withEnvironment(
+    'MERCHANT_DATABASE_URL',
+    dbUrl('merchant_runtime', merchantRuntime),
+  )
+  .withEnvironment('SMTP_HOST', '127.0.0.1')
+  .withEnvironment(
+    'SMTP_PORT',
+    mailpit.getEndpoint('smtp').property(EndpointProperty.Port),
+  )
+  .withEnvironment('SMTP_FROM', 'demo@example.test')
+  .withEnvironment('STOREFRONT_ORIGIN', storefrontEndpoint)
+  .waitForCompletion(demoAdminInit)
+  .waitFor(merchantApi);
 
 if (profile === 'full') {
   const { registerFull } = await import('../full/register.mjs');
