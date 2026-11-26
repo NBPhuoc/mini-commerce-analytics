@@ -137,7 +137,7 @@ try {
     'INSERT INTO merchant.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',
     [migrations[3].hash, migrations[3].folderMillis],
   );
-  for (const migration of migrations.slice(4, 7)) {
+  for (const migration of migrations.slice(4, 8)) {
     for (const statement of migration.sql) await fixture.query(statement);
     await fixture.query(
       'INSERT INTO merchant.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-// Called against both a fresh database and a 0006 ledger upgrade fixture.
+// Called against both a fresh database and a 0007 ledger upgrade fixture.
 export async function verifyM3Order(runtime, extractor, { accountId, skuId, productId, categoryId }) {
   const reject = async (sql, values, code) => assert.rejects(runtime.query(sql, values), (e) => e.code === code);
   const cart = randomUUID(), address = randomUUID(), quote = randomUUID(), order = randomUUID(), line = randomUUID(), reservation = randomUUID();
@@ -38,6 +38,26 @@ export async function verifyM3Order(runtime, extractor, { accountId, skuId, prod
   await reject("UPDATE merchant.reservations SET expires_at=now() WHERE id=$1", [reservation], '42501');
   await runtime.query("UPDATE merchant.orders SET status='EXPIRED', version=version+1, expired_at=now() WHERE id=$1", [order]);
   await runtime.query("UPDATE merchant.reservations SET status='RELEASED', version=version+1 WHERE id=$1", [reservation]);
+  const event = randomUUID(), notification = randomUUID(), attempt = randomUUID();
+  const eventSql = `INSERT INTO merchant.business_events
+    (id,event_type,event_version,order_id,aggregate_version,payload,actor_id,service_id,occurred_at,correlation_id)
+    VALUES ($1,'OrderExpired',1,$2,2,$3,$4,$5,now(),$6)`;
+  await reject(eventSql, [randomUUID(), order, '{}', null, null, randomUUID()], '23514');
+  await reject(eventSql, [randomUUID(), order, '{"email":"test@example.invalid"}', accountId, null, randomUUID()], '23514');
+  await reject(eventSql, [randomUUID(), order, '{"receiptId":"not-a-uuid"}', accountId, null, randomUUID()], '23514');
+  await runtime.query(eventSql, [event, order, '{}', null, 'expiry', randomUUID()]);
+  await reject(eventSql, [randomUUID(), order, '{}', accountId, null, randomUUID()], '23505');
+  await reject('UPDATE merchant.business_events SET event_type=$1 WHERE id=$2', ['OrderPlaced', event], '42501');
+  await runtime.query('INSERT INTO merchant.business_event_deliveries(event_id) VALUES ($1)', [event]);
+  await runtime.query("UPDATE merchant.business_event_deliveries SET lease_id=$2,lease_until=now()+interval '1 minute',attempt_count=attempt_count+1 WHERE event_id=$1", [event, randomUUID()]);
+  await reject('UPDATE merchant.business_event_deliveries SET event_id=$1 WHERE event_id=$1', [event], '42501');
+  await runtime.query("INSERT INTO merchant.notifications(id,event_id,recipient_id,channel) VALUES ($1,$2,$3,'EMAIL')", [notification, event, accountId]);
+  await reject("INSERT INTO merchant.notifications(event_id,recipient_id,channel) VALUES ($1,$2,'EMAIL')", [event, accountId], '23505');
+  await runtime.query("INSERT INTO merchant.notification_attempts(id,notification_id,attempt_number) VALUES ($1,$2,1)", [attempt, notification]);
+  await runtime.query("UPDATE merchant.notification_attempts SET status='UNKNOWN',finished_at=now() WHERE id=$1", [attempt]);
+  await reject('INSERT INTO merchant.notification_attempts(notification_id,attempt_number) VALUES ($1,2)', [notification], '23505');
+  await reject('UPDATE merchant.notification_attempts SET notification_id=$1 WHERE id=$2', [notification, attempt], '42501');
+  await assert.rejects(extractor.query('SELECT * FROM merchant.business_events'), (e) => e.code === '42501');
   const changes = [{entity:'order',entity_key:order,version:2,op:'upsert'}, {entity:'order_line',entity_key:line,version:1,op:'upsert'}];
   const revision = (await runtime.query('SELECT merchant.record_changes($1::jsonb) AS revision', [JSON.stringify(changes)])).rows[0].revision;
   assert.equal((await extractor.query('SELECT * FROM merchant.change_journal_projection WHERE revision=$1', [revision])).rowCount, 2);

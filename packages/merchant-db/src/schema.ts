@@ -811,3 +811,81 @@ export const reservations = merchant.table(
     check('reservations_version_check', sql`${t.version} > 0`),
   ],
 );
+
+// Immutable facts. Payload is restricted to explicitly named UUID references.
+export const businessEvents = merchant.table(
+  'business_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventType: text('event_type').notNull(),
+    eventVersion: integer('event_version').notNull(),
+    orderId: uuid('order_id').notNull().references(() => orders.id),
+    aggregateVersion: bigint('aggregate_version', { mode: 'bigint' }).notNull(),
+    payload: jsonb('payload').notNull().default(sql`'{}'::jsonb`),
+    actorId: uuid('actor_id').references(() => accounts.id),
+    serviceId: text('service_id'),
+    occurredAt: instant('occurred_at').notNull(),
+    correlationId: uuid('correlation_id').notNull(),
+    causationId: uuid('causation_id'),
+  },
+  (t) => [
+    uniqueIndex('business_events_order_version_type_uidx').on(t.orderId, t.aggregateVersion, t.eventType),
+    index('business_events_order_timeline_idx').on(t.orderId, t.aggregateVersion, t.id),
+    check('business_events_type_check', sql`${t.eventType} ~ '^[A-Z][A-Za-z0-9]{0,79}$'`),
+    check('business_events_versions_check', sql`${t.eventVersion} > 0 AND ${t.aggregateVersion} > 0`),
+    check('business_events_actor_check', sql`(${t.actorId} IS NOT NULL AND ${t.serviceId} IS NULL) OR (${t.actorId} IS NULL AND ${t.serviceId} IS NOT NULL AND ${t.serviceId} ~ '^[a-z][a-z0-9_-]{0,63}$')`),
+    check('business_events_payload_check', sql`jsonb_typeof(${t.payload}) = 'object' AND (${t.payload} - ARRAY['orderLineId', 'reservationId', 'paymentAttemptId', 'receiptId', 'refundId', 'shipmentId']) = '{}'::jsonb AND NOT jsonb_path_exists(${t.payload}, '$.* ? (@.type() != "string" || !(@ like_regex "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))')`),
+  ],
+);
+
+export const businessEventDeliveries = merchant.table(
+  'business_event_deliveries',
+  {
+    eventId: uuid('event_id').primaryKey().references(() => businessEvents.id),
+    status: text('status').notNull().default('PENDING'),
+    availableAt: instant('available_at').notNull().defaultNow(),
+    leaseId: uuid('lease_id'),
+    leaseUntil: instant('lease_until'),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('business_event_deliveries_due_idx').on(t.availableAt, t.eventId).where(sql`${t.status} = 'PENDING'`),
+    check('business_event_deliveries_status_check', sql`${t.status} IN ('PENDING', 'DELIVERED', 'FAILED')`),
+    check('business_event_deliveries_lease_check', sql`(${t.leaseId} IS NULL AND ${t.leaseUntil} IS NULL) OR (${t.status} = 'PENDING' AND ${t.leaseId} IS NOT NULL AND ${t.leaseUntil} IS NOT NULL)`),
+    check('business_event_deliveries_attempt_count_check', sql`${t.attemptCount} >= 0`),
+  ],
+);
+
+export const notifications = merchant.table(
+  'notifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    eventId: uuid('event_id').notNull().references(() => businessEvents.id),
+    recipientId: uuid('recipient_id').notNull().references(() => accounts.id),
+    channel: text('channel').notNull(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('notifications_event_recipient_channel_uidx').on(t.eventId, t.recipientId, t.channel),
+    check('notifications_channel_check', sql`${t.channel} = 'EMAIL'`),
+  ],
+);
+
+export const notificationAttempts = merchant.table(
+  'notification_attempts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    notificationId: uuid('notification_id').notNull().references(() => notifications.id),
+    attemptNumber: integer('attempt_number').notNull(),
+    status: text('status').notNull().default('PENDING'),
+    startedAt: instant('started_at').notNull().defaultNow(),
+    finishedAt: instant('finished_at'),
+  },
+  (t) => [
+    uniqueIndex('notification_attempts_number_uidx').on(t.notificationId, t.attemptNumber),
+    uniqueIndex('notification_attempts_unresolved_uidx').on(t.notificationId).where(sql`${t.status} IN ('PENDING', 'UNKNOWN', 'SENT')`),
+    check('notification_attempts_number_check', sql`${t.attemptNumber} > 0`),
+    check('notification_attempts_status_check', sql`(${t.status} = 'PENDING' AND ${t.finishedAt} IS NULL) OR (${t.status} IN ('SENT', 'FAILED', 'UNKNOWN') AND ${t.finishedAt} IS NOT NULL)`),
+  ],
+);

@@ -41,7 +41,7 @@ From the repository root, with Docker available and dependencies installed:
 node packages/merchant-db/acceptance.mjs
 ```
 
-The script creates a uniquely named pinned PostgreSQL 17 container on a dynamic loopback port with ephemeral random passwords and synthetic rows. It uses the real bootstrap and migration runner, tests a fresh install and a 0006 hash-ledger fixture upgrade, reruns the runner, checks uniqueness, token rotation storage, SQL role isolation, audit immutability, guard contention, journal rollback and serialization, projection and operation-key permissions, and removes only its own container. It does not test application authorization, reset/refresh command semantics, last-Admin business guard, redaction or integration with dependent issues.
+The script creates a uniquely named pinned PostgreSQL 17 container on a dynamic loopback port with ephemeral random passwords and synthetic rows. It uses the real bootstrap and migration runner, tests a fresh install and a 0007 hash-ledger fixture upgrade, reruns the runner, checks uniqueness, token rotation storage, SQL role isolation, audit immutability, guard contention, journal rollback and serialization, projection and operation-key permissions, and removes only its own container. It does not test application authorization, reset/refresh command semantics, last-Admin business guard, redaction or integration with dependent issues.
 
 ## M1 operation identity and source journal (#28 follow-up)
 
@@ -187,6 +187,52 @@ integration owner must resolve the historical descriptive-dimension contract.
 M4 will add receipt/refund/shipment projections and lifecycle evidence.
 
 `node packages/merchant-db/acceptance.mjs` includes `m3-order-acceptance.mjs`
-against fresh and 0006-ledger-upgrade databases. It checks SQL constraints,
+against fresh and 0007-ledger-upgrade databases. It checks SQL constraints,
 runtime snapshot privileges, extractor privacy and journaled projections;
 it does not prove checkout command atomicity or lifecycle races.
+
+## M3/M4 merchant business outbox (#14)
+
+Migration `0008` adds persistence only; no dispatcher, order writer, timeline
+endpoint or notification sender. Order commands must insert `business_events`
+and its `business_event_deliveries` row in the same transaction as the order,
+reservation effects, audit and operation result, **before** the final
+`record_changes` call. Preserve the lock order above; never acquire business
+locks or do network work after the journal allocator. Roll back on any failure.
+Existing orders are not backfilled.
+
+For OrderPlaced, OrderCancelled and OrderExpired, write one immutable event:
+`id` (stable UUID), `event_type` (exact logical name), `event_version` (1),
+`order_id`, the resulting positive `aggregate_version`, `occurred_at` (UTC),
+`correlation_id`, optional `causation_id`, and exactly one of `actor_id` or
+`service_id` (safe lowercase service code). `payload` defaults to `{}` and
+accepts only the optional UUID refs `orderLineId`, `reservationId`,
+`paymentAttemptId`, `receiptId`, `refundId`, `shipmentId`. No free text,
+contact, address, note, credential, token, raw callback or payment data.
+The event version is the schema version. A unique order/version/type prevents
+duplicate logical facts; command idempotency and correct aggregate versions
+remain writer responsibilities. Query the order's events by aggregate version
+and ID for a safe timeline, after authorizing order ownership or ops access;
+do not expose actor/service or correlation IDs without an explicit policy.
+
+Insert the delivery row with `event_id`; defaults make it immediately due.
+The relay claims due PENDING rows in a short transaction with `FOR UPDATE SKIP
+LOCKED`, checking `available_at <= now()` and a null or expired `lease_until`.
+Set a fresh `lease_id`, `lease_until`, increment `attempt_count`, and commit
+before enqueueing. Use event ID as deterministic job identity; queue loss is
+repaired by scanning DB state. Completion/retry must compare the lease ID so a
+stale worker cannot overwrite a newer lease. Clear both lease fields on
+completion or failure; retain FAILED for inspection. Delivery is at least
+once, not exactly once; consumers dedupe by event and business effect.
+
+`notifications` uniquely identifies event + account recipient + EMAIL;
+resolve contact through scoped lookup at send time, never persist it here.
+Derive deterministic Message-ID from the notification ID. Insert numbered
+`notification_attempts` as PENDING before sending; finalize as SENT, FAILED or
+UNKNOWN with `finished_at`. Only definitive FAILED permits another attempt;
+PENDING/UNKNOWN require reconciliation or review, and SENT is terminal. The
+partial unique index guards unresolved/sent attempts but transition and lease
+protocols remain worker responsibilities. Ambiguous SMTP is UNKNOWN, not an
+automatic retry. No raw error, contact, token or message body is stored.
+Runtime can insert/read facts and notification identities, and update only
+delivery state and attempt status/timestamps; extractor has no access.

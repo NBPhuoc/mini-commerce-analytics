@@ -57,6 +57,13 @@
       "when": 1795713127402,
       "tag": "0007_m3_order",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795713842153,
+      "tag": "0008_m3_merchant_outbox",
+      "breakpoints": true
     }
   ]
 }
