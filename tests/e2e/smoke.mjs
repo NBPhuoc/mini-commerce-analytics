@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { startMerchantApi } from '../integration/merchant-db/health.mjs';
 import { verifyHealth } from '../contracts/health-runtime.mjs';
+import { verifyProxy } from './proxy-check.mjs';
 
 const appDirectory = (name) =>
   fileURLToPath(new URL(`../../apps/${name}/`, import.meta.url));
@@ -106,6 +107,7 @@ try {
   console.log(
     `Chromium ${browser.version()} (Playwright 1.64.1, revision 1248)`,
   );
+  await verifyProxy(browser);
   for (const [name, base, heading] of [
     ['storefront', store, 'Chào mừng bạn đến với Mini Commerce'],
     ['admin', admin, 'Chào mừng đến trang quản trị'],
