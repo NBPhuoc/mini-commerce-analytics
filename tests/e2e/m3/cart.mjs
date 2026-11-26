@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright-core';
+import { completeCheckout } from './checkout.mjs';
 
 const shop = new URL(process.env.STOREFRONT_BASE_URL);
 assert(['127.0.0.1', 'localhost', '[::1]'].includes(shop.hostname));
@@ -48,6 +49,19 @@ await request(
   {
     expectedVersion: cart.version,
     quantity: 5,
+  },
+  customer.accessToken,
+);
+
+await request(
+  'POST',
+  '/me/addresses',
+  201,
+  {
+    recipientName: 'Khách Chromium',
+    phone: '0900000000',
+    locality: 'TP.HCM',
+    detail: 'Địa chỉ tổng hợp',
   },
   customer.accessToken,
 );
@@ -108,6 +122,8 @@ try {
   console.log(
     'PASS M3 Chromium guest cart, login return, persisted conflict, explicit resolution at 360px',
   );
+  await completeCheckout(page);
+  assert.deepEqual(pageErrors, []);
 } finally {
   await browser.close();
 }

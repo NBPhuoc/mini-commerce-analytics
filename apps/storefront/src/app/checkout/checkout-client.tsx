@@ -2,80 +2,25 @@
 
 import type { components } from '@mec/contracts';
 import { useCallback, useEffect, useState } from 'react';
+import { storefrontRequest } from '../storefront-api';
 
-const API = '/api/v1';
 type Cart = components['schemas']['Cart'];
 type Address = components['schemas']['Address'];
 type Quote = components['schemas']['CheckoutQuote'];
 type Order = components['schemas']['Order'];
+type OrderListItem = components['schemas']['OrderListItem'];
 type ApiError = Error & { status?: number; data?: { code?: string } };
-let accessToken: string | undefined;
-let refreshing: Promise<boolean> | undefined;
-const csrf = () =>
-  decodeURIComponent(
-    document.cookie
-      .split('; ')
-      .find((part) => part.startsWith('mec_shop_csrf='))
-      ?.split('=')
-      .slice(1)
-      .join('=') ?? '',
-  );
-async function refresh() {
-  if (!refreshing)
-    refreshing = fetch(`${API}/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-CSRF-Token': csrf() },
-    })
-      .then(async (response) => {
-        if (!response.ok) {
-          accessToken = undefined;
-          return false;
-        }
-        accessToken = (await response.json()).accessToken;
-        return true;
-      })
-      .catch(() => {
-        accessToken = undefined;
-        return false;
-      })
-      .finally(() => {
-        refreshing = undefined;
-      });
-  return refreshing;
-}
-async function request(
+type PlaceDraft = {
+  key: string;
+  body: components['schemas']['CreateOrderRequest'];
+};
+const operationStorage = 'mec-checkout-operation-v1';
+const request = (
   path: string,
   method = 'GET',
   body?: unknown,
   extra: Record<string, string> = {},
-) {
-  if (!accessToken && !(await refresh()))
-    throw new Error('Đăng nhập để tiếp tục thanh toán.');
-  const send = () =>
-    fetch(`${API}${path}`, {
-      method,
-      credentials: 'include',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
-        ...(['POST', 'PATCH', 'DELETE', 'PUT'].includes(method)
-          ? { 'X-CSRF-Token': csrf() }
-          : {}),
-        ...extra,
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  let response = await send();
-  if (response.status === 401 && (await refresh())) response = await send();
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    const error = new Error(data.message ?? 'Không thể hoàn tất thao tác.');
-    Object.assign(error, { status: response.status, data });
-    throw error;
-  }
-  return response.status === 204 ? undefined : response.json();
-}
+) => storefrontRequest(path, method, body, extra['Idempotency-Key'], true);
 const money = (value: string) => `${Number(value).toLocaleString('vi-VN')} ₫`;
 const labels: Record<string, string> = {
   AWAITING_PAYMENT: 'Chờ thanh toán',
@@ -95,7 +40,7 @@ export default function CheckoutClient() {
   const [addressId, setAddressId] = useState('');
   const [note, setNote] = useState('');
   const [quote, setQuote] = useState<Quote>();
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [orders, setOrders] = useState<OrderListItem[]>([]);
   const [current, setCurrent] = useState<Order>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -103,6 +48,7 @@ export default function CheckoutClient() {
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [reconfirm, setReconfirm] = useState(false);
+  const [pending, setPending] = useState<PlaceDraft>();
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -111,7 +57,7 @@ export default function CheckoutClient() {
         request('/cart'),
         request('/me/addresses'),
         request('/orders?page=1&pageSize=20'),
-      ])) as [Cart, { items: Address[] }, { items: Order[] }];
+      ])) as [Cart, { items: Address[] }, { items: OrderListItem[] }];
       setCart(c);
       setAddresses(a.items);
       setOrders(o.items);
@@ -131,6 +77,8 @@ export default function CheckoutClient() {
     }
   }, []);
   useEffect(() => {
+    const saved = sessionStorage.getItem(operationStorage);
+    if (saved) setPending(JSON.parse(saved) as PlaceDraft);
     void load();
   }, [load]);
   async function getQuote() {
@@ -158,26 +106,27 @@ export default function CheckoutClient() {
       setBusy(false);
     }
   }
-  async function place() {
-    if (!quote) return;
+  async function place(draft?: PlaceDraft) {
+    if (!draft && (!quote || !confirmed)) return;
     setBusy(true);
     setError('');
     setNotice('');
-    let key = sessionStorage.getItem('mec-checkout-operation');
-    if (!key) {
-      key = crypto.randomUUID();
-      sessionStorage.setItem('mec-checkout-operation', key);
-    }
-    const body = {
-      quoteId: quote.id,
-      quoteVersion: quote.version,
-      confirmFingerprint: quote.fingerprint,
+    const command = draft ?? {
+      key: crypto.randomUUID(),
+      body: {
+        quoteId: quote!.id,
+        quoteVersion: quote!.version,
+        confirmFingerprint: quote!.fingerprint,
+      },
     };
+    sessionStorage.setItem(operationStorage, JSON.stringify(command));
+    setPending(command);
     try {
-      const order = (await request('/orders', 'POST', body, {
-        'Idempotency-Key': key,
+      const order = (await request('/orders', 'POST', command.body, {
+        'Idempotency-Key': command.key,
       })) as Order;
-      sessionStorage.removeItem('mec-checkout-operation');
+      sessionStorage.removeItem(operationStorage);
+      setPending(undefined);
       setCurrent(order);
       setQuote(undefined);
       setNotice(
@@ -188,10 +137,16 @@ export default function CheckoutClient() {
       const issue = cause as ApiError;
       if (
         issue.status === 409 &&
-        ['QUOTE_CHANGED', 'QUOTE_EXPIRED', 'PRICE_CHANGED'].includes(
-          issue.data?.code ?? '',
-        )
+        [
+          'QUOTE_CHANGED',
+          'QUOTE_EXPIRED',
+          'PRICE_CHANGED',
+          'CONFLICT',
+          'OUT_OF_STOCK',
+        ].includes(issue.data?.code ?? '')
       ) {
+        sessionStorage.removeItem(operationStorage);
+        setPending(undefined);
         setQuote(undefined);
         setReconfirm(true);
         setNotice(
@@ -202,12 +157,15 @@ export default function CheckoutClient() {
           'Đang xác minh kết quả. Đang tra cứu thao tác gốc; không tạo yêu cầu mới.',
         );
         try {
-          const result = (await request(`/orders/operations/${key}`)) as {
+          const result = (await request(
+            `/orders/operations/${command.key}`,
+          )) as {
             status: string;
             order?: Order;
           };
           if (result.order) {
-            sessionStorage.removeItem('mec-checkout-operation');
+            sessionStorage.removeItem(operationStorage);
+            setPending(undefined);
             setCurrent(result.order);
             setQuote(undefined);
             await load();
@@ -220,15 +178,20 @@ export default function CheckoutClient() {
             'Chưa xác minh được kết quả. Hãy tải lại và thử lại cùng thao tác này.',
           );
         }
-      } else
+      } else {
+        if (issue.status !== 401 && issue.status !== 429) {
+          sessionStorage.removeItem(operationStorage);
+          setPending(undefined);
+        }
         setError(
           cause instanceof Error ? cause.message : 'Không thể tạo đơn hàng.',
         );
+      }
     } finally {
       setBusy(false);
     }
   }
-  async function cancelOrder(order: Order) {
+  async function cancelOrder(order: OrderListItem) {
     if (
       !window.confirm(
         `Bạn có chắc muốn hủy đơn ${order.orderCode} chưa thanh toán?`,
@@ -289,7 +252,7 @@ export default function CheckoutClient() {
               {addresses.length === 0 ? (
                 <p>
                   Bạn chưa có địa chỉ.{' '}
-                  <a href="/account">Thêm địa chỉ trong tài khoản</a>
+                  <a href="/">Thêm địa chỉ trong tài khoản</a>
                 </p>
               ) : (
                 <label>
@@ -346,6 +309,7 @@ export default function CheckoutClient() {
               type="button"
               disabled={
                 busy ||
+                Boolean(pending) ||
                 cart.lines.length === 0 ||
                 addresses.length === 0 ||
                 cart.ownership !== 'CUSTOMER' ||
@@ -399,18 +363,23 @@ export default function CheckoutClient() {
                 </label>
                 <button
                   type="button"
-                  disabled={busy || !confirmed}
+                  disabled={busy || !confirmed || Boolean(pending)}
                   onClick={() => void place()}
                 >
                   Xác nhận đặt hàng
                 </button>
-                <p>
-                  Đơn hàng mới ở trạng thái chưa thanh toán. Thanh toán trực
-                  tuyến chưa được triển khai.
-                </p>
               </section>
             )}
           </>
+        )}
+        {pending && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void place(pending)}
+          >
+            Thử lại thao tác đặt hàng
+          </button>
         )}
         {current && (
           <section aria-labelledby="current-heading">
@@ -421,6 +390,7 @@ export default function CheckoutClient() {
                 ? 'Chưa thanh toán'
                 : 'Đã thanh toán theo xác nhận của hệ thống'}
             </p>
+            <a href={`/orders/${current.id}`}>Xem chi tiết đơn vừa đặt</a>
           </section>
         )}
         <section aria-labelledby="orders-heading">

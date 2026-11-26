@@ -1096,7 +1096,10 @@ export const receipts = merchant.table(
 // Reviewed SQL also defines cross-table guards, privileges and projections.
 export const refundObligations = merchant.table('refund_obligations', {
   id: uuid('id').primaryKey().defaultRandom(),
-  receiptId: uuid('receipt_id').notNull().unique().references(() => receipts.id),
+  receiptId: uuid('receipt_id')
+    .notNull()
+    .unique()
+    .references(() => receipts.id),
   amountVnd: bigint('amount_vnd', { mode: 'bigint' }).notNull(),
   currency: text('currency').notNull().default('VND'),
   reasonCode: text('reason_code').notNull(),
@@ -1111,7 +1114,9 @@ export const refundObligations = merchant.table('refund_obligations', {
 
 export const refundAttempts = merchant.table('refund_attempts', {
   id: uuid('id').primaryKey().defaultRandom(),
-  refundId: uuid('refund_id').notNull().references(() => refundObligations.id),
+  refundId: uuid('refund_id')
+    .notNull()
+    .references(() => refundObligations.id),
   attemptRef: uuid('attempt_ref').notNull().unique(),
   idempotencyKey: uuid('idempotency_key').notNull().unique(),
   providerRef: text('provider_ref').unique(),
@@ -1127,7 +1132,10 @@ export const refundAttempts = merchant.table('refund_attempts', {
 
 export const confirmedRefunds = merchant.table('confirmed_refunds', {
   id: uuid('id').primaryKey().defaultRandom(),
-  refundId: uuid('refund_id').notNull().unique().references(() => refundObligations.id),
+  refundId: uuid('refund_id')
+    .notNull()
+    .unique()
+    .references(() => refundObligations.id),
   attemptId: uuid('attempt_id').notNull().unique(),
   providerRefundRef: text('provider_refund_ref').notNull().unique(),
   amountVnd: bigint('amount_vnd', { mode: 'bigint' }).notNull(),
@@ -1138,7 +1146,10 @@ export const confirmedRefunds = merchant.table('confirmed_refunds', {
 
 export const shipments = merchant.table('shipments', {
   id: uuid('id').primaryKey().defaultRandom(),
-  orderId: uuid('order_id').notNull().unique().references(() => orders.id),
+  orderId: uuid('order_id')
+    .notNull()
+    .unique()
+    .references(() => orders.id),
   status: text('status').notNull().default('NOT_PREPARED'),
   trackingRef: varchar('tracking_ref', { length: 120 }),
   handedOverAt: instant('handed_over_at'),
@@ -1150,27 +1161,39 @@ export const shipments = merchant.table('shipments', {
 
 export const shipmentEvents = merchant.table('shipment_events', {
   id: uuid('id').primaryKey().defaultRandom(),
-  shipmentId: uuid('shipment_id').notNull().references(() => shipments.id),
+  shipmentId: uuid('shipment_id')
+    .notNull()
+    .references(() => shipments.id),
   effectRef: uuid('effect_ref').notNull().unique(),
   fromStatus: text('from_status').notNull(),
   toStatus: text('to_status').notNull(),
-  actorId: uuid('actor_id').notNull().references(() => accounts.id),
+  actorId: uuid('actor_id')
+    .notNull()
+    .references(() => accounts.id),
   reason: varchar('reason', { length: 500 }),
   occurredAt: instant('occurred_at').notNull(),
 });
 
 export const returnInspections = merchant.table('return_inspections', {
   id: uuid('id').primaryKey().defaultRandom(),
-  shipmentId: uuid('shipment_id').notNull().references(() => shipments.id),
+  shipmentId: uuid('shipment_id')
+    .notNull()
+    .references(() => shipments.id),
   effectRef: uuid('effect_ref').notNull().unique(),
-  actorId: uuid('actor_id').notNull().references(() => accounts.id),
+  actorId: uuid('actor_id')
+    .notNull()
+    .references(() => accounts.id),
   inspectedAt: instant('inspected_at').notNull(),
 });
 
 export const returnInspectionLines = merchant.table('return_inspection_lines', {
   id: uuid('id').primaryKey().defaultRandom(),
-  inspectionId: uuid('inspection_id').notNull().references(() => returnInspections.id),
-  orderLineId: uuid('order_line_id').notNull().references(() => orderLines.id),
+  inspectionId: uuid('inspection_id')
+    .notNull()
+    .references(() => returnInspections.id),
+  orderLineId: uuid('order_line_id')
+    .notNull()
+    .references(() => orderLines.id),
   sellableQuantity: integer('sellable_quantity').notNull(),
   unsellableQuantity: integer('unsellable_quantity').notNull(),
   reason: varchar('reason', { length: 500 }).notNull(),
@@ -1178,8 +1201,12 @@ export const returnInspectionLines = merchant.table('return_inspection_lines', {
 
 export const cancellationRequests = merchant.table('cancellation_requests', {
   id: uuid('id').primaryKey().defaultRandom(),
-  orderId: uuid('order_id').notNull().references(() => orders.id),
-  requestedBy: uuid('requested_by').notNull().references(() => accounts.id),
+  orderId: uuid('order_id')
+    .notNull()
+    .references(() => orders.id),
+  requestedBy: uuid('requested_by')
+    .notNull()
+    .references(() => accounts.id),
   requestReason: varchar('request_reason', { length: 500 }).notNull(),
   status: text('status').notNull().default('PENDING'),
   decidedBy: uuid('decided_by').references(() => accounts.id),

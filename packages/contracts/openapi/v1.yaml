@@ -2077,6 +2077,17 @@ components:
             description: 'Immutable original deadline: createdAt plus 15 minutes.',
           }
         version: { $ref: '#/components/schemas/Version' }
+        timeline:
+          type: array
+          items: { $ref: '#/components/schemas/OrderTimelineEvent' }
+    OrderTimelineEvent:
+      type: object
+      additionalProperties: false
+      required: [type, occurredAt, version]
+      properties:
+        type: { type: string }
+        occurredAt: { type: string, format: date-time }
+        version: { $ref: '#/components/schemas/Version' }
     OrderAddress:
       type: object
       additionalProperties: false
@@ -2086,12 +2097,38 @@ components:
         phone: { type: string, maxLength: 16 }
         locality: { type: string, maxLength: 120 }
         detail: { type: string, maxLength: 500 }
+    OrderListItem:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          orderCode,
+          status,
+          paymentMethod,
+          paymentStatus,
+          total,
+          createdAt,
+          paymentDeadline,
+          version,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        orderCode: { type: string }
+        status: { type: string }
+        paymentMethod: { type: string, const: ONLINE_MOCK }
+        paymentStatus: { type: string, enum: [UNPAID, SETTLED] }
+        total: { $ref: '#/components/schemas/PositiveOrderAmount' }
+        createdAt: { type: string, format: date-time }
+        paymentDeadline: { type: string, format: date-time }
+        version: { $ref: '#/components/schemas/Version' }
     OrderPage:
       type: object
       additionalProperties: false
       required: [items, page, pageSize, total]
       properties:
-        items: { type: array, items: { $ref: '#/components/schemas/Order' } }
+        items:
+          { type: array, items: { $ref: '#/components/schemas/OrderListItem' } }
         page: { type: integer, minimum: 1 }
         pageSize: { type: integer, minimum: 1, maximum: 100 }
         total: { type: integer, minimum: 0 }
@@ -2469,6 +2506,8 @@ components:
               CONFLICT,
               QUOTE_CHANGED,
               PRICE_CHANGED,
+              PAYMENT_PENDING,
+              EXPIRED,
               QUOTE_EXPIRED,
               OUT_OF_STOCK,
               NOT_AVAILABLE,

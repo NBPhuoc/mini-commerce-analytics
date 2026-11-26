@@ -1226,6 +1226,13 @@ export interface components {
              */
             paymentDeadline: string;
             version: components["schemas"]["Version"];
+            timeline?: components["schemas"]["OrderTimelineEvent"][];
+        };
+        OrderTimelineEvent: {
+            type: string;
+            /** Format: date-time */
+            occurredAt: string;
+            version: components["schemas"]["Version"];
         };
         OrderAddress: {
             recipientName: string;
@@ -1233,8 +1240,24 @@ export interface components {
             locality: string;
             detail: string;
         };
+        OrderListItem: {
+            /** Format: uuid */
+            id: string;
+            orderCode: string;
+            status: string;
+            /** @constant */
+            paymentMethod: "ONLINE_MOCK";
+            /** @enum {string} */
+            paymentStatus: "UNPAID" | "SETTLED";
+            total: components["schemas"]["PositiveOrderAmount"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            paymentDeadline: string;
+            version: components["schemas"]["Version"];
+        };
         OrderPage: {
-            items: components["schemas"]["Order"][];
+            items: components["schemas"]["OrderListItem"][];
             page: number;
             pageSize: number;
             total: number;
@@ -1462,7 +1485,7 @@ export interface components {
         };
         ApiError: {
             /** @enum {string} */
-            code: "INVALID_INPUT" | "ZERO_TOTAL_NOT_ALLOWED" | "INVALID_ADDRESS" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "QUOTE_CHANGED" | "PRICE_CHANGED" | "QUOTE_EXPIRED" | "OUT_OF_STOCK" | "NOT_AVAILABLE" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID_TRANSITION" | "INSUFFICIENT_AVAILABLE" | "IDEMPOTENCY_CONFLICT";
+            code: "INVALID_INPUT" | "ZERO_TOTAL_NOT_ALLOWED" | "INVALID_ADDRESS" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "QUOTE_CHANGED" | "PRICE_CHANGED" | "PAYMENT_PENDING" | "EXPIRED" | "QUOTE_EXPIRED" | "OUT_OF_STOCK" | "NOT_AVAILABLE" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID_TRANSITION" | "INSUFFICIENT_AVAILABLE" | "IDEMPOTENCY_CONFLICT";
             /** @description Safe localized message; no stack, credentials, or personal data. */
             message: string;
             fieldErrors?: components["schemas"]["FieldError"][];

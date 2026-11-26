@@ -3,7 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { components } from '@mec/contracts';
-import { cartRequest } from '../../cart/cart-api';
+import { storefrontRequest as cartRequest } from '../../storefront-api';
 
 type Detail = components['schemas']['PublicProductDetail'];
 type PublicSku = components['schemas']['PublicSku'];

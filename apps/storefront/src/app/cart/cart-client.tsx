@@ -2,7 +2,7 @@
 
 import type { components } from '@mec/contracts';
 import { useCallback, useEffect, useState } from 'react';
-import { cartRequest } from './cart-api';
+import { storefrontRequest as cartRequest } from '../storefront-api';
 
 type Cart = components['schemas']['Cart'];
 type Line = components['schemas']['CartLine'];

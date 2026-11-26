@@ -27,13 +27,18 @@ async function refresh() {
   return pendingRefresh;
 }
 
-export async function cartRequest<T>(
+export async function storefrontRequest<T>(
   path: string,
   method = 'GET',
   body?: unknown,
   key?: string,
+  requireSession = false,
 ): Promise<T> {
-  if (!accessToken) await refresh();
+  if (!accessToken && !(await refresh()) && requireSession) {
+    throw Object.assign(new Error('Vui lòng đăng nhập để tiếp tục.'), {
+      status: 401,
+    });
+  }
   const send = () =>
     fetch(API + path, {
       method,
@@ -49,7 +54,7 @@ export async function cartRequest<T>(
   if (response.status === 401 && (await refresh())) response = await send();
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    const error = new Error(data.message ?? 'Không thể cập nhật giỏ hàng.');
+    const error = new Error(data.message ?? 'Không thể hoàn thành thao tác.');
     throw Object.assign(error, { status: response.status, data });
   }
   return response.json() as Promise<T>;
