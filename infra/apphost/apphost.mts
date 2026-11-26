@@ -94,7 +94,7 @@ const redisPort = await redis
   .getEndpoint('redis')
   .property(EndpointProperty.Port);
 
-await image('mailpit', lock.images.mailpit)
+const mailpit = await image('mailpit', lock.images.mailpit)
   .withEndpoint({ name: 'smtp', targetPort: 1025 })
   .withHttpEndpoint({ name: 'http', targetPort: 8025 })
   .withHttpHealthCheck({ path: '/livez' });
@@ -151,7 +151,7 @@ const merchant = (name: string) =>
     .withHttpHealthCheck({ path: '/health/ready' })
     .waitForCompletion(migrate);
 
-await merchant('merchant-api')
+const merchantApi = await merchant('merchant-api')
   .withEnvironment('S3_ENDPOINT', storageEndpoint)
   .withEnvironment('S3_BUCKET', storageBucket)
   .withEnvironment('S3_ACCESS_KEY', storageAccessKey)
@@ -162,7 +162,7 @@ await merchant('merchant-worker')
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
   .waitFor(redis);
 
-await builder
+const storefront = await builder
   .addExecutable('storefront', 'node', root, [
     'apps/storefront/node_modules/next/dist/bin/next',
     'start',
@@ -173,10 +173,41 @@ await builder
   .withHttpEndpoint({ env: 'PORT' })
   .withHttpHealthCheck({ path: '/' });
 
-await builder
+const admin = await builder
   .addExecutable('admin', 'node', root, ['infra/apphost/preview-admin.mjs'])
   .withHttpEndpoint({ env: 'PORT' })
   .withHttpHealthCheck({ path: '/' });
+
+const apiEndpoint = merchantApi.getEndpoint('http');
+const storefrontEndpoint = storefront.getEndpoint('http');
+const adminEndpoint = admin.getEndpoint('http');
+const jwtSecret = await builder.addParameter('merchant-jwt-secret', {
+  value: randomBytes(32).toString('hex'),
+  secret: true,
+});
+
+await merchantApi
+  .withEnvironment('APP_ENV', 'development')
+  .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
+  .withEnvironment('JWT_SECRET', jwtSecret)
+  .withEnvironment('JWT_ISSUER', 'mini-commerce-analytics')
+  .withEnvironment('JWT_AUDIENCE', 'merchant-api')
+  .withEnvironment('STOREFRONT_ORIGIN', storefrontEndpoint)
+  .withEnvironment('ADMIN_ORIGIN', adminEndpoint)
+  .withEnvironment('SMTP_HOST', '127.0.0.1')
+  .withEnvironment(
+    'SMTP_PORT',
+    mailpit.getEndpoint('smtp').property(EndpointProperty.Port),
+  )
+  .withEnvironment('SMTP_FROM', 'demo@example.test')
+  .waitFor(redis);
+
+await storefront
+  .withEnvironment('API_INTERNAL_BASE_URL', apiEndpoint)
+  .withEnvironment('BROWSER_ORIGIN', storefrontEndpoint);
+await admin
+  .withEnvironment('API_INTERNAL_BASE_URL', apiEndpoint)
+  .withEnvironment('BROWSER_ORIGIN', adminEndpoint);
 
 if (profile === 'full') {
   const { registerFull } = await import('../full/register.mjs');
