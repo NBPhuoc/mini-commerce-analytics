@@ -1,0 +1,40 @@
+name: G3-E isolated spikes
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/g3-spikes.yml
+      - tests/spikes/**
+      - infra/versions.lock.json
+      - infra/postgres/**
+      - packages/merchant-db/**
+      - apps/merchant-api/**
+      - apps/merchant-worker/**
+      - data/**
+      - pnpm-lock.yaml
+
+permissions:
+  contents: read
+
+jobs:
+  spikes:
+    name: PostgreSQL, Redis and BI fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: SP-01 PostgreSQL deadline evidence
+        run: node tests/spikes/oltp/sp01/run.mjs
+      - name: SP-02 journal cutoff and contention
+        run: node tests/spikes/oltp/sp02/journal.mjs
+      - name: SP-03/04 provider, restart and restore fixture
+        run: node --test tests/spikes/provider/provider.test.mjs
+      - name: SP-05 warehouse publication fixture
+        run: node tests/spikes/analytics/sp05/run.mjs
