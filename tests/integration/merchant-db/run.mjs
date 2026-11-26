@@ -6,6 +6,7 @@ import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 import { startMerchantApi } from './health.mjs';
 import { verifyHealth } from '../../contracts/health-runtime.mjs';
 import pg from '../../../packages/merchant-db/node_modules/pg/lib/index.js';
+import merchantJournal from '../../../packages/merchant-db/migrations/merchant/meta/_journal.json' with { type: 'json' };
 
 const secret = () => randomBytes(24).toString('hex');
 const suffix = randomBytes(8).toString('hex');
@@ -176,7 +177,7 @@ try {
           )
         ).rows[0].count,
       ),
-      2,
+      merchantJournal.entries.length,
     );
     assert.equal(
       Number(
@@ -266,7 +267,7 @@ try {
           )
         ).rows[0].count,
       ),
-      2,
+      merchantJournal.entries.length,
     );
     assert.equal(
       (
