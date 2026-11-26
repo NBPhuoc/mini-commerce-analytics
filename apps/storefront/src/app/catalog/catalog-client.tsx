@@ -90,6 +90,7 @@ export default function CatalogClient() {
             Sản phẩm
           </a>
           <a href="/">Tài khoản</a>
+          <a href="/cart">Giỏ hàng</a>
         </nav>
       </header>
       <section className="catalog-content">
