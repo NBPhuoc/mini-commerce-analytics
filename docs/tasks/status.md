@@ -34,3 +34,37 @@ The [blocker handoff scopes](m0-blockers.md), [verified evidence](../evidence/m0
 ## Live Aspire recovery follow-up · 26 November 2026
 
 Issue #10 passed the isolated full-profile backup, reset and restore at commit `47a618b`. Four OMP writers stayed within their assigned files, and independent reviewers covered standards and spec. Start follow-ups from main using the [live evidence](../evidence/aspire-full-recovery.md) and [recovery runbook](../runbooks/recovery.md). Issue #11 retains the owner's G3-E sign-off and M0 decision.
+
+## V1 implementation · 26 November 2026
+
+Integration starts at `6c5fa21` on `integration/v1-demo`. The
+[Notion Roadmap](https://app.notion.com/p/424eca0ebecb812a9a77d42c36509dbc)
+and [M0 approval](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11)
+supersede historical status wording in the hashed baseline exports. The exports
+remain the pinned requirements and architecture input.
+
+| Milestone   | Entry and acceptance                                                                                                                               | Delivery                    |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| [M1](m1.md) | M0 approved. Identity, scoped roles, audit and customer access verified through API and the browser.                                               | #28 and #29 started in OMP. |
+| [M2](m2.md) | M1 accepted. Publish and discover a product, manage stock with audited adjustments. FR-03/04/07 and catalog/inventory portions of FR-11.           | Pending M1.                 |
+| [M3](m3.md) | M2 accepted. Merge cart, calculate checkout, create a replayable order and hold stock under contention. FR-05/06/08, integrated FR-07/11/12.       | Pending M2.                 |
+| [M4](m4.md) | M3 accepted. Full ONLINE_MOCK prepayment before fulfillment, fulfillment exceptions, ledger, audit, notifications and refund/reconciliation.       | Pending M3.                 |
+| [M5](m5.md) | Stable M2–M4 source contracts. ELT, cutoff, replay/backfill, freshness and exact BI reconciliation from operational data.                          | Pending source contracts.   |
+| [M6](m6.md) | M1–M5 accepted. Run the full demo from a clean checkout, S06/S12 acceptance, load and timed recovery/rollback. Submit evidence for owner sign-off. | Pending M1–M5.              |
+
+| M1 issue                                                            | OMP model and effort | Branch                   | Status                                                 |
+| ------------------------------------------------------------------- | -------------------- | ------------------------ | ------------------------------------------------------ |
+| [#28](https://github.com/NBPhuoc/mini-commerce-analytics/issues/28) | GPT-6.1 Terra, high  | `feat/m1-28-persistence` | Implementing from `6c5fa21`.                           |
+| [#29](https://github.com/NBPhuoc/mini-commerce-analytics/issues/29) | GPT-6 Luna, medium   | `feat/m1-29-contracts`   | Implementing from `6c5fa21`.                           |
+| [#30](https://github.com/NBPhuoc/mini-commerce-analytics/issues/30) | GPT-6.1 Terra, high  | Pending                  | Await #28 and #29.                                     |
+| [#31](https://github.com/NBPhuoc/mini-commerce-analytics/issues/31) | GPT-6.1 Terra, high  | Pending                  | Await #28, #29 and the #30 actor seam.                 |
+| [#32](https://github.com/NBPhuoc/mini-commerce-analytics/issues/32) | GPT-6 Luna, medium   | Pending                  | Await #29 for UI work and #30/#31 for live acceptance. |
+
+The lead reviews and integrates each local handoff, records its commit, interface,
+commands and limitations here or in linked evidence, then starts dependents from
+the integrated commit. Use [S06](../baseline/spec/s06.md) and
+[S12](../baseline/spec/s12.md) to assign coverage in [traceability.csv](../traceability.csv).
+A business result requires the associated scenario on the integrated runtime.
+The demo uses synthetic data in Aspire Full, including E01–E06 and their
+additional S06 scenarios. Track deployment proxy auth in #26 and the timed
+recovery drill in #27. Release requires project owner sign-off.
