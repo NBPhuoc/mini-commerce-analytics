@@ -1,6 +1,17 @@
 # M6 #17 · NFR-03 load harness
 
-Baseline: CR-001, S06 1.1 NFR-03, A07 1.2, SC03/SC05, S09 and ADR-16. The driver is implemented at `tests/integration/m6-load/run.mjs`. A one-second loopback HTTP protocol fixture checked scope preflight, canonical versions, all four workload operations and sanitized output. The NFR-03 release performance run remains open.
+Baseline CR-001, S06 1.1 NFR-03, A07 1.2, SC03/SC05, S09 and ADR-16. The Full harness starts its own isolated Aspire graph, seeds PostgreSQL, warms the Storefront and Admin read paths, runs the client and executes the operational Dagster job within the load interval. It also reconciles a new publication against the source after the load ends. [Current release evidence](../evidence/m6.md) records the verified scope.
+
+## Full graph execution
+
+Run `pnpm verify` first to build the host services. Set an absolute path to a fresh results file outside the repository. Use `--smoke` for 30 seconds with 100 SKUs, 30 Customers and 1,000 orders, or omit it for 30 concurrent users over 15 minutes with 10,000 SKUs, 10,000 Customers and 100,000 historical orders.
+
+```powershell
+pnpm test:m6:load --smoke --out "$env:TEMP\mec-m6-smoke.json"
+pnpm test:m6:load --out "$env:TEMP\mec-m6-full.json"
+```
+
+The harness supplies short-lived credentials and deletes its temporary manifest. The database name and Docker labels bind SQL seeding and Dagster execution to the run. Use `MEC_TEST_MEMORY_STORAGE=0` in the launch environment to measure ordinary database and object storage. The reported image IDs and storage mode distinguish the standard build from diagnostic runs. Thresholds are 500 ms read p95, 1,500 ms order placement p95, below 1% internal errors, zero correctness errors and exact PostgreSQL and published ledger reconciliation. Server timings cover the catalog and admin/order reads and use order-placement spans for creation. [Synthetic seed and ledger contract](../../tests/integration/m6-load/scale-seed.md)
 
 ## Run contract
 
@@ -46,7 +57,7 @@ Manifest schema version 1:
 }
 ```
 
-The abbreviated example is intentionally rejected: provide 30 customer sessions. A 900-second run requires declared cardinalities of at least 10,000 SKUs, 10,000 customers and 100,000 historical orders. A shorter diagnostic needs 30 customers and one stocked SKU. Each workload SKU must declare positive stock. The declarations are trusted pre-seed evidence, not independent database counts; actual counts, stock/ledger balances and pre/post invariants still need the owning fixture's database assertions. This worktree does not own merchant schemas or a safe bulk-seed contract, so it does not fabricate historical order rows or mutate databases. Missing/undersized fixture data fails before any API request.
+Provide 30 customer sessions. The example abbreviates the array. A 900-second run requires declared cardinalities of at least 10,000 SKUs, 10,000 customers and 100,000 historical orders. A shorter diagnostic needs 30 customers and one stocked SKU. Each workload SKU must declare positive stock. The standalone client validates the manifest before any API request. The Full harness separately queries PostgreSQL for source counts and balances.
 
 Generate a fresh run token before producing the fixture; the seed/fixture owner writes only its SHA-256 digest into `runTokenSha256`. For example, in PowerShell:
 
@@ -63,13 +74,4 @@ The driver uses real API routes: public catalog list; operator order list; custo
 
 ## Evidence boundaries
 
-Output identifies the fixture/run/seed and reports selected 60/20/10/10 operation counts, client round-trip histograms, checkout and order-placement timing separately, error classifications and correctness errors. Server-side p95 is explicitly null/unavailable until a safe correlation and telemetry collector is composed. Client timings are not a substitute for S06 server latency thresholds.
-
-The manifest's row counts and stock declarations are not independently queried. The driver does not capture before/after database counts, ledger/stock reconciliation, or correctness assertions beyond API response shape and online-positive order invariants. Its JSON says `nfr03Acceptance: false` and records these limitations. Evidence still needs exact database assertions, host resources, image digests, cache warmup, concurrent ELT interval/outcome, server telemetry, and owner review. The full S06/A07 gate additionally requires 15 minutes, 30 concurrent users, p95 reads ≤500 ms, p95 order creation ≤1.5 s excluding external provider delay, internal errors <1%, and zero correctness errors. Smoke is not acceptance.
-
-## Integration dependencies
-
-- `infra/apphost/apphost.mts` composes analytics only in `APP_PROFILE=full`; a concurrent ELT run must use the same isolated synthetic OLTP graph.
-- `apps/merchant-api/src/telemetry.ts` emits spans without route/URL. Server measurements need a safe request-to-span correlation approach that does not expose credentials or personal data.
-- `scripts/seed.mjs` is not the 10k/10k/100k controlled load fixture. A future seed step must use owning schemas and preserve quote/order/line/obligation/reservation/stock/journal invariants.
-- The next release run requires the real scale fixture, data checks and the owning Aspire Full graph during concurrent ELT.
+The standalone client file reports the run identity, selected and completed 60/20/10/10 operation counts, client latency histograms and error classifications. For server p95, database invariants and Dagster overlap, use the Full evidence file. The loopback collector accepts only its run credential and KPI traces registered by the workload. It records durations and counts without raw request or response content. Smoke executes the same checks at reduced volume and duration.

@@ -71,7 +71,7 @@ BEGIN
   END IF;
   FOR t IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='merchant' AND c.relkind IN ('r','p')
-      AND c.relname NOT IN ('roles','admin_guard','change_revision','scaffold_items',
+      AND c.relname NOT IN ('roles','admin_guard','change_revision','scaffold_items','__drizzle_migrations',
                             'accounts','account_roles','audit_events','store_settings')
   LOOP
     EXECUTE format('SELECT EXISTS (SELECT 1 FROM merchant.%I)', t.relname) INTO has_rows;
