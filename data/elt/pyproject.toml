@@ -1,0 +1,22 @@
+[project]
+name = "mec-elt"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = [
+  "polars==1.35.2",
+  "psycopg[binary]==3.2.12",
+  "dagster==1.11.16",
+  "dagster-webserver==1.11.16",
+  "dagster-dbt==0.27.16",
+  "dbt-core==1.9.4",
+  "dbt-postgres==1.9.1",
+]
+
+[dependency-groups]
+dev = ["ruff==0.14.5", "pytest==8.4.2"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
