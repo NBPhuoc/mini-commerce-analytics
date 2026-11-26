@@ -377,8 +377,13 @@ export function createRun() {
     },
     async cleanup() {
       if (launched) {
-        for (const containerId of ownedIds())
-          record(ownedContainer(containerId, id));
+        for (const containerId of ownedIds()) {
+          try {
+            record(ownedContainer(containerId, id));
+          } catch (error) {
+            if (ownedIds().includes(containerId)) throw error;
+          }
+        }
         const current = sessions();
         if (current.length) {
           assert(
@@ -395,9 +400,21 @@ export function createRun() {
             30,
           );
         }
-        for (const containerId of ownedIds()) {
-          record(ownedContainer(containerId, id));
-          docker(['container', 'rm', '--force', containerId]);
+        try {
+          await until(
+            'owned Docker containers removed',
+            () => ownedIds().length === 0,
+            25,
+          );
+        } catch {
+          for (const containerId of ownedIds()) {
+            try {
+              record(ownedContainer(containerId, id));
+              docker(['container', 'rm', '--force', containerId]);
+            } catch (error) {
+              if (ownedIds().includes(containerId)) throw error;
+            }
+          }
         }
         assert.equal(
           ownedIds().length,
