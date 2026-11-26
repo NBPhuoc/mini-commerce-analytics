@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-26
 ---
 
@@ -8,6 +8,8 @@ date: 2026-11-26
 Đề xuất thay MinIO CE bằng **RustFS 1.0.7** cho mỗi môi trường local/test của G3-E. Thay đổi này cập nhật phần object storage của ADR-13 và yêu cầu nguồn build trong SC02 sau khi chủ dự án duyệt. Giữ luồng upload qua Merchant API, object key trong database, bucket riêng tư và backup theo checksum. [Issue #4](https://github.com/NBPhuoc/mini-commerce-analytics/issues/4) · [ADR-13](../baseline/architecture/a08.md) · [A03](../baseline/architecture/a03.md) · [A06](../baseline/architecture/a06.md) · [SC02](../baseline/scaffolding/sc02.md)
 
 MinIO CE đã được archive. Advisory CVE-2026-39414 liệt kê AIStor là bản vá cho lỗi S3 Select. Repo hiện chưa có media backend hoặc bucket cần chuyển đổi, nên tính tương thích định dạng đĩa MinIO không phải tiêu chí quyết định. RustFS có image một node, IAM theo chính sách bucket và hoạt động với AWS SDK trong thử nghiệm dưới đây. Dòng GA mới từ tháng 9/2026, nên kiểm tra security advisory, quyền thực tế và quy trình phục hồi là điều kiện trước tích hợp. [MinIO advisory](https://github.com/minio/minio/security/advisories/GHSA-h749-fxx7-pwpg) · [RustFS GA](https://rustfs.com/blog/announcing-rustfs-1-0-0-ga/) · [RustFS IAM](https://docs.rustfs.com/en/security-compliance/iam)
+
+Chủ dự án phê duyệt RustFS 1.0.7 theo ADR này ngày 26/11/2026. Bằng chứng chạy và trạng thái SP-06 được ghi tại issue #4.
 
 ## Phương án đã xem xét
 
