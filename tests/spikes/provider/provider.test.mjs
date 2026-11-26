@@ -8,7 +8,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { createServer } from 'node:http';
-import { createConnection } from 'node:net';
+import { createConnection, createServer as createTcpServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -48,34 +48,75 @@ const sign = (ts, body) =>
     .digest('hex');
 const port = (name, containerPort) =>
   Number(docker('port', name, `${containerPort}/tcp`).split(':').pop());
+const fetchFixture = (url, init) =>
+  fetch(url, { ...init, signal: AbortSignal.timeout(7000) });
+
+function closeServer(server) {
+  return new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections();
+  });
+}
+
 const json = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
 };
-const redisPing = (p) =>
+const redisPing = (port) =>
   new Promise((resolve) => {
-    const s = createConnection({ host: '127.0.0.1', port: p });
-    s.setTimeout(500);
-    s.on('connect', () => s.write('*1\r\n$4\r\nPING\r\n'));
-    s.on('data', (b) => {
-      s.destroy();
-      resolve(b.toString() === '+PONG\r\n');
+    const socket = createConnection({ host: '127.0.0.1', port });
+    const timeout = setTimeout(() => finish(false), 500);
+    let response = '';
+
+    function finish(ready) {
+      clearTimeout(timeout);
+      socket.destroy();
+      resolve(ready);
+    }
+
+    socket.once('connect', () => socket.write('*1\r\n$4\r\nPING\r\n'));
+    socket.on('data', (chunk) => {
+      response += chunk.toString();
+      if (response.includes('\r\n')) finish(response === '+PONG\r\n');
     });
-    s.on('error', () => resolve(false));
-    s.on('timeout', () => {
-      s.destroy();
-      resolve(false);
-    });
+    socket.once('error', () => finish(false));
+    socket.once('end', () => finish(false));
+    socket.once('close', () => finish(false));
   });
-async function waitFor(fn) {
-  for (let i = 0; i < 120; i++) {
+async function waitFor(label, check) {
+  const deadline = Date.now() + 30_000;
+  let lastFailure;
+  while (Date.now() < deadline) {
     try {
-      if (await fn()) return;
-    } catch {}
+      if (await check()) return;
+    } catch (error) {
+      lastFailure = error.code ?? error.name;
+    }
     await delay(250);
   }
-  throw new Error('isolated dependency did not become ready');
+  throw new Error(
+    `${label} did not become ready (${lastFailure ?? 'no response'})`,
+  );
 }
+
+test(
+  'Redis probe handles a peer closing before PONG',
+  { timeout: 5000 },
+  async () => {
+    let connection;
+    const peer = createTcpServer((socket) => {
+      connection = socket;
+      socket.end();
+    });
+    await new Promise((resolve) => peer.listen(0, '127.0.0.1', resolve));
+    try {
+      assert.equal(await redisPing(peer.address().port), false);
+    } finally {
+      connection?.destroy();
+      await new Promise((resolve) => peer.close(resolve));
+    }
+  },
+);
 
 test(
   'embedded provider boundaries, recovery and signed callbacks',
@@ -129,11 +170,15 @@ test(
         port: pgPort,
         database: 'fixture',
         connectionTimeoutMillis: 2000,
+        statement_timeout: 10000,
       };
       admin = new Pool({ ...config, user: 'postgres', password });
       pools.push(admin);
-      await waitFor(async () => (await admin.query('SELECT 1')).rowCount === 1);
-      await waitFor(() => redisPing(redisPort));
+      await waitFor(
+        'PostgreSQL',
+        async () => (await admin.query('SELECT 1')).rowCount === 1,
+      );
+      await waitFor('Redis', () => redisPing(redisPort));
       await admin.query(`CREATE ROLE merchant_role LOGIN PASSWORD '${merchantPassword}'; CREATE ROLE provider_role LOGIN PASSWORD '${providerPassword}';
       CREATE SCHEMA merchant AUTHORIZATION merchant_role; CREATE SCHEMA mock_payment AUTHORIZATION provider_role;
       CREATE TABLE merchant.attempts (ref text PRIMARY KEY, state text NOT NULL);
@@ -217,6 +262,9 @@ test(
                   [ref],
                 );
                 await c.query('COMMIT');
+              } catch (error) {
+                await c.query('ROLLBACK').catch(() => {});
+                throw error;
               } finally {
                 c.release();
               }
@@ -276,10 +324,10 @@ test(
         return `http://127.0.0.1:${server.address().port}`;
       }
       let base = await listen();
-      const start = () => fetch(`${base}/start`, { method: 'POST' });
+      const start = () => fetchFixture(`${base}/start`, { method: 'POST' });
       providerDown = true;
       assert.equal((await start()).status, 503);
-      assert.equal((await fetch(`${base}/health`)).status, 200);
+      assert.equal((await fetchFixture(`${base}/health`)).status, 200);
       assert.equal(
         (await merchant.query('SELECT state FROM merchant.attempts')).rows[0]
           .state,
@@ -297,10 +345,10 @@ test(
         1,
       );
       assert.equal(
-        (await fetch(`${base}/internal/synthetic-attempt`)).status,
+        (await fetchFixture(`${base}/internal/synthetic-attempt`)).status,
         403,
       );
-      let lookup = await fetch(`${base}/internal/synthetic-attempt`, {
+      let lookup = await fetchFixture(`${base}/internal/synthetic-attempt`, {
         headers: { authorization: `Bearer ${token}` },
       });
       assert.equal(lookup.status, 200);
@@ -336,7 +384,7 @@ test(
         signature,
       ) {
         const raw = JSON.stringify(payload);
-        return fetch(`${base}/webhook`, {
+        return fetchFixture(`${base}/webhook`, {
           method: 'POST',
           headers: {
             'x-mock-timestamp': timestamp,
@@ -376,7 +424,7 @@ test(
         0,
       );
       // Restart the HTTP fixture, preserving only database state; this is not a process restart.
-      await new Promise((resolve) => server.close(resolve));
+      await closeServer(server);
       server = undefined;
       base = await listen();
       docker('stop', redisName);
@@ -391,7 +439,7 @@ test(
       );
       docker('start', redisName);
       redisPort = port(redisName, 6379);
-      await waitFor(() => redisPing(redisPort));
+      await waitFor('Redis', () => redisPing(redisPort));
       // DB sweep retries the same event ID after Redis is available.
       const due = await provider.query(
         'SELECT event_id FROM mock_payment.outbox WHERE NOT delivered',
@@ -611,7 +659,7 @@ test(
         1,
       );
     } finally {
-      if (server) await new Promise((resolve) => server.close(resolve));
+      if (server) await closeServer(server);
       for (const pool of pools) await pool.end();
       for (const name of resources.reverse()) {
         try {
