@@ -4,6 +4,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'Cửa hàng | Mini Commerce',
   description: 'Không gian mua sắm Mini Commerce',
+  referrer: 'no-referrer',
 };
 
 export default function RootLayout({
