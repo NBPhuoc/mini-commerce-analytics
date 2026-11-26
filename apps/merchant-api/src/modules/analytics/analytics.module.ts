@@ -138,8 +138,15 @@ class AnalyticsService implements OnApplicationShutdown {
         connectionTimeoutMillis: 3000,
         max: 5,
         statement_timeout: 5000,
+        query_timeout: 5000,
       })
     : null;
+  constructor() {
+    this.pool?.on('error', () => {
+      // BI connection loss must stay inside the reporting boundary.
+    });
+  }
+
   async onApplicationShutdown(): Promise<void> {
     await this.pool?.end();
   }
@@ -149,18 +156,20 @@ class AnalyticsService implements OnApplicationShutdown {
     const client = await this.pool.connect().catch(() => {
       throw unavailable();
     });
+    let committed = false;
     try {
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
       const role = await client.query('SELECT current_user AS role');
       if (role.rows[0]?.role !== 'analytics_bi') throw unavailable();
       const value = await work(client);
       await client.query('COMMIT');
+      committed = true;
       return value;
     } catch {
-      await client.query('ROLLBACK').catch(() => undefined);
       throw unavailable();
     } finally {
-      client.release();
+      // Dispose failed read-only sessions without waiting for an unreachable database.
+      client.release(!committed);
     }
   }
 
