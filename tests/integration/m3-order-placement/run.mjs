@@ -75,7 +75,8 @@ const url = (role, port) =>
 let started = false,
   admin,
   quoteApp,
-  orderApp;
+  orderApp,
+  cartApp;
 try {
   const listener = createServer();
   await new Promise((resolve, reject) => {
@@ -156,6 +157,8 @@ try {
   process.env.JWT_AUDIENCE = 'm3-placement';
   const { NestFactory } =
     await import('../../../apps/merchant-api/node_modules/@nestjs/core/index.js');
+  const { CartModule } =
+    await import('../../../apps/merchant-api/dist/modules/cart/cart.module.js');
   const { CheckoutModule } =
     await import('../../../apps/merchant-api/dist/modules/checkout/checkout.module.js');
   const { OrderPlacementModule } =
@@ -227,6 +230,20 @@ try {
   await quoteApp.listen(0, '127.0.0.1');
   orderApp = await NestFactory.create(OrderPlacementModule, { logger: false });
   await orderApp.listen(0, '127.0.0.1');
+  cartApp = await NestFactory.create(CartModule, { logger: false });
+  await cartApp.listen(0, '127.0.0.1');
+  const cartUrl = `http://127.0.0.1:${cartApp.getHttpServer().address().port}/api/v1/cart`;
+  async function putCartLine(customer, skuId, body) {
+    const response = await fetch(`${cartUrl}/lines/${skuId}`, {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${customer.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  }
   const quoteUrl = `http://127.0.0.1:${quoteApp.getHttpServer().address().port}/api/v1/checkout/quotes`;
   const orderUrl = `http://127.0.0.1:${orderApp.getHttpServer().address().port}/api/v1/orders`;
   async function request(url, customer, body, key) {
@@ -553,11 +570,148 @@ try {
     DROP TABLE public.ax01_lock_order;
     DROP SEQUENCE public.ax01_fault;
   `);
+  const raceSku = randomUUID();
+  await admin.query(
+    "INSERT INTO merchant.skus (id,product_id,code,attributes,price_vnd,status) VALUES ($1,$2,'T48-RACE',$3::jsonb,100,'ACTIVE')",
+    [raceSku, product, JSON.stringify({ variant: 't48-race' })],
+  );
+  await admin.query(
+    'INSERT INTO merchant.inventory_balances (sku_id,physical,reserved) VALUES ($1,5,0)',
+    [raceSku],
+  );
+  const raceCustomer = await customer(4);
+  await admin.query('DELETE FROM merchant.cart_lines WHERE cart_id=$1', [
+    raceCustomer.cart,
+  ]);
+  await admin.query(
+    'INSERT INTO merchant.cart_lines (cart_id,sku_id,slot,quantity,observed_price_vnd) VALUES ($1,$2,1,1,100)',
+    [raceCustomer.cart, raceSku],
+  );
+  const raceQuote = await request(
+    quoteUrl,
+    raceCustomer,
+    {
+      cartVersion: '1',
+      addressId: raceCustomer.address,
+      addressVersion: '1',
+      orderNote: 'T48 serialized cart write',
+    },
+    randomUUID(),
+  );
+  assert.equal(raceQuote.status, 201, JSON.stringify(raceQuote.body));
+  const raceOrderBody = {
+    quoteId: raceQuote.body.id,
+    quoteVersion: '1',
+    confirmFingerprint: raceQuote.body.fingerprint,
+  };
+  const raceKey = randomUUID();
+  const raceBlocker = new pg.Client({
+    connectionString: url('postgres', port),
+  });
+  await raceBlocker.connect();
+  let racePlacement;
+  let raceCartWrite;
+  try {
+    await raceBlocker.query('BEGIN');
+    await raceBlocker.query(
+      'SELECT id FROM merchant.accounts WHERE id=$1 FOR UPDATE',
+      [raceCustomer.account],
+    );
+    const blockerPid = (
+      await raceBlocker.query('SELECT pg_backend_pid() AS pid')
+    ).rows[0].pid;
+    racePlacement = request(orderUrl, raceCustomer, raceOrderBody, raceKey);
+    let checkoutWaiting = false;
+    for (let i = 0; i < 40; i++) {
+      checkoutWaiting = (
+        await admin.query(
+          `SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity
+            WHERE usename='merchant_runtime' AND $1=ANY(pg_blocking_pids(pid))
+          ) AS blocked`,
+          [blockerPid],
+        )
+      ).rows[0].blocked;
+      if (checkoutWaiting) break;
+      await delay(50);
+    }
+    assert(checkoutWaiting, 'checkout did not queue on the account row lock');
+    raceCartWrite = putCartLine(raceCustomer, raceSku, {
+      expectedVersion: '1',
+      quantity: 2,
+    });
+    let bothWaiting = false;
+    for (let i = 0; i < 40; i++) {
+      bothWaiting =
+        (
+          await admin.query(
+            `SELECT count(*)::int AS count FROM pg_stat_activity
+             WHERE usename='merchant_runtime' AND wait_event_type='Lock'
+               AND lower(query) LIKE '%merchant.accounts%for update%'`,
+          )
+        ).rows[0].count === 2;
+      if (bothWaiting) break;
+      await delay(50);
+    }
+    assert(bothWaiting, 'cart write did not queue behind checkout');
+    await raceBlocker.query('COMMIT');
+  } finally {
+    await raceBlocker.query('ROLLBACK').catch(() => undefined);
+    await raceBlocker.end();
+  }
+  const [raceOrder, raceCart] = await Promise.all([
+    racePlacement,
+    raceCartWrite,
+  ]);
+  assert.equal(raceOrder.status, 201, JSON.stringify(raceOrder.body));
+  assert.equal(raceCart.status, 409, JSON.stringify(raceCart.body));
+  assert.equal(raceCart.body.code, 'CONFLICT');
+  assert.deepEqual(raceCart.body.currentCart.lines, []);
+  assert.equal(raceCart.body.currentCart.version, '2');
+  assert.equal(raceOrder.body.total, '110');
+  const retained = await putCartLine(raceCustomer, raceSku, {
+    expectedVersion: raceCart.body.currentCart.version,
+    quantity: 2,
+  });
+  assert.equal(retained.status, 200, JSON.stringify(retained.body));
+  assert.deepEqual(
+    retained.body.lines.map(({ skuId, quantity }) => [skuId, quantity]),
+    [[raceSku, 2]],
+  );
+  const raceState = await admin.query(
+    `SELECT
+       (SELECT count(*)::int FROM merchant.orders WHERE account_id=$1) AS orders,
+       (SELECT count(*)::int FROM merchant.order_lines l JOIN merchant.orders o ON o.id=l.order_id WHERE o.account_id=$1 AND l.sku_id=$2 AND l.quantity=1) AS ordered_old_quantity,
+       (SELECT count(*)::int FROM merchant.reservations r JOIN merchant.order_lines l ON l.id=r.order_line_id JOIN merchant.orders o ON o.id=l.order_id WHERE o.account_id=$1 AND l.sku_id=$2 AND r.quantity=1) AS reservations,
+       (SELECT quantity FROM merchant.cart_lines WHERE cart_id=$3 AND sku_id=$2) AS retained_cart_quantity,
+       (SELECT reserved FROM merchant.inventory_balances WHERE sku_id=$2) AS reserved`,
+    [raceCustomer.account, raceSku, raceCustomer.cart],
+  );
+  assert.deepEqual(raceState.rows[0], {
+    orders: 1,
+    ordered_old_quantity: 1,
+    reservations: 1,
+    retained_cart_quantity: 2,
+    reserved: 1,
+  });
+  const freshRaceCart = await fetch(cartUrl, {
+    headers: { authorization: `Bearer ${raceCustomer.token}` },
+  });
+  assert.equal(freshRaceCart.status, 200);
+  const freshRaceCartBody = await freshRaceCart.json();
+  assert.deepEqual(
+    freshRaceCartBody.lines.map(({ skuId, quantity }) => ({ skuId, quantity })),
+    [{ skuId: raceSku, quantity: 2 }],
+  );
+  console.log(
+    'PASS T48 serialized checkout-before-cart-write preserved the quoted order and later cart quantity',
+  );
   console.log(
     'PASS AX-01 PostgreSQL deadlock and serialization rollback preserved sorted locks and one same-key checkout',
   );
   console.log('M3 order placement PostgreSQL acceptance passed');
 } finally {
+  if (cartApp) await cartApp.close();
   if (quoteApp) await quoteApp.close();
   if (orderApp) await orderApp.close();
   if (admin) await admin.end();

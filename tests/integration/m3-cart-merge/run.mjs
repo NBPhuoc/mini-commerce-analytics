@@ -47,6 +47,8 @@ try {
     '-d',
     '--name',
     container,
+    '--tmpfs',
+    '/var/lib/postgresql/data',
     '-e',
     'POSTGRES_PASSWORD',
     '-p',
@@ -166,6 +168,17 @@ try {
       cookie: response.headers.get('set-cookie'),
     };
   };
+  const cartRead = async () => {
+    const response = await fetch(
+      `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1/cart`,
+      {
+        headers: {
+          authorization: `Bearer ${signAccessToken(actor.id, actor.session)}`,
+        },
+      },
+    );
+    return { status: response.status, body: await response.json() };
+  };
   const key = randomUUID();
   const payload = { guestCartVersion: '1', customerCartVersion: '1' };
   const merged = await request(actor, '', 'POST', payload, key);
@@ -183,6 +196,40 @@ try {
     (await request(actor, '', 'POST', payload, randomUUID())).body,
     merged.body,
   );
+  const replayedCart = await cartRead();
+  assert.equal(replayedCart.status, 200);
+  assert.deepEqual(
+    replayedCart.body.lines.map(({ skuId, quantity }) => ({ skuId, quantity })),
+    [{ skuId: sku, quantity: 90 }],
+  );
+  assert.deepEqual(replayedCart.body.unresolvedMerges, [
+    {
+      mergeId: merged.body.mergeId,
+      conflicts: [
+        {
+          skuId: sku,
+          guestQuantity: 20,
+          customerQuantity: 90,
+          reason: 'QUANTITY_LIMIT',
+        },
+      ],
+    },
+  ]);
+  assert.equal(replayedCart.body.unresolvedMerge, true);
+  assert.deepEqual(
+    (
+      await admin.query(
+        'select l.sku_id,l.quantity from merchant.cart_lines l where l.cart_id=$1 order by l.sku_id',
+        [customer],
+      )
+    ).rows,
+    [{ sku_id: sku, quantity: 90 }],
+  );
+  const replayedStock = await admin.query(
+    'select physical,reserved from merchant.inventory_balances where sku_id=$1',
+    [sku],
+  );
+  assert.deepEqual(replayedStock.rows[0], { physical: 200, reserved: 0 });
   assert.equal(
     (await request(foreign, '', 'POST', payload, randomUUID())).status,
     404,
@@ -280,6 +327,14 @@ try {
     [sku],
   );
   assert.deepEqual(stock.rows[0], { physical: 200, reserved: 0 });
+  assert.deepEqual(
+    (await cartRead()).body.lines.map(({ skuId, quantity }) => ({
+      skuId,
+      quantity,
+    })),
+    [{ skuId: sku, quantity: 95 }],
+  );
+  assert.equal((await cartRead()).body.unresolvedMerge, false);
   console.log('m3 cart merge PostgreSQL HTTP workflow passed');
 } finally {
   if (app) await app.close();
