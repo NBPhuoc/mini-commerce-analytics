@@ -9,7 +9,8 @@ import {
 } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createConnection, createServer as createTcpServer } from 'node:net';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -126,7 +127,7 @@ test(
     const pgName = `sp-provider-pg-${suffix}`,
       redisName = `sp-provider-redis-${suffix}`;
     const resources = [];
-    let admin, merchant, provider, server;
+    let admin, merchant, provider, server, child, childExit;
     const pools = [];
     let providerDown = false,
       loseResponse = false;
@@ -135,6 +136,7 @@ test(
       docker(
         'run',
         '-d',
+        '--pull=never',
         '--name',
         pgName,
         '--platform',
@@ -153,6 +155,7 @@ test(
       docker(
         'run',
         '-d',
+        '--pull=never',
         '--name',
         redisName,
         '--platform',
@@ -183,7 +186,7 @@ test(
       CREATE SCHEMA merchant AUTHORIZATION merchant_role; CREATE SCHEMA mock_payment AUTHORIZATION provider_role;
       CREATE TABLE merchant.attempts (ref text PRIMARY KEY, state text NOT NULL);
       CREATE TABLE merchant.inbox (event_id text PRIMARY KEY, version integer NOT NULL);
-      CREATE TABLE mock_payment.sessions (attempt_ref text PRIMARY KEY, transaction_id text UNIQUE NOT NULL);
+      CREATE TABLE mock_payment.sessions (attempt_ref text PRIMARY KEY, transaction_id text UNIQUE NOT NULL, merchant_id text NOT NULL DEFAULT 'merchant-a');
       CREATE TABLE mock_payment.outbox (event_id text PRIMARY KEY, attempt_ref text NOT NULL, delivered boolean NOT NULL DEFAULT false);
       ALTER TABLE merchant.attempts OWNER TO merchant_role; ALTER TABLE merchant.inbox OWNER TO merchant_role;
       ALTER TABLE mock_payment.sessions OWNER TO provider_role; ALTER TABLE mock_payment.outbox OWNER TO provider_role`);
@@ -475,8 +478,7 @@ test(
         2,
       );
 
-      // A child API process commits provider state and exits before dispatch. The same
-      // executable is started again and dispatches over its own signed HTTP route.
+      // Abruptly terminate the same HTTP fixture after provider commit, before dispatch.
       const ref = 'restart-attempt',
         eventId = 'restart-event',
         transaction = 'restart-transaction';
@@ -488,27 +490,49 @@ test(
         merchant: merchantConfig,
         provider: providerConfig,
         secret: randomSecret(),
+        control: randomSecret(),
+        workers: [
+          { token: randomSecret(), merchant: 'merchant-a' },
+          { token: randomSecret(), merchant: 'merchant-b' },
+        ],
         ref,
         event: eventId,
         transaction,
       };
-      const runChild = (mode) =>
-        JSON.parse(
-          execFileSync(
-            process.execPath,
-            [path.join(import.meta.dirname, 'restart-child.mjs')],
-            {
-              env: {
-                ...process.env,
-                SPIKE_CHILD_CONFIG: JSON.stringify({ ...childConfig, mode }),
-              },
-              encoding: 'utf8',
-              timeout: 20000,
-              stdio: ['ignore', 'pipe', 'pipe'],
-            },
-          ),
-        );
-      const producer = runChild('commit');
+      const startChild = async () => {
+        child = spawn(process.execPath, [path.join(import.meta.dirname, 'restart-child.mjs')], {
+          env: { ...process.env, SPIKE_CHILD_CONFIG: JSON.stringify(childConfig) },
+          stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        childExit = once(child, 'exit');
+        const [output] = await once(child.stdout, 'data', { signal: AbortSignal.timeout(10000) });
+        const ready = JSON.parse(output.toString());
+        return { ...ready, base: `http://127.0.0.1:${ready.port}` };
+      };
+      const stopChild = async () => {
+        assert.equal(child.kill('SIGKILL'), true);
+        await childExit;
+        child = undefined;
+      };
+      const control = (base, operation) =>
+        fetchFixture(`${base}/fixture/${operation}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${childConfig.control}` },
+        });
+      const producer = await startChild();
+      assert.equal((await control(producer.base, 'commit')).status, 200);
+      const lookupChild = (base, worker, attempt = ref) =>
+        fetchFixture(`${base}/internal/${attempt}`, {
+          headers: worker ? { authorization: `Bearer ${worker}` } : {},
+        });
+      assert.equal((await lookupChild(producer.base)).status, 403);
+      assert.equal((await lookupChild(producer.base, randomSecret())).status, 403);
+      assert.equal((await lookupChild(producer.base, childConfig.workers[1].token)).status, 404);
+      assert.equal((await lookupChild(producer.base, childConfig.workers[1].token, 'missing')).status, 404);
+      const scopedLookup = await lookupChild(producer.base, childConfig.workers[0].token);
+      assert.equal(scopedLookup.status, 200);
+      assert.deepEqual(await scopedLookup.json(), { transaction_id: transaction });
+      await stopChild();
       assert.deepEqual(
         (
           await provider.query(
@@ -618,9 +642,9 @@ test(
         [{ ref, state: 'UNKNOWN' }],
       );
 
-      const consumer = runChild('consume');
+      const consumer = await startChild();
       assert.notEqual(consumer.pid, producer.pid);
-      assert.equal(consumer.delivered, 1);
+      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), { delivered: 1 });
       assert.deepEqual(
         (
           await provider.query(
@@ -648,7 +672,10 @@ test(
         ).rows[0].n,
         1,
       );
-      assert.equal(runChild('consume').delivered, 0);
+      // Simulate a lost delivery acknowledgement: replay the same event after inbox commit.
+      await provider.query('UPDATE mock_payment.outbox SET delivered=false WHERE event_id=$1', [eventId]);
+      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), { delivered: 1 });
+      assert.deepEqual(await (await control(consumer.base, 'sweep')).json(), { delivered: 0 });
       assert.equal(
         (
           await merchant.query(
@@ -659,6 +686,10 @@ test(
         1,
       );
     } finally {
+      if (child) {
+        child.kill('SIGKILL');
+        await childExit;
+      }
       if (server) await closeServer(server);
       for (const pool of pools) await pool.end();
       for (const name of resources.reverse()) {
