@@ -115,10 +115,10 @@ FR-09,FR-09.C,S12,ADR-16,PG-08,M4,integration,,planned,,
 FR-09,FR-09.C,S12,ADR-16,PG-09,M4,integration,,planned,,
 FR-09,FR-09.C,S12,ADR-16,PG-31,M4,integration,,planned,,
 FR-09,FR-09.D,S12,ADR-16,T55,M4,integration,,planned,,
-FR-09,FR-09.D,S12,ADR-16,PG-03,M4,integration,,planned,,
-FR-09,FR-09.D,S12,ADR-16,PG-04,M4,integration,,planned,,
+FR-09,FR-09.D,S12,ADR-16,PG-03,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted decline retained original deadline and hold with zero receipts and a new attempt before expiry.
+FR-09,FR-09.D,S12,ADR-16,PG-04,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted cancel affected the attempt only and successfully allowed a new attempt with original deadline.
 FR-09,FR-09.D,S12,ADR-16,PG-05,M4,integration,,planned,,
-FR-09,FR-09.D,S12,ADR-16,PG-06,M4,integration,,planned,,
+FR-09,FR-09.D,S12,ADR-16,PG-06,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Real provider transaction persisted before simulated response loss and held identical ref/key across query and retry.
 FR-09,FR-09.D,S12,ADR-16,PG-07,M4,integration,tests/integration/m4-live-reconcile/run.mjs,passed,docs/evidence/m6.md,The live worker query settles exactly once while callbacks are blocked and the browser redirect is unfollowed.
 FR-09,FR-09.D,S12,ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
 FR-09,FR-09.E,S12,ADR-16,T13,M4,integration,,planned,,
@@ -282,10 +282,10 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T54,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T55,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-01,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-02,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-03,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-04,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-03,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted decline retained original deadline and hold with zero receipts and a new attempt before expiry.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-04,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted cancel affected the attempt only and successfully allowed a new attempt with original deadline.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-05,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-06,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-06,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Real provider transaction persisted before simulated response loss and held identical ref/key across query and retry.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-07,M4,integration,tests/integration/m4-live-reconcile/run.mjs,passed,docs/evidence/m6.md,The live worker query settles exactly once while callbacks are blocked and the browser redirect is unfollowed.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-08,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-09,M4,integration,,planned,,
@@ -493,10 +493,10 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06,,E06,M6,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 ,,S08,ADR-16,PG-01,M4,integration,,planned,,
 ,,S08,ADR-16,PG-02,M4,integration,,planned,,
-,,S08,ADR-16,PG-03,M4,integration,,planned,,
-,,S08,ADR-16,PG-04,M4,integration,,planned,,
+,,S08,ADR-16,PG-03,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted decline retained original deadline and hold with zero receipts and a new attempt before expiry.
+,,S08,ADR-16,PG-04,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted cancel affected the attempt only and successfully allowed a new attempt with original deadline.
 ,,S08,ADR-16,PG-05,M4,integration,,planned,,
-,,S08,ADR-16,PG-06,M4,integration,,planned,,
+,,S08,ADR-16,PG-06,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Real provider transaction persisted before simulated response loss and held identical ref/key across query and retry.
 ,,S08,ADR-16,PG-07,M4,integration,tests/integration/m4-live-reconcile/run.mjs,passed,docs/evidence/m6.md,The live worker query settles exactly once while callbacks are blocked and the browser redirect is unfollowed.
 ,,S08,ADR-16,PG-08,M4,integration,,planned,,
 ,,S08,ADR-16,PG-09,M4,integration,,planned,,
