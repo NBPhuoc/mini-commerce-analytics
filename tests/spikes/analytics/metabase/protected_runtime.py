@@ -114,7 +114,7 @@ def main() -> None:
     host_port = None
     try:
         pinned_image = f"{IMAGE}@{IMAGE_DIGEST}"
-        docker("pull", pinned_image)
+        docker("image", "inspect", PG_IMAGE)
         inspect = json.loads(docker("image", "inspect", pinned_image))[0]
         digests = inspect.get("RepoDigests", [])
         if not any(item.endswith("@" + IMAGE_DIGEST) for item in digests):
@@ -130,6 +130,7 @@ def main() -> None:
         docker(
             "run",
             "-d",
+            "--pull=never",
             "--name",
             names["source"],
             "--network",
@@ -158,6 +159,7 @@ def main() -> None:
             "-d",
             "--name",
             names["meta"],
+            "--pull=never",
             "--network",
             names["net"],
             "--network-alias",
@@ -291,6 +293,7 @@ GRANT SELECT ON published.daily_sales TO bi_reader;
         docker(
             "run",
             "-d",
+            "--pull=never",
             "--name",
             names["mb"],
             "--network",
@@ -413,6 +416,36 @@ GRANT SELECT ON published.daily_sales TO bi_reader;
             raise RuntimeError(
                 f"anonymous Metabase query was not rejected (HTTP {status})"
             )
+        _, group = request(
+            base, "/api/permissions/group", method="POST", token=session_id,
+            body={"name": "SP-05 analysts"},
+        )
+        analyst_password = secret()
+        _, analyst = request(
+            base, "/api/user", method="POST", token=session_id,
+            body={"first_name": "Local", "last_name": "Analyst",
+                  "email": "analyst@example.invalid", "password": analyst_password},
+        )
+        request(
+            base, "/api/permissions/membership", method="POST", token=session_id,
+            body={"group_id": group["id"], "user_id": analyst["id"]},
+        )
+        _, analyst_session = request(
+            base, "/api/session", method="POST",
+            body={"username": "analyst@example.invalid", "password": analyst_password},
+        )
+        analyst_token = analyst_session["id"]
+        _, collection = request(
+            base, "/api/collection", method="POST", token=session_id,
+            body={"name": "SP-05 restricted"},
+        )
+        _, graph = request(base, "/api/collection/graph", token=session_id)
+        _, groups = request(base, "/api/permissions/group", token=session_id)
+        all_users = next(g for g in groups if g["name"] == "All Users")
+        collection_id = str(collection["id"])
+        graph["groups"][str(all_users["id"])][collection_id] = "none"
+        graph["groups"].setdefault(str(group["id"]), {})[collection_id] = "read"
+        request(base, "/api/collection/graph", method="PUT", token=session_id, body=graph)
         _, card = request(
             base,
             "/api/card",
@@ -421,6 +454,7 @@ GRANT SELECT ON published.daily_sales TO bi_reader;
             body={
                 "name": "Protected fixture",
                 "display": "table",
+                "collection_id": collection["id"],
                 "type": "question",
                 "visualization_settings": {},
                 "dataset_query": {
@@ -444,6 +478,22 @@ GRANT SELECT ON published.daily_sales TO bi_reader;
             raise RuntimeError(
                 f"Expected Metabase to deny public link creation (HTTP {status})"
             )
+        request(base, f"/api/card/{card['id']}", token=analyst_token)
+        _, memberships = request(base, "/api/permissions/membership", token=session_id)
+        membership = next(
+            m for m in memberships[str(analyst["id"])] if m["group_id"] == group["id"]
+        )
+        request(
+            base, f"/api/permissions/membership/{membership['membership_id']}",
+            method="DELETE", token=session_id,
+        )
+        status, _ = request(
+            base, f"/api/card/{card['id']}", token=analyst_token, expect_error=True,
+        )
+        if status not in (403, 404):
+            raise RuntimeError(f"revoked analyst could still access card (HTTP {status})")
+        request(base, f"/api/card/{card['id']}", token=session_id)
+        print("Metabase operator group: restricted card allowed, then denied on same session after membership removal; admin retained access", flush=True)
         status, denied_raw = request(
             base,
             "/api/dataset",
@@ -467,6 +517,28 @@ GRANT SELECT ON published.daily_sales TO bi_reader;
             "Metabase: authenticated published query passed; raw/PII and anonymous queries denied; public sharing disabled",
             flush=True,
         )
+        docker(
+            "exec", "-i", names["source"], "psql", "-U", "postgres", "-d",
+            "warehouse", "-v", "ON_ERROR_STOP=1",
+            input="REVOKE SELECT ON published.daily_sales FROM bi_reader;",
+        )
+        status, revoked = request(
+            base, "/api/dataset", method="POST", token=session_id,
+            body={"database": database_id, "type": "native",
+                  "native": {"query": "SELECT order_count, total_cents FROM published.daily_sales"},
+                  "parameters": []},
+            expect_error=True,
+        )
+        if (
+            status not in (200, 400)
+            or not isinstance(revoked, dict)
+            or (status == 200 and revoked.get("status") != "failed")
+            or revoked.get("data", {}).get("rows")
+            or "permission denied" not in json.dumps(revoked).lower()
+        ):
+            raise RuntimeError(f"revoked BI database role was not denied (HTTP {status})")
+        request(base, "/api/health")
+        print("BI database SELECT revoked: same Metabase session denied; Metabase health OK", flush=True)
         print(
             "LIMIT: merchant-app session/access revocation and two-version atomic publication/export are not exercised.",
             flush=True,
