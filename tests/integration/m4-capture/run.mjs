@@ -54,6 +54,9 @@ try {
   assert.deepEqual(state.rows[0],{status:'AWAITING_CONFIRMATION',payment:'SETTLED'});
   assert.equal((await service.accept({...first,amount:'99'},source)).reason,'EVENT_CONFLICT');
   assert.equal((await service.accept({...first,receiptId:randomUUID()},{kind:'QUERY'})).disposition,'EXCESS');
+  const duplicate=await service.accept(first,{kind:'QUERY'});
+  assert.equal(duplicate.receiptId,a.receiptId);
+  assert.equal((await service.accept({...first,amount:'99'},{kind:'QUERY'})).reason,'RECEIPT_CONFLICT');
   const boundary=await fixture();
   const ingress=randomUUID();
   await admin.query(`INSERT INTO merchant.payment_ingress(id,obligation_id,attempt_id,source,provider_receipt_ref,amount_vnd,currency,provider_effective_at,fingerprint)
