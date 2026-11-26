@@ -352,6 +352,24 @@ export function createRun({ customerHmacKey, pendingReplay = false } = {}) {
           authorize(args[index]);
           return docker(args, options);
         },
+        async withAnalyticsPaused(action) {
+          const containerId = containers.analytics;
+          verifySession(sessions());
+          authorize(containerId);
+          assert(!inspect(containerId).State.Paused);
+          docker(['pause', containerId]);
+          try {
+            assert(inspect(containerId).State.Paused);
+            const result = await action();
+            assert(inspect(containerId).State.Paused);
+            return result;
+          } finally {
+            verifySession(sessions());
+            authorize(containerId);
+            docker(['unpause', containerId]);
+            assert(!inspect(containerId).State.Paused);
+          }
+        },
         async captureWithWritersStopped(action) {
           const processes = ['merchant-worker', 'merchant-api'];
           const services = [
