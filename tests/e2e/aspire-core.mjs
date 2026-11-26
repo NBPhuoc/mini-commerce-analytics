@@ -20,6 +20,7 @@ const suites = {
   'm4-provider': ['tests/integration/m4-provider-live/run.mjs'],
   'm4-commerce': ['tests/integration/m4-commerce/run.mjs'],
   'm4-browser': ['tests/e2e/m4/hosted.mjs'],
+  'm4-returns': ['tests/e2e/m4/returns.mjs'],
   'm4-exceptions': ['tests/integration/m4-live-exceptions/run.mjs'],
   'm4-expiry': ['tests/integration/m4-live-expiry/run.mjs'],
   'm5-full': ['tests/integration/m5-live/run.mjs'],
@@ -98,6 +99,7 @@ if (
     'm3',
     'm4-commerce',
     'm4-browser',
+    'm4-returns',
     'm4-exceptions',
     'm4-expiry',
     'm5-full',
@@ -110,7 +112,7 @@ if (
   services.push('object-storage');
   jobs.push('object-storage-init');
 }
-if (tester) services.push('merchant-worker');
+if (tester || suite === 'm4-returns') services.push('merchant-worker');
 if (full) {
   services.push('dagster-web', 'metabase');
   jobs.push('analytics-init');
@@ -184,7 +186,9 @@ try {
     MAILPIT_BASE_URL: origin('mailpit'),
     M2_STAFF_EMAIL: 'admin@example.test',
     M2_STAFF_PASSWORD: env.MEC_DEMO_ADMIN_PASSWORD,
-    ...(suite === 'm4-browser' ? { MEC_COMMERCE_FIXTURE_QUANTITY: '2' } : {}),
+    ...(['m4-browser', 'm4-returns'].includes(suite)
+      ? { MEC_COMMERCE_FIXTURE_QUANTITY: '2' }
+      : {}),
     ...(pg26 ? { OLTP_CONTAINER: resources.get('oltp-postgres').name } : {}),
     ...(full
       ? {

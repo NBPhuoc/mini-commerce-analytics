@@ -32,6 +32,7 @@
     "test:m4:provider": "node tests/e2e/aspire-core.mjs m4-provider",
     "test:m4:commerce": "node tests/e2e/aspire-core.mjs m4-commerce",
     "test:m4:browser": "node tests/e2e/aspire-core.mjs m4-browser",
+    "test:m4:returns": "node tests/e2e/aspire-core.mjs m4-returns",
     "test:m4:exceptions": "node tests/e2e/aspire-core.mjs m4-exceptions",
     "test:m6:load": "node tests/e2e/aspire-core.mjs m6-load",
     "test:m6:pg01-02": "node tests/e2e/m4/ordering.mjs",

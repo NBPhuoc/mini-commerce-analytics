@@ -57,7 +57,7 @@ if (
 if (
   inMemoryTestStorage &&
   (recoveryRunId ||
-    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m4-expiry|m5-full|m5-scheduled|m6-load|m6-proxy|m6-pg26)-[0-9a-f]{24}$/u.test(
+    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-returns|m4-exceptions|m4-expiry|m5-full|m5-scheduled|m6-load|m6-proxy|m6-pg26)-[0-9a-f]{24}$/u.test(
       process.env.MEC_S3_VOLUME ?? '',
     ))
 ) {
