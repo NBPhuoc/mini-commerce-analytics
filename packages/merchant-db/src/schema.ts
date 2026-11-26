@@ -215,3 +215,59 @@ export const auditEvents = merchant.table(
     ),
   ],
 );
+
+export const operationKeys = merchant.table(
+  'operation_keys',
+  {
+    actorId: uuid('actor_id').notNull(),
+    action: text('action').notNull(),
+    key: uuid('key').notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    outcome: text('outcome').notNull(),
+    resultRef: uuid('result_ref').notNull(),
+    createdAt: instant('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.actorId, t.action, t.key] }),
+    check('operation_keys_action_check', sql`length(btrim(${t.action})) > 0`),
+    check(
+      'operation_keys_fingerprint_check',
+      sql`${t.fingerprint} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check('operation_keys_result_check', sql`length(btrim(${t.outcome})) > 0`),
+  ],
+);
+
+export const changeRevision = merchant.table(
+  'change_revision',
+  {
+    id: boolean('id').primaryKey().default(true),
+    revision: bigint('revision', { mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+  },
+  (t) => [
+    check('change_revision_singleton_check', sql`${t.id}`),
+    check('change_revision_nonnegative_check', sql`${t.revision} >= 0`),
+  ],
+);
+
+export const changeJournal = merchant.table(
+  'change_journal',
+  {
+    revision: bigint('revision', { mode: 'bigint' }).notNull(),
+    entity: text('entity').notNull(),
+    entityKey: text('entity_key').notNull(),
+    version: bigint('version', { mode: 'bigint' }).notNull(),
+    op: text('op').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.revision, t.entity, t.entityKey] }),
+    check('change_journal_revision_check', sql`${t.revision} > 0`),
+    check('change_journal_version_check', sql`${t.version} > 0`),
+    check(
+      'change_journal_entity_check',
+      sql`${t.entity} = 'customer' AND ${t.op} = 'upsert' AND ${t.entityKey} = (${t.entityKey}::uuid)::text`,
+    ),
+  ],
+);

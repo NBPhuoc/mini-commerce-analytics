@@ -112,7 +112,7 @@ try {
   await fixture.query(
     'CREATE TABLE merchant.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)',
   );
-  for (const migration of migrations.slice(0, 2)) {
+  for (const migration of migrations.slice(0, 3)) {
     for (const statement of migration.sql) await fixture.query(statement);
     await fixture.query(
       'INSERT INTO merchant.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',
@@ -121,6 +121,15 @@ try {
   }
   await fixture.query(
     "INSERT INTO merchant.scaffold_items VALUES ('fixture', 'preserved')",
+  );
+  const existingCustomer = randomUUID();
+  await fixture.query(
+    "INSERT INTO merchant.accounts (id,email_normalized,password_hash,display_name) VALUES ($1,'existing@example.test','synthetic-hash','Existing')",
+    [existingCustomer],
+  );
+  await fixture.query(
+    "INSERT INTO merchant.account_roles (account_id,role_code) VALUES ($1,'CUSTOMER')",
+    [existingCustomer],
   );
   await fixture.end();
   for (const db of ['postgres', 'upgrade_fixture']) {
@@ -255,6 +264,122 @@ try {
       );
       await other.query('ROLLBACK');
       await runtime.query('ROLLBACK');
+      const key = randomUUID();
+      const operation = [id, key, 'a'.repeat(64), randomUUID()];
+      await runtime.query(
+        "INSERT INTO merchant.operation_keys (actor_id,action,key,fingerprint,outcome,result_ref) VALUES ($1,'test',$2,$3,'SUCCESS',$4)",
+        operation,
+      );
+      await deny(
+        runtime,
+        "INSERT INTO merchant.operation_keys (actor_id,action,key,fingerprint,outcome,result_ref) VALUES ($1,'test',$2,$3,'SUCCESS',$4)",
+        operation,
+        '23505',
+      );
+      await deny(
+        runtime,
+        "INSERT INTO merchant.operation_keys (actor_id,action,key,fingerprint,outcome,result_ref) VALUES ($1,'test',$2,$3,'SUCCESS',$4)",
+        [id, randomUUID(), 'not-a-sha256', randomUUID()],
+        '23514',
+      );
+      const saved = await runtime.query(
+        "SELECT fingerprint, outcome, result_ref FROM merchant.operation_keys WHERE actor_id=$1 AND action='test' AND key=$2",
+        [id, key],
+      );
+      assert.deepEqual(saved.rows[0], {
+        fingerprint: operation[2],
+        outcome: 'SUCCESS',
+        result_ref: operation[3],
+      });
+      await deny(
+        runtime,
+        "UPDATE merchant.operation_keys SET outcome='changed'",
+      );
+      await deny(runtime, 'DELETE FROM merchant.operation_keys');
+      await deny(runtime, 'SELECT * FROM merchant.change_revision');
+      await deny(
+        runtime,
+        'INSERT INTO merchant.change_journal VALUES (1,$1,$2,1,$3)',
+        ['customer', id, 'upsert'],
+      );
+      await deny(extractor, 'SELECT * FROM merchant.change_journal');
+      await deny(extractor, 'SELECT * FROM merchant.operation_keys');
+      await deny(extractor, 'SELECT * FROM merchant.account_roles');
+      await deny(
+        mock,
+        "SELECT merchant.record_change('customer',$1,1,'upsert')",
+        [id],
+      );
+      await deny(
+        runtime,
+        "SELECT merchant.record_change('customer',$1,1,'delete')",
+        [id],
+        'P0001',
+      );
+      const projected = await extractor.query(
+        'SELECT * FROM merchant.customer_projection WHERE id=$1',
+        [id],
+      );
+      assert.deepEqual(Object.keys(projected.rows[0]), [
+        'id',
+        'registered_at',
+        'status',
+        'version',
+      ]);
+      if (db === 'upgrade_fixture') {
+        const backfill = await extractor.query(
+          'SELECT * FROM merchant.change_journal_projection WHERE entity_key=$1',
+          [existingCustomer],
+        );
+        assert.equal(backfill.rows.length, 1);
+      }
+      await runtime.query('BEGIN');
+      const first = await runtime.query(
+        "SELECT merchant.record_change('customer',$1,1,'upsert') AS revision",
+        [id],
+      );
+      await other.query('BEGIN');
+      await other.query("SET LOCAL lock_timeout = '100ms'");
+      await deny(
+        other,
+        "SELECT merchant.record_change('customer',$1,1,'upsert')",
+        [id],
+        '55P03',
+      );
+      await other.query('ROLLBACK');
+      const invisible = await extractor.query(
+        'SELECT * FROM merchant.change_journal_projection WHERE revision=$1',
+        [first.rows[0].revision],
+      );
+      assert.equal(invisible.rows.length, 0);
+      await runtime.query('COMMIT');
+      const second = await other.query(
+        "SELECT merchant.record_change('customer',$1,2,'upsert') AS revision",
+        [id],
+      );
+      assert.equal(
+        BigInt(second.rows[0].revision),
+        BigInt(first.rows[0].revision) + 1n,
+      );
+      await runtime.query('BEGIN');
+      await runtime.query(
+        "SELECT merchant.record_change('customer',$1,3,'upsert')",
+        [id],
+      );
+      await runtime.query('ROLLBACK');
+      const journal = await extractor.query(
+        'SELECT * FROM merchant.change_journal_projection WHERE entity_key=$1 ORDER BY revision',
+        [id],
+      );
+      assert.deepEqual(
+        journal.rows.map((row) => row.version),
+        ['1', '2'],
+      );
+      await deny(extractor, 'SELECT merchant.record_change($1,$2,1,$3)', [
+        'customer',
+        id,
+        'upsert',
+      ]);
       console.log(
         `PASS ${db}: migrations, constraints, role boundaries, admin guard contention`,
       );
