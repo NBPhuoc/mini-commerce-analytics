@@ -6,10 +6,7 @@ import polars as pl
 def summarize_orders(orders: pl.DataFrame) -> pl.DataFrame:
     """Summarize eligible fully prepaid orders, excluding zero-total records."""
     return (
-        orders.filter(
-            (pl.col("payment_method") == "ONLINE_MOCK")
-            & (pl.col("total") > 0)
-        )
+        orders.filter((pl.col("payment_method") == "ONLINE_MOCK") & (pl.col("total") > 0))
         .group_by("business_date")
         .agg(
             pl.len().alias("order_count"),
