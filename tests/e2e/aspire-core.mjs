@@ -56,6 +56,11 @@ const volumes = run('docker', ['volume', 'ls', '--format', '{{.Name}}']).split(
 assert(!volumes.includes(volume), 'The test volume already exists');
 
 const services = ['storefront', 'admin', 'merchant-api', 'mailpit'];
+const jobs = ['demo-admin-init'];
+if (suite === 'm2') {
+  services.push('object-storage');
+  jobs.push('object-storage-init');
+}
 let launched = false;
 try {
   launched = true;
@@ -73,7 +78,8 @@ try {
         (name) =>
           resources.get(name)?.state === 'Running' &&
           resources.get(name)?.healthStatus === 'Healthy',
-      )
+      ) &&
+      jobs.every((name) => resources.get(name)?.state === 'Finished')
     )
       break;
     resources = undefined;
