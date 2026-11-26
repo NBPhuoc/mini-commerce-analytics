@@ -5,11 +5,17 @@ import { relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('../../../', import.meta.url));
+const suites = {
+  m1: 'tests/e2e/m1/live.mjs',
+  m2: 'tests/integration/m2-live/run.mjs',
+};
+const suite = process.argv[2];
+assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const appHost = fileURLToPath(
-  new URL('../../../infra/apphost/apphost.mts', import.meta.url),
+  new URL('../../infra/apphost/apphost.mts', import.meta.url),
 );
-const volume = 'mec-rustfs-m1-' + randomBytes(12).toString('hex');
+const volume = 'mec-rustfs-' + suite + '-' + randomBytes(12).toString('hex');
 const env = {
   ...process.env,
   APP_PROFILE: 'core',
@@ -73,7 +79,7 @@ try {
     resources = undefined;
     await delay(500);
   }
-  assert(resources, 'M1 Aspire services did not become healthy');
+  assert(resources, 'Aspire Core services did not become healthy');
   const origin = (name) => {
     const value = resources
       .get(name)
@@ -88,7 +94,7 @@ try {
     ADMIN_BASE_URL: origin('admin'),
     MAILPIT_BASE_URL: origin('mailpit'),
   };
-  run(process.execPath, ['tests/e2e/m1/live.mjs'], {
+  run(process.execPath, [suites[suite]], {
     env: browserEnv,
     stdio: 'inherit',
   });
