@@ -228,3 +228,7 @@ GPT-6.1 Terra (high) delivered PG-18 as `6cb3c14`. Integration at `6005674` and 
 PG-27 and PG-28 passed at `bda368c`. Zero total and COD left both schemas free of order, inventory and payment effects, and all five unpaid fulfillment commands preserved the exact snapshot. The verified prepaid path completed normally. [Prepayment boundary evidence](../evidence/m6.md#prepayment-boundaries)
 
 PG-11 and PG-32 passed in the pinned capture runner at `11d7dc9`, together with the earlier signed amount mismatch and expiry/cancellation evidence. Invalid identity, currency and amount paths preserved the required ledger, stock and audit behavior. [Receipt validation](../evidence/m6.md#receipt-validation-and-late-capture)
+
+PG-05 passed on both migrated schemas at `dfd784d`. Pending blocked a new key, decline allowed retry, and provider success stayed verifying with no merchant receipt until authoritative confirmation. [Attempt evidence](../evidence/m6.md#hosted-attempt-finality)
+
+GPT-6 Luna (high) delivered the PG-08 draft `c9351ab`. The lead added genuine concurrent delivery and bounded the owned relay at `b1bc375`. Aspire Full diagnostic `8cc034e` passed two 204 responses, one ingress, receipt and settlement, exact stock and reservation, and one actual worker SENT attempt. [Callback evidence](../evidence/m6.md#webhook-and-return-ordering)
