@@ -235,6 +235,138 @@ try {
       },
     ],
   );
+  // AX-02: the ingress transaction starts before the original deadline but
+  // commits after it. The trigger gates only this synthetic receipt.
+  const crossing = await fixture();
+  const category = randomUUID(),
+    product = randomUUID(),
+    sku = randomUUID(),
+    line = randomUUID(),
+    reservation = randomUUID();
+  await admin.query(
+    "INSERT INTO merchant.categories(id,name,status) VALUES ($1,'Capture boundary','ACTIVE')",
+    [category],
+  );
+  await admin.query(
+    "INSERT INTO merchant.products(id,category_id,name,description,status) VALUES ($1,$2,'Synthetic','','ACTIVE')",
+    [product, category],
+  );
+  await admin.query(
+    "INSERT INTO merchant.skus(id,product_id,code,attributes,price_vnd,status) VALUES ($1,$2,'CAPTURE-BOUNDARY','{}',100,'ACTIVE')",
+    [sku, product],
+  );
+  await admin.query(
+    'INSERT INTO merchant.inventory_balances(sku_id,physical,reserved) VALUES ($1,10,0)',
+    [sku],
+  );
+  await admin.query(
+    "INSERT INTO merchant.order_lines(id,order_id,sku_id,product_id,category_id,product_name,category_name,sku_code,attributes,quantity,unit_price_vnd,line_total_vnd) VALUES ($1,$2,$3,$4,$5,'Synthetic','Capture boundary','CAPTURE-BOUNDARY','{}',1,100,100)",
+    [line, crossing.orderRef, sku, product, category],
+  );
+  await admin.query(
+    "INSERT INTO merchant.reservations(id,order_line_id,quantity,status,expires_at) SELECT $1,$2,1,'RELEASED',payment_deadline FROM merchant.orders WHERE id=$3",
+    [reservation, line, crossing.orderRef],
+  );
+  await admin.query(`
+    CREATE FUNCTION merchant.capture_boundary_barrier() RETURNS trigger
+    LANGUAGE plpgsql AS $$ BEGIN
+      PERFORM pg_advisory_xact_lock(15002, 13);
+      RETURN NEW;
+    END $$`);
+  await admin.query(`
+    CREATE TRIGGER capture_boundary_barrier BEFORE INSERT ON merchant.payment_ingress
+    FOR EACH ROW WHEN (NEW.provider_receipt_ref = '${crossing.receiptId}')
+    EXECUTE FUNCTION merchant.capture_boundary_barrier()`);
+  let pending;
+  let crossingResult;
+  try {
+    await admin.query('SELECT pg_advisory_lock(15002, 13)');
+    // Preserve the 15-minute invariant while putting the physical deadline
+    // three seconds away; do not change it after acceptance starts.
+    await admin.query(
+      `UPDATE merchant.orders SET created_at=t.deadline-interval '15 minutes',payment_deadline=t.deadline
+       FROM (SELECT clock_timestamp()+interval '3 seconds' AS deadline) t WHERE id=$1`,
+      [crossing.orderRef],
+    );
+    const crossingSource = { kind: 'WEBHOOK', eventId: randomUUID() };
+    pending = service.accept(crossing, crossingSource).then(
+      (result) => ({ result }),
+      (error) => ({ error }),
+    );
+    const until = Date.now() + 8000;
+    let observed = false;
+    while (Date.now() < until) {
+      const check = await admin.query(
+        `SELECT a.xact_start < o.payment_deadline AS began_before,
+                clock_timestamp() < o.payment_deadline AS still_before
+         FROM pg_stat_activity a CROSS JOIN merchant.orders o
+         WHERE o.id=$1 AND a.wait_event_type='Lock' AND a.wait_event='advisory'
+           AND a.query LIKE 'INSERT INTO merchant.payment_ingress%'
+           AND pg_backend_pid() = ANY(pg_blocking_pids(a.pid))`,
+        [crossing.orderRef],
+      );
+      if (check.rowCount) {
+        assert.deepEqual(check.rows[0], { began_before: true, still_before: true });
+        observed = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(observed, 'ingress INSERT must wait before the deadline');
+    let crossed = false;
+    while (Date.now() < until) {
+      const check = await admin.query(
+        'SELECT clock_timestamp() >= payment_deadline AS crossed FROM merchant.orders WHERE id=$1',
+        [crossing.orderRef],
+      );
+      if (check.rows[0].crossed) {
+        crossed = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(crossed, 'database clock must cross the deadline before release');
+    await admin.query('SELECT pg_advisory_unlock(15002, 13)');
+    const outcome = await pending;
+    if (outcome.error) throw outcome.error;
+    crossingResult = outcome.result;
+    assert.equal(crossingResult.disposition, 'LATE');
+    assert.deepEqual(await service.accept(crossing, crossingSource), crossingResult);
+    assert.deepEqual(await service.reconcile(crossingResult.ingressId), crossingResult);
+    const evidence = await admin.query(
+      `SELECT pg_xact_commit_timestamp(i.xmin) IS NOT NULL AS has_commit,
+              pg_xact_commit_timestamp(i.xmin) = c.committed_at AS persisted_commit,
+              c.committed_at >= o.payment_deadline AS committed_late,
+              r.confirmed_at = c.committed_at AS receipt_commit,
+              o.status AS order_status, p.status AS payment_status,
+              p.settling_receipt_id IS NULL AS unpaid,
+              r.disposition, r.amount_vnd::text AS amount,
+              f.reason_code, f.amount_vnd::text AS refund_amount, f.currency, f.status AS refund_status,
+              (SELECT count(*)::int FROM merchant.payment_ingress WHERE provider_receipt_ref=$2) AS ingress_count,
+              (SELECT count(*)::int FROM merchant.receipts WHERE obligation_id=p.id) AS receipt_count,
+              (SELECT count(*)::int FROM merchant.refund_obligations f2 JOIN merchant.receipts r2 ON r2.id=f2.receipt_id WHERE r2.obligation_id=p.id) AS refund_count,
+              (SELECT count(*)::int FROM merchant.reservations rs JOIN merchant.order_lines l ON l.id=rs.order_line_id WHERE l.order_id=o.id) AS reservation_count,
+              rs.status AS reservation_status, b.physical, b.reserved
+       FROM merchant.payment_ingress i JOIN merchant.payment_ingress_commits c ON c.ingress_id=i.id
+       JOIN merchant.payment_obligations p ON p.id=i.obligation_id JOIN merchant.orders o ON o.id=p.order_id
+       JOIN merchant.receipts r ON r.ingress_id=i.id JOIN merchant.refund_obligations f ON f.receipt_id=r.id
+       JOIN merchant.reservations rs ON rs.id=$3 JOIN merchant.inventory_balances b ON b.sku_id=$4
+       WHERE i.id=$1`,
+      [crossingResult.ingressId, crossing.receiptId, reservation, sku],
+    );
+    assert.deepEqual(evidence.rows, [{
+      has_commit: true, persisted_commit: true, committed_late: true, receipt_commit: true,
+      order_status: 'AWAITING_PAYMENT', payment_status: 'UNPAID', unpaid: true,
+      disposition: 'LATE', amount: '100', reason_code: 'LATE', refund_amount: '100',
+      currency: 'VND', refund_status: 'REQUIRED', ingress_count: 1, receipt_count: 1,
+      refund_count: 1, reservation_count: 1, reservation_status: 'RELEASED', physical: 10, reserved: 0,
+    }]);
+  } finally {
+    await admin.query('SELECT pg_advisory_unlock_all()');
+    if (pending) await pending;
+    await admin.query('DROP TRIGGER capture_boundary_barrier ON merchant.payment_ingress');
+    await admin.query('DROP FUNCTION merchant.capture_boundary_barrier()');
+  }
   const mismatch = await fixture();
   assert.equal(
     (await service.accept({ ...mismatch, amount: '99' }, { kind: 'QUERY' }))
@@ -258,7 +390,7 @@ try {
   const counts = await admin.query(
     `SELECT (SELECT count(*)::int FROM merchant.receipts) receipts,(SELECT count(*)::int FROM merchant.refund_obligations) refunds,(SELECT count(*)::int FROM merchant.business_event_deliveries) deliveries`,
   );
-  assert.deepEqual(counts.rows[0], { receipts: 5, refunds: 4, deliveries: 14 });
+  assert.deepEqual(counts.rows[0], { receipts: 6, refunds: 5, deliveries: 17 });
   console.log('M4 capture PostgreSQL integration passed');
 } finally {
   if (pool) await pool.end();
