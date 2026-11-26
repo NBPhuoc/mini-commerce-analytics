@@ -19,17 +19,17 @@ source snapshot, not just the window. This seam does not advance a cursor.
 
 ## Safe projection mapping
 
-| Entity | Source view | Identity/version | Extracted safe fields |
-| --- | --- | --- | --- |
-| customer | `customer_projection` | HMAC-SHA256 of ID / account version | registration time, status |
-| order | `order_projection` | order ID / order version | account ID, state, payment method, VND amounts and lifecycle times |
-| order_line | `order_line_projection` | line ID / immutable version 1 | order/SKU/product/category IDs, quantity and VND prices |
-| receipt | `receipt_projection` | receipt ID / immutable version 1 | obligation ID, amount, currency, disposition, confirmed time |
-| refund | `refund_projection` | refund ID / immutable version 1 | receipt ID, amount, currency, confirmed time |
-| shipment | `shipment_projection` | shipment ID / shipment version | order ID, state, handover/delivery and lifecycle times |
-| inventory_balance | `inventory_balance_projection` | SKU ID / balance version | physical, reserved, available and update time |
-| stock_movement | `stock_movement_projection` | movement ID / balance version | SKU/effect IDs, stock deltas, resulting quantities and event time |
-| category, product, SKU | corresponding `*_projection` | projection ID / version | IDs, status, safe price and timestamps only |
+| Entity                 | Source view                    | Identity/version                    | Extracted safe fields                                              |
+| ---------------------- | ------------------------------ | ----------------------------------- | ------------------------------------------------------------------ |
+| customer               | `customer_projection`          | HMAC-SHA256 of ID / account version | registration time, status                                          |
+| order                  | `order_projection`             | order ID / order version            | account ID, state, payment method, VND amounts and lifecycle times |
+| order_line             | `order_line_projection`        | line ID / immutable version 1       | order/SKU/product/category IDs, quantity and VND prices            |
+| receipt                | `receipt_projection`           | receipt ID / immutable version 1    | obligation ID, amount, currency, disposition, confirmed time       |
+| refund                 | `refund_projection`            | refund ID / immutable version 1     | receipt ID, amount, currency, confirmed time                       |
+| shipment               | `shipment_projection`          | shipment ID / shipment version      | order ID, state, handover/delivery and lifecycle times             |
+| inventory_balance      | `inventory_balance_projection` | SKU ID / balance version            | physical, reserved, available and update time                      |
+| stock_movement         | `stock_movement_projection`    | movement ID / balance version       | SKU/effect IDs, stock deltas, resulting quantities and event time  |
+| category, product, SKU | corresponding `*_projection`   | projection ID / version             | IDs, status, safe price and timestamps only                        |
 
 The account ID is removed from customer rows and replaced by a stable keyed HMAC
 pseudonym. The key must come from the caller's secret store; it is never returned

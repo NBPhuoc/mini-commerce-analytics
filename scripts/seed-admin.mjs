@@ -37,11 +37,13 @@ async function seed() {
     `INSERT INTO merchant.store_settings (id, locality, shipping_fee_vnd)
      VALUES (true, 'TP.HCM', 20000) ON CONFLICT (id) DO NOTHING`,
   );
-  await client.query(`
-    INSERT INTO merchant.accounts (id,email_normalized,password_hash,display_name,status)
-    VALUES ('00000000-0000-4000-8000-000000000002','order-expiry@example.test',
-      'service-identity','Tác vụ hết hạn đơn','DISABLED') ON CONFLICT (id) DO NOTHING
-  `);
+  if (process.argv.includes('--order-jobs')) {
+    await client.query(`
+      INSERT INTO merchant.accounts (id,email_normalized,password_hash,display_name,status)
+      VALUES ('00000000-0000-4000-8000-000000000002','order-expiry@example.test',
+        'service-identity','Tác vụ hết hạn đơn','DISABLED') ON CONFLICT (id) DO NOTHING
+    `);
+  }
   const known = await client.query(
     `SELECT a.email_normalized AS email
        FROM merchant.accounts AS a

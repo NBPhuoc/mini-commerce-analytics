@@ -211,7 +211,10 @@ const demoAdminPassword = await builder.addParameter('demo-admin-password', {
   secret: true,
 });
 const demoAdminInit = await builder
-  .addExecutable('demo-admin-init', 'node', root, ['scripts/seed-admin.mjs'])
+  .addExecutable('demo-admin-init', 'node', root, [
+    'scripts/seed-admin.mjs',
+    '--order-jobs',
+  ])
   .withEnvironment('APP_ENV', 'development')
   .withEnvironment(
     'MERCHANT_DATABASE_URL',
