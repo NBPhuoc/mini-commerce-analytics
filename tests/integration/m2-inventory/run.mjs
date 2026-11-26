@@ -48,6 +48,8 @@ try {
     '-d',
     '--name',
     container,
+    '--tmpfs',
+    '/var/lib/postgresql/data',
     '-e',
     'POSTGRES_PASSWORD',
     '-p',
@@ -138,11 +140,12 @@ try {
   app = await NestFactory.create(InventoryModule, { logger: false });
   await app.listen(0, '127.0.0.1');
   const origin = `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1/admin/inventory`;
-  const request = async (actor, path = '', body, key) => {
+  const request = async (actor, path = '', body, key, correlationId) => {
     const response = await fetch(origin + path, {
       method: body ? 'POST' : 'GET',
       headers: {
         authorization: `Bearer ${signAccessToken(actor.id, actor.sessionId)}`,
+        ...(correlationId ? { 'x-correlation-id': correlationId } : {}),
         ...(body
           ? { 'content-type': 'application/json', 'idempotency-key': key }
           : {}),
@@ -262,6 +265,73 @@ try {
   assert.equal(
     (await request(administrator, `/${sku}/movements`)).body.total,
     3,
+  );
+  const safeCorrelation = randomUUID();
+  const anomalyKey = randomUUID();
+  const balanceBeforeAnomaly = duplicates[0].body.balance;
+  // Only the disposable PostgreSQL fixture can contain this legacy corruption.
+  await admin.query(
+    'ALTER TABLE merchant.inventory_balances DROP CONSTRAINT inventory_balances_quantities_check',
+  );
+  await admin.query(
+    'UPDATE merchant.inventory_balances SET physical=0 WHERE sku_id=$1',
+    [sku],
+  );
+  const anomalyState = async () =>
+    (
+      await admin.query(
+        `SELECT jsonb_build_object(
+    'balance',(SELECT to_jsonb(b) FROM merchant.inventory_balances b WHERE b.sku_id=$1),
+    'movement',(SELECT count(*) FROM merchant.stock_movements WHERE sku_id=$1),
+    'key',(SELECT count(*) FROM merchant.operation_keys WHERE key=$2),
+    'audit',(SELECT count(*) FROM merchant.audit_events WHERE entity_id=$1),
+    'journal',(SELECT count(*) FROM merchant.change_journal)
+  ) AS value`,
+        [sku, anomalyKey],
+      )
+    ).rows[0].value;
+  const corrupted = await anomalyState();
+  const logs = [];
+  const errorLog = console.error;
+  let rejectedAnomaly;
+  try {
+    console.error = (value) => logs.push(value);
+    rejectedAnomaly = await request(
+      administrator,
+      `/${sku}/adjustments`,
+      {
+        deltaPhysical: 1,
+        expectedVersion: balanceBeforeAnomaly.version,
+        reason: 'fixture-reason-do-not-log',
+      },
+      anomalyKey,
+      safeCorrelation,
+    );
+  } finally {
+    console.error = errorLog;
+  }
+  assert.equal(rejectedAnomaly.status, 500);
+  assert.deepEqual(await anomalyState(), corrupted);
+  assert.deepEqual(
+    logs.map((log) => JSON.parse(log)),
+    [
+      {
+        severity: 'ERROR',
+        event: 'inventory.invariant_violation',
+        sku_id: sku,
+        correlation_id: safeCorrelation,
+      },
+    ],
+  );
+  await admin.query(
+    'UPDATE merchant.inventory_balances SET physical=$2 WHERE sku_id=$1',
+    [sku, balanceBeforeAnomaly.physical],
+  );
+  await admin.query(
+    'ALTER TABLE merchant.inventory_balances ADD CONSTRAINT inventory_balances_quantities_check CHECK (physical >= 0 AND reserved >= 0 AND reserved <= physical)',
+  );
+  console.log(
+    'PASS redacted inventory invariant signal; balance, idempotency, audit and journal rolled back',
   );
   console.log('M2 inventory isolated PostgreSQL integration passed');
 } finally {
