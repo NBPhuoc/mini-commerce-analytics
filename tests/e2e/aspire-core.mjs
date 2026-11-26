@@ -24,11 +24,13 @@ const suites = {
   'm4-expiry': ['tests/integration/m4-live-expiry/run.mjs'],
   'm5-full': ['tests/integration/m5-live/run.mjs'],
   'm5-scheduled': ['tests/integration/m5-live/scheduled.mjs'],
+  'm6-load': [],
 };
 const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
 const scheduled = suite === 'm5-scheduled';
-const full = suite === 'm5-full' || scheduled;
+const load = suite === 'm6-load';
+const full = suite === 'm5-full' || scheduled || load;
 const tester = ['m4-exceptions', 'm4-expiry'].includes(suite);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const appHost = fileURLToPath(
@@ -93,6 +95,7 @@ if (
     'm4-expiry',
     'm5-full',
     'm5-scheduled',
+    'm6-load',
   ].includes(suite)
 ) {
   services.push('object-storage');
@@ -104,7 +107,15 @@ if (full) {
   jobs.push('analytics-init');
 }
 let launched = false;
+let collector;
 try {
+  if (load) {
+    const { startLoadCollector } =
+      await import('../integration/m6-load/otlp.mjs');
+    env.MEC_LOAD_OTLP_TOKEN = randomBytes(32).toString('hex');
+    collector = await startLoadCollector({ token: env.MEC_LOAD_OTLP_TOKEN });
+    env.MEC_LOAD_OTLP_ORIGIN = collector.origin;
+  }
   launched = true;
   aspire('run', '--detach', '--isolated', '--no-build', '--format', 'Json');
   const deadline = Date.now() + (full ? 300_000 : 180_000);
@@ -156,6 +167,16 @@ try {
     assert(['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname));
     return address.origin;
   };
+  if (load) {
+    const { runFullLoad } = await import('../integration/m6-load/full.mjs');
+    await runFullLoad({
+      args: process.argv.slice(3),
+      env: browserEnv,
+      collector,
+      runId: volume.slice(-24),
+      oltpContainer: resources.get('oltp-postgres').name,
+    });
+  }
   const browserEnv = {
     ...env,
     STOREFRONT_BASE_URL: origin('storefront'),
@@ -187,6 +208,7 @@ try {
     });
   }
 } finally {
+  await collector?.close();
   if (launched) {
     aspire('stop');
     const cleanupDeadline = Date.now() + 30_000;

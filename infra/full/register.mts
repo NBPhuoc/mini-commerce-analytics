@@ -18,6 +18,7 @@ export async function registerFull(
   sourceReady: ExecutableResource,
   recoveryRunId?: string,
   postgresArgs: string[] = [],
+  loadRunId?: string,
 ) {
   const recoveryArgs = recoveryRunId
     ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
@@ -62,7 +63,9 @@ export async function registerFull(
     process.env.MEC_S3_VOLUME ?? '',
   );
   const stopSchedule =
-    recoveryRunId || (postgresArgs.length > 0 && !scheduledFixture);
+    recoveryRunId ||
+    loadRunId ||
+    (postgresArgs.length > 0 && !scheduledFixture);
   const database = `analytics_${randomBytes(12).toString('hex')}`;
 
   const pg = await builder
@@ -123,11 +126,14 @@ export async function registerFull(
 
   // Dagster 1.11 uses psycopg2 connection-context semantics in its webserver pool.
   const dagsterStorage = refExpr`postgresql+psycopg2://dagster_storage:${dagsterPassword}@${host}:${port}/dagster`;
+  const dagsterArgs = loadRunId
+    ? ['--label', 'com.mec.load-run=' + loadRunId]
+    : recoveryArgs;
   const dagster = (name: string, mode: string) =>
     builder
       .addDockerfile(name, root, { dockerfilePath: 'data/Dockerfile' })
       .withArgs([mode])
-      .withContainerRuntimeArgs(recoveryArgs)
+      .withContainerRuntimeArgs(dagsterArgs)
       .withEnvironment('DAGSTER_HOME', '/tmp/mec-dagster')
       .withEnvironment('DAGSTER_STORAGE_URL', dagsterStorage)
       .waitForCompletion(init);

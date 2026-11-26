@@ -28,10 +28,26 @@ const recoveryArgs = recoveryRunId
   ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
   : [];
 const inMemoryTestStorage = process.env.MEC_TEST_MEMORY_STORAGE === '1';
+const loadRunId = /^mec-rustfs-m6-load-([0-9a-f]{24})$/u.exec(
+  process.env.MEC_S3_VOLUME ?? '',
+)?.[1];
+const loadOtlpOrigin = process.env.MEC_LOAD_OTLP_ORIGIN;
+const loadOtlpToken = process.env.MEC_LOAD_OTLP_TOKEN;
+if (
+  (loadRunId || loadOtlpOrigin || loadOtlpToken) &&
+  (!loadRunId ||
+    profile !== 'full' ||
+    !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(loadOtlpOrigin ?? '') ||
+    !/^[0-9a-f]{64}$/u.test(loadOtlpToken ?? ''))
+) {
+  throw new Error(
+    'The load exporter requires a dedicated Full fixture and loopback collector.',
+  );
+}
 if (
   inMemoryTestStorage &&
   (recoveryRunId ||
-    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m4-expiry|m5-full|m5-scheduled)-[0-9a-f]{24}$/u.test(
+    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m4-expiry|m5-full|m5-scheduled|m6-load)-[0-9a-f]{24}$/u.test(
       process.env.MEC_S3_VOLUME ?? '',
     ))
 ) {
@@ -73,20 +89,23 @@ const secret = (name: string) =>
   });
 
 const pgPassword = await secret('local-postgres-password');
+const database = loadRunId ? 'm6_fixture_' + loadRunId : 'mec';
 const postgres = await image(
   'oltp-postgres',
   lock.images.postgres,
-  postgresArgs,
+  loadRunId
+    ? [...postgresArgs, '--label', 'com.mec.load-run=' + loadRunId]
+    : postgresArgs,
 )
   .withEnvironment('POSTGRES_PASSWORD', pgPassword)
-  .withEnvironment('POSTGRES_DB', 'mec')
+  .withEnvironment('POSTGRES_DB', database)
   .withArgs(['-c', 'track_commit_timestamp=on'])
   .withEndpoint({ name: 'postgres', targetPort: 5432 });
 const postgresPort = await postgres
   .getEndpoint('postgres')
   .property(EndpointProperty.Port);
 const dbUrl = (role: string, password: typeof pgPassword) =>
-  refExpr`postgresql://${role}:${password}@127.0.0.1:${postgresPort}/mec`;
+  refExpr`postgresql://${role}:${password}@127.0.0.1:${postgresPort}/${database}`;
 
 const merchantMigrator = await secret('merchant-migrator-password');
 const merchantRuntime = await secret('merchant-runtime-password');
@@ -199,8 +218,25 @@ const merchantApi = await merchant('merchant-api')
   .withEnvironment('S3_BUCKET', storageBucket)
   .withEnvironment('S3_ACCESS_KEY', storageAccessKey)
   .withEnvironment('S3_SECRET_KEY', storageAppSecret)
-  .withEnvironment('NODE_USE_SYSTEM_CA', '1')
-  .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });
+  .withEnvironment('NODE_USE_SYSTEM_CA', '1');
+if (loadOtlpOrigin && loadOtlpToken) {
+  const collectorCredential = await builder.addParameter(
+    'load-otlp-credential',
+    {
+      value: 'authorization=Bearer%20' + loadOtlpToken,
+      secret: true,
+    },
+  );
+  await merchantApi
+    .withEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', loadOtlpOrigin)
+    .withEnvironment('OTEL_EXPORTER_OTLP_PROTOCOL', 'http/json')
+    .withEnvironment('OTEL_EXPORTER_OTLP_HEADERS', collectorCredential)
+    .withEnvironment('OTEL_METRICS_EXPORTER', 'none')
+    .withEnvironment('OTEL_LOGS_EXPORTER', 'none')
+    .withEnvironment('OTEL_BSP_SCHEDULE_DELAY', '500');
+} else {
+  await merchantApi.withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });
+}
 const merchantWorker = await merchant('merchant-worker')
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
   .waitFor(redis);
@@ -265,7 +301,10 @@ const demoAdminInit = await builder
     'MERCHANT_DATABASE_URL',
     dbUrl('merchant_runtime', merchantRuntime),
   )
-  .withEnvironment('MEC_DEMO_ADMIN_EMAIL', 'admin@example.test')
+  .withEnvironment(
+    'MEC_DEMO_ADMIN_EMAIL',
+    loadRunId ? 'm6-operator@example.test' : 'admin@example.test',
+  )
   .withEnvironment('MEC_DEMO_ADMIN_PASSWORD', demoAdminPassword)
   .waitForCompletion(migrate);
 
@@ -344,10 +383,11 @@ if (profile === 'full') {
   const { biConnection } = await registerFull(
     builder,
     root,
-    refExpr`postgresql://merchant_extractor:${merchantExtractor}@${source}/mec`,
+    refExpr`postgresql://merchant_extractor:${merchantExtractor}@${source}/${database}`,
     migrate,
     recoveryRunId,
     postgresArgs,
+    loadRunId,
   );
   await merchantApi.withEnvironment('ANALYTICS_BI_DATABASE_URL', biConnection);
 }

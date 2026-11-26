@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile, realpath, writeFile } from 'node:fs/promises';
 import {
   basename,
@@ -245,7 +245,7 @@ function accountFor(workerIndex, fixture) {
 async function call(
   base,
   path,
-  { token, method = 'GET', body, idempotencyKey } = {},
+  { token, method = 'GET', body, idempotencyKey, traceparent } = {},
   deadline,
 ) {
   const remainingMs = deadline - Date.now();
@@ -259,6 +259,7 @@ async function call(
     headers: {
       Origin: base.origin,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(traceparent ? { traceparent } : {}),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(method === 'GET'
         ? {}
@@ -299,15 +300,19 @@ function checked(result, expectedStatuses) {
   return result.data;
 }
 
-async function main() {
-  const options = parseArgs(process.argv.slice(2));
+export async function runLoad(
+  args,
+  env = process.env,
+  { noteTrace, onStart } = {},
+) {
+  const options = parseArgs(args);
   if (options.help) {
     console.log(usage());
     return;
   }
 
-  const fixturePath = process.env.M6_LOAD_FIXTURE;
-  const runToken = process.env.M6_LOAD_RUN_TOKEN;
+  const fixturePath = env.M6_LOAD_FIXTURE;
+  const runToken = env.M6_LOAD_RUN_TOKEN;
   assert(
     fixturePath,
     'M6_LOAD_FIXTURE must point to the protected fixture manifest outside the repository',
@@ -381,6 +386,7 @@ async function main() {
   const startedAt = new Date().toISOString();
   const deadline = Date.now() + options.durationSeconds * 1000;
   const selected = Object.fromEntries(mix.map((name) => [name, 0]));
+  const completed = { ...selected };
   const failures = Object.create(null);
   const histograms = {
     catalog: newHistogram(),
@@ -391,6 +397,15 @@ async function main() {
   };
   let correctnessErrors = 0;
   let nextOperation = 0;
+
+  function timing(category) {
+    if (!noteTrace) return {};
+    const traceId = randomBytes(16).toString('hex');
+    noteTrace(traceId, category);
+    return {
+      traceparent: `00-${traceId}-${randomBytes(8).toString('hex')}-01`,
+    };
+  }
 
   function sessionToken(base, session) {
     if (Date.now() < session.renewAt) return session.accessToken;
@@ -419,7 +434,8 @@ async function main() {
     selected[category] += 1;
     const started = performance.now();
     try {
-      return await operation();
+      await operation();
+      completed[category] += 1;
     } catch (error) {
       const kind =
         error.kind ??
@@ -447,7 +463,7 @@ async function main() {
         const result = await call(
           endpoints.storefront,
           '/products?page=1&pageSize=20',
-          {},
+          timing('catalog'),
           deadline,
         );
         checked(result, [200]);
@@ -465,6 +481,7 @@ async function main() {
           '/admin/orders?page=1&pageSize=20',
           {
             token: await sessionToken(endpoints.admin, fixture.operatorSession),
+            ...timing('orders'),
           },
           deadline,
         );
@@ -567,6 +584,7 @@ async function main() {
           token: await sessionToken(endpoints.storefront, customer),
           method: 'POST',
           idempotencyKey: randomUUID(),
+          ...timing('orderPlacement'),
           body: {
             quoteId: quote.id,
             quoteVersion: quote.version,
@@ -603,6 +621,7 @@ async function main() {
       }
     }
   };
+  onStart?.();
   await Promise.all(
     Array.from({ length: workers }, (_, index) => worker(index)),
   );
@@ -628,6 +647,7 @@ async function main() {
     workload: {
       plannedMixPercent: { catalog: 60, orders: 20, cart: 10, checkout: 10 },
       selectedOperations: selected,
+      completedOperations: completed,
     },
     clientRoundTrip: Object.fromEntries(
       Object.entries(histograms).map(([category, histogram]) => [
@@ -661,11 +681,20 @@ async function main() {
       correctnessErrors,
     }),
   );
-  if (correctnessErrors > 0) process.exitCode = 1;
+  return evidence;
 }
 
-main().catch((error) => {
-  console.error(`${error.name}: ${error.message}`);
-  console.error(usage());
-  process.exitCode = 1;
-});
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  runLoad(process.argv.slice(2))
+    .then((evidence) => {
+      if (evidence?.errors.correctnessErrors > 0) process.exitCode = 1;
+    })
+    .catch((error) => {
+      console.error(`${error.name}: ${error.message}`);
+      console.error(usage());
+      process.exitCode = 1;
+    });
+}
