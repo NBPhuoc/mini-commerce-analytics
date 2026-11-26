@@ -300,7 +300,7 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-17,M4,integration,tests/integration/m4
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-18,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Provider commit preceded response loss and authenticated recovery reused the same reference before two valid signed deliveries.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-19,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Definitive failure produced zero confirmations; retry confirmed only the full remaining amount and a later retry was denied.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-20,M4,integration,tests/integration/m4-provider-refunds/run.mjs,passed,docs/evidence/m6.md,Partial over and foreign receipt inputs were rejected with no durable provider or merchant movement.
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-23,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-23,M4,integration,tests/e2e/m6-pg23/run.mjs,passed,docs/evidence/m6.md,Webhook-only 503 preserved independent commerce. Native shared API restart kept the persisted event and ordinary retry settled once.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-24,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-25,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m6.md,Foreign Customer payment requests and ordinary hosted capability tester access were denied with no payment or stock change.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-27,M4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
@@ -417,7 +417,7 @@ AT-11,,S06,,PG-26,M5,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/
 AT-12,,S06,,T26,M4–5,integration,,planned,,
 AT-12,,S06,,T38,M4–5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 AT-12,,S06,,T46,M4–5,integration,,planned,,
-AT-12,,S06,,PG-23,M4–5,integration,,planned,,
+AT-12,,S06,,PG-23,M4–5,integration,tests/e2e/m6-pg23/run.mjs,passed,docs/evidence/m6.md,Webhook-only 503 preserved independent commerce. Native shared API restart kept the persisted event and ordinary retry settled once.
 AT-13,,S06,,NFR-04,M6,manual,,planned,,
 AT-13,,S06,,NFR-08,M6,manual,,planned,,
 AT-13,,S06,,NFR-10,M6,manual,,planned,,
@@ -513,7 +513,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S08,ADR-16,PG-20,M4,integration,tests/integration/m4-provider-refunds/run.mjs,passed,docs/evidence/m6.md,Partial over and foreign receipt inputs were rejected with no durable provider or merchant movement.
 ,,S08,ADR-16,PG-21,M4,integration,,retired,,Superseded by CR-001
 ,,S08,ADR-16,PG-22,M4,integration,,retired,,Superseded by CR-001
-,,S08,ADR-16,PG-23,M4,integration,,planned,,
+,,S08,ADR-16,PG-23,M4,integration,tests/e2e/m6-pg23/run.mjs,passed,docs/evidence/m6.md,Webhook-only 503 preserved independent commerce. Native shared API restart kept the persisted event and ordinary retry settled once.
 ,,S08,ADR-16,PG-24,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
 ,,S08,ADR-16,PG-25,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m6.md,Foreign Customer payment requests and ordinary hosted capability tester access were denied with no payment or stock change.
 ,,S08,ADR-16,PG-26,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
