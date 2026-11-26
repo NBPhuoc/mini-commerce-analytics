@@ -416,6 +416,11 @@ const foreignStatus = await call(
 assert.equal(foreignStatus.status, 404);
 assert.equal(foreignStatus.data?.attempt, undefined);
 const capabilityTx = await transaction(mismatch);
+const beforeCapabilityControl = checked(
+  await own('GET', orderPath(mismatch) + '/payment-status'),
+  200,
+);
+
 const ordinaryFaultControl = await fetch(
   new URL('/internal/v1/mock-payment/tester/scenarios', api),
   {
@@ -438,7 +443,7 @@ const afterCapabilityControl = checked(
 );
 assert.equal(afterCapabilityControl.paymentStatus, 'UNPAID');
 assert.equal(afterCapabilityControl.orderStatus, 'AWAITING_PAYMENT');
-assert.equal(afterCapabilityControl.attempt.status, 'CREATED');
+assert.deepEqual(afterCapabilityControl, beforeCapabilityControl);
 assert.equal((await refunds(mismatch)).length, 0);
 await stock(9, 1);
 console.log(
