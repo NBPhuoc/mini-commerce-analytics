@@ -1,0 +1,11 @@
+{
+  "name": "mec-shell-browser-smoke",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "smoke": "node smoke.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.64.1"
+  }
+}

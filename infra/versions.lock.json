@@ -39,6 +39,12 @@
       "tag": "v0.65.6",
       "digest": "sha256:21a0c25c12a9d6334c9efb3d74db9973707baaf543ae6abb43bd6d42818e01af",
       "platform": "linux/amd64"
+    },
+    "gitleaks": {
+      "repository": "ghcr.io/gitleaks/gitleaks",
+      "tag": "v8.30.1",
+      "digest": "sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f",
+      "platform": "linux/amd64"
     }
   },
   "sources": {
@@ -50,7 +56,12 @@
       "linuxAmd64Manifest": "sha256:d56a18b722567850f35bb11f9767d145809e5a98548d4fd3b20fd77318db8774",
       "linuxAmd64Attestation": "sha256:3388da1ffaaacb6ed6a7766b5fb130bfc2af6fce7ac9fab57e9f2dc7f9da3970",
       "imageSignature": "unverified",
-      "evidencePath": "docs/evidence/sp06.md"
+      "evidencePath": "docs/evidence/sp06.md",
+      "localProvenanceAcceptance": {
+        "date": "2026-11-26",
+        "scope": "local development",
+        "record": "https://github.com/NBPhuoc/mini-commerce-analytics/issues/4"
+      }
     }
   },
   "verification": {

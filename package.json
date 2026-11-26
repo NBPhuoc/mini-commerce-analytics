@@ -20,7 +20,15 @@
     "traceability:verify": "node scripts/verify-traceability.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "db:seed": "node scripts/seed.mjs",
-    "dev:full": "node scripts/dev.mjs --full"
+    "dev:full": "node scripts/dev.mjs --full",
+    "bootstrap": "node scripts/bootstrap.mjs",
+    "dev:stop": "aspire stop --apphost infra/apphost/apphost.mts",
+    "smoke": "node tests/spikes/aspire/sp06.mjs core",
+    "smoke:full": "node tests/spikes/aspire/sp06.mjs full",
+    "test:integration": "node tests/integration/merchant-db/run.mjs",
+    "test:e2e": "pnpm --filter mec-shell-browser-smoke smoke",
+    "test:recovery": "node tests/integration/recovery/run.mjs",
+    "scan:secrets": "node scripts/scan-secrets.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

@@ -35,3 +35,7 @@ Ngày 26/11/2026, chạy một container RustFS riêng trên Docker Desktop Linu
 2. Cố định tag, source commit, digest, platform và bằng chứng provenance/scan đã kiểm tra trong `infra/versions.lock.json`. Dùng digest để chạy, rà soát advisory theo phiên bản trước khi đổi pin. Nếu provenance hoặc các kiểm tra bắt buộc không đạt, mang kết quả về issue #4 để duyệt tiếp. [SC02](../baseline/scaffolding/sc02.md)
 3. Chạy SP-06 và phần object storage của SC-T05 từ checkout sạch. Kiểm tra boot/stop/restart, round-trip có checksum, từ chối bucket ngoài phạm vi và từ chối thao tác quản trị bằng app identity, signed GET ngắn hạn, backup/restore sang volume mới. Giữ luồng upload xác thực MIME/magic bytes, ảnh tối đa 5 MiB và 8 ảnh/sản phẩm. [SC05](../baseline/scaffolding/sc05.md) · [SC06](../baseline/scaffolding/sc06.md) · [S10](../baseline/spec/s10.md)
 4. Nếu cần lùi tích hợp, quay về preview trước S3 và giữ volume để kiểm tra. Gateway thanh toán, PostgreSQL và BI tiếp tục dùng các ranh giới hiện hành. Chỉ đổi trạng thái ADR và cập nhật baseline sau khi chủ dự án duyệt. [A06](../baseline/architecture/a06.md)
+
+## Chấp thuận provenance cho local
+
+Ngày 26/11/2026, chủ dự án chấp thuận provenance hiện có cho môi trường local. Digest, SBOM, provenance BuildKit, commit nguồn đã ký và log phát hành upstream khớp. Chữ ký của chính image chưa được xác minh. Quyết định áp dụng cho digest đã pin, trong phạm vi local. [Issue #4](https://github.com/NBPhuoc/mini-commerce-analytics/issues/4) · [PR #22](https://github.com/NBPhuoc/mini-commerce-analytics/pull/22)

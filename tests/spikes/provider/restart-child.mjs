@@ -1,13 +1,13 @@
-// Test-only API process. Both invocations use the same fixture code and DB contracts.
+// Test-only shared API process, not the Nest merchant API.
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+
 const { Pool } = createRequire(
   new URL('../../../apps/merchant-api/package.json', import.meta.url),
 )('pg');
 const config = JSON.parse(process.env.SPIKE_CHILD_CONFIG);
 if (
-  !['commit', 'consume'].includes(config.mode) ||
   [config.merchant, config.provider].some(
     (target) => target.host !== '127.0.0.1' || target.database !== 'fixture',
   )
@@ -21,42 +21,90 @@ const sign = (timestamp, raw) =>
     .update(timestamp + '.')
     .update(raw)
     .digest('hex');
+const send = (res, status, body = {}) => {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(body));
+};
 
-async function main() {
-  if (config.mode === 'commit') {
-    const client = await provider.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('INSERT INTO mock_payment.sessions VALUES ($1,$2)', [
-        config.ref,
-        config.transaction,
-      ]);
-      await client.query(
-        'INSERT INTO mock_payment.outbox (event_id,attempt_ref) VALUES ($1,$2)',
-        [config.event, config.ref],
+const server = createServer(async (req, res) => {
+  try {
+    if (req.method === 'GET' && req.url.startsWith('/internal/')) {
+      const identity = config.workers.find(
+        (worker) => req.headers.authorization === `Bearer ${worker.token}`,
       );
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
+      if (!identity) return send(res, 403);
+      const ref = decodeURIComponent(req.url.slice('/internal/'.length));
+      const result = await provider.query(
+        'SELECT transaction_id FROM mock_payment.sessions WHERE attempt_ref=$1 AND merchant_id=$2',
+        [ref, identity.merchant],
+      );
+      return send(res, result.rowCount ? 200 : 404, result.rows[0] ?? {});
     }
-    console.log(JSON.stringify({ pid: process.pid }));
-    return; // Exit after durable commit, before any callback.
-  }
-  const server = createServer(async (req, res) => {
-    try {
-      if (req.url !== '/webhook' || req.method !== 'POST') {
-        res.writeHead(404).end();
-        return;
+    if (req.method === 'POST' && req.url === '/fixture/commit') {
+      if (req.headers.authorization !== `Bearer ${config.control}`)
+        return send(res, 403);
+      const client = await provider.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          'INSERT INTO mock_payment.sessions (attempt_ref,transaction_id,merchant_id) VALUES ($1,$2,$3)',
+          [config.ref, config.transaction, 'merchant-a'],
+        );
+        await client.query(
+          'INSERT INTO mock_payment.outbox (event_id,attempt_ref) VALUES ($1,$2)',
+          [config.event, config.ref],
+        );
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
       }
+      return send(res, 200);
+    }
+    if (req.method === 'POST' && req.url === '/fixture/sweep') {
+      if (req.headers.authorization !== `Bearer ${config.control}`)
+        return send(res, 403);
+      const pending = await provider.query(
+        'SELECT event_id, attempt_ref FROM mock_payment.outbox WHERE event_id=$1 AND NOT delivered',
+        [config.event],
+      );
+      for (const row of pending.rows) {
+        const raw = JSON.stringify({
+          id: row.event_id,
+          ref: row.attempt_ref,
+          version: 2,
+        });
+        const timestamp = Math.floor(Date.now() / 1000).toString();
+        const response = await fetch(
+          `http://127.0.0.1:${server.address().port}/webhook`,
+          {
+            method: 'POST',
+            headers: {
+              'x-mock-timestamp': timestamp,
+              'x-mock-signature': sign(timestamp, raw),
+            },
+            body: raw,
+            signal: AbortSignal.timeout(5000),
+          },
+        );
+        if (response.status !== 200) throw new Error('callback failed');
+        await provider.query(
+          'UPDATE mock_payment.outbox SET delivered=true WHERE event_id=$1',
+          [row.event_id],
+        );
+      }
+      return send(res, 200, { delivered: pending.rowCount });
+    }
+    if (req.method === 'POST' && req.url === '/webhook') {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
-      const raw = Buffer.concat(chunks),
-        timestamp = req.headers['x-mock-timestamp'],
-        signature = req.headers['x-mock-signature'];
+      const raw = Buffer.concat(chunks);
+      const timestamp = req.headers['x-mock-timestamp'];
+      const signature = req.headers['x-mock-signature'];
       if (
+        raw.length > 65536 ||
         !timestamp ||
         !/^\d+$/.test(timestamp) ||
         Math.abs(Date.now() / 1000 - Number(timestamp)) > 300 ||
@@ -66,10 +114,8 @@ async function main() {
           Buffer.from(signature, 'hex'),
           Buffer.from(sign(timestamp, raw), 'hex'),
         )
-      ) {
-        res.writeHead(403).end();
-        return;
-      }
+      )
+        return send(res, 403);
       const event = JSON.parse(raw);
       const client = await merchant.connect();
       try {
@@ -84,64 +130,21 @@ async function main() {
             [event.ref],
           );
         await client.query('COMMIT');
+        return send(res, 200, { duplicate: !inserted.rowCount });
       } catch (error) {
         await client.query('ROLLBACK');
         throw error;
       } finally {
         client.release();
       }
-      res.writeHead(204).end();
-    } catch {
-      res.writeHead(500).end();
     }
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    const pending = await provider.query(
-      'SELECT event_id, attempt_ref FROM mock_payment.outbox WHERE event_id=$1 AND NOT delivered',
-      [config.event],
-    );
-    for (const row of pending.rows) {
-      const raw = JSON.stringify({
-        id: row.event_id,
-        ref: row.attempt_ref,
-        version: 2,
-      });
-      const timestamp = Math.floor(Date.now() / 1000).toString();
-      const response = await fetch(
-        `http://127.0.0.1:${server.address().port}/webhook`,
-        {
-          method: 'POST',
-          headers: {
-            'x-mock-timestamp': timestamp,
-            'x-mock-signature': sign(timestamp, raw),
-          },
-          body: raw,
-          signal: AbortSignal.timeout(5000),
-        },
-      );
-      if (response.status !== 204)
-        throw new Error(`callback failed: ${response.status}`);
-      await provider.query(
-        'UPDATE mock_payment.outbox SET delivered=true WHERE event_id=$1',
-        [row.event_id],
-      );
-    }
-    console.log(
-      JSON.stringify({ delivered: pending.rowCount, pid: process.pid }),
-    );
-  } finally {
-    await new Promise((resolve) => {
-      server.close(resolve);
-      server.closeAllConnections();
-    });
+    return send(res, 404);
+  } catch {
+    return send(res, 500);
   }
-}
-main()
-  .catch((error) => {
-    console.error(error.message);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await Promise.all([provider.end(), merchant.end()]);
-  });
+});
+server.listen(0, '127.0.0.1', () => {
+  console.log(
+    JSON.stringify({ pid: process.pid, port: server.address().port }),
+  );
+});
