@@ -131,7 +131,10 @@ async function main() {
       JSON.stringify({ delivered: pending.rowCount, pid: process.pid }),
     );
   } finally {
-    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
   }
 }
 main()

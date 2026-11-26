@@ -35,6 +35,7 @@ jobs:
       - name: SP-02 journal cutoff and contention
         run: node tests/spikes/oltp/sp02/journal.mjs
       - name: SP-03/04 provider, restart and restore fixture
+        timeout-minutes: 4
         run: node --test tests/spikes/provider/provider.test.mjs
       - name: SP-05 warehouse publication fixture
         run: node tests/spikes/analytics/sp05/run.mjs

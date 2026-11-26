@@ -48,6 +48,16 @@ const sign = (ts, body) =>
     .digest('hex');
 const port = (name, containerPort) =>
   Number(docker('port', name, `${containerPort}/tcp`).split(':').pop());
+const fetchFixture = (url, init) =>
+  fetch(url, { ...init, signal: AbortSignal.timeout(7000) });
+
+function closeServer(server) {
+  return new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections();
+  });
+}
+
 const json = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
@@ -129,6 +139,7 @@ test(
         port: pgPort,
         database: 'fixture',
         connectionTimeoutMillis: 2000,
+        statement_timeout: 10000,
       };
       admin = new Pool({ ...config, user: 'postgres', password });
       pools.push(admin);
@@ -217,6 +228,9 @@ test(
                   [ref],
                 );
                 await c.query('COMMIT');
+              } catch (error) {
+                await c.query('ROLLBACK').catch(() => {});
+                throw error;
               } finally {
                 c.release();
               }
@@ -276,10 +290,10 @@ test(
         return `http://127.0.0.1:${server.address().port}`;
       }
       let base = await listen();
-      const start = () => fetch(`${base}/start`, { method: 'POST' });
+      const start = () => fetchFixture(`${base}/start`, { method: 'POST' });
       providerDown = true;
       assert.equal((await start()).status, 503);
-      assert.equal((await fetch(`${base}/health`)).status, 200);
+      assert.equal((await fetchFixture(`${base}/health`)).status, 200);
       assert.equal(
         (await merchant.query('SELECT state FROM merchant.attempts')).rows[0]
           .state,
@@ -297,10 +311,10 @@ test(
         1,
       );
       assert.equal(
-        (await fetch(`${base}/internal/synthetic-attempt`)).status,
+        (await fetchFixture(`${base}/internal/synthetic-attempt`)).status,
         403,
       );
-      let lookup = await fetch(`${base}/internal/synthetic-attempt`, {
+      let lookup = await fetchFixture(`${base}/internal/synthetic-attempt`, {
         headers: { authorization: `Bearer ${token}` },
       });
       assert.equal(lookup.status, 200);
@@ -336,7 +350,7 @@ test(
         signature,
       ) {
         const raw = JSON.stringify(payload);
-        return fetch(`${base}/webhook`, {
+        return fetchFixture(`${base}/webhook`, {
           method: 'POST',
           headers: {
             'x-mock-timestamp': timestamp,
@@ -376,7 +390,7 @@ test(
         0,
       );
       // Restart the HTTP fixture, preserving only database state; this is not a process restart.
-      await new Promise((resolve) => server.close(resolve));
+      await closeServer(server);
       server = undefined;
       base = await listen();
       docker('stop', redisName);
@@ -611,7 +625,7 @@ test(
         1,
       );
     } finally {
-      if (server) await new Promise((resolve) => server.close(resolve));
+      if (server) await closeServer(server);
       for (const pool of pools) await pool.end();
       for (const name of resources.reverse()) {
         try {
