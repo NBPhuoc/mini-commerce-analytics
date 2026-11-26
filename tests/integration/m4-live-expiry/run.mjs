@@ -127,20 +127,31 @@ assert.equal(
   afterCapture.timeline.filter((entry) => entry.type === 'OrderExpired').length,
   1,
 );
+for (const action of ['confirm', 'handover']) {
+  assert.equal(
+    (
+      await call(admin, 'POST', '/admin' + order + '/actions/' + action, {
+        ...operator,
+        body: { expectedVersion: afterCapture.version },
+      })
+    ).status,
+    409,
+    action,
+  );
+}
 const movement = await read(admin, stockRoute + '/movements', operator);
-assert.equal(
-  movement.items.filter((entry) => entry.effectType === 'RELEASE').length,
-  1,
+const releases = movement.items.filter(
+  (entry) => entry.effectType === 'RELEASE',
+);
+assert.deepEqual(
+  releases.map((entry) => [entry.deltaPhysical, entry.deltaReserved]),
+  [[0, -1]],
 );
 assert.equal(
-  (
-    await call(admin, 'POST', '/admin' + order + '/actions/confirm', {
-      ...operator,
-      body: { expectedVersion: afterCapture.version },
-    })
-  ).status,
-  409,
+  movement.items.filter((entry) => entry.effectType === 'CONSUME').length,
+  0,
 );
+assert.equal((await read(shop, order, owner)).version, afterCapture.version);
 await balance(10, 0);
 console.log(
   'PASS E04 scheduled expiry, one stock release, real replayed late receipt, full refund obligation and fulfillment denial',
