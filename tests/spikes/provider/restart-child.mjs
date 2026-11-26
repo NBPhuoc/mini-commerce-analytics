@@ -22,7 +22,10 @@ const merchant = new Pool(config.merchant);
 const connection = { host: '127.0.0.1', port: config.redisPort };
 const queue = new Queue(config.queueName, { connection });
 const deliveries = [];
-let worker, timer, stopping = false, sweeping = Promise.resolve();
+let worker,
+  timer,
+  stopping = false,
+  sweeping = Promise.resolve();
 const sign = (timestamp, raw) =>
   createHmac('sha256', config.secret)
     .update(timestamp + '.')
@@ -136,27 +139,42 @@ const server = createServer(async (req, res) => {
 });
 server.listen(0, '127.0.0.1', () => {
   if (config.runWorker) {
-    worker = new Worker(config.queueName, async (job) => {
-      const row = job.data;
-      const raw = JSON.stringify({ id: row.event_id, ref: row.attempt_ref, version: 2 });
-      const timestamp = Math.floor(Date.now() / 1000).toString();
-      const response = await fetch(`http://127.0.0.1:${server.address().port}/webhook`, {
-        method: 'POST',
-        headers: {
-          'x-mock-timestamp': timestamp,
-          'x-mock-signature': sign(timestamp, raw),
-        },
-        body: raw,
-        signal: AbortSignal.timeout(5000),
-      });
-      if (response.status !== 200) throw new Error('callback failed');
-      const result = await response.json();
-      deliveries.push({ jobId: job.id, eventId: row.event_id, duplicate: result.duplicate });
-      await provider.query(
-        'UPDATE mock_payment.outbox SET delivered=true WHERE event_id=$1',
-        [row.event_id],
-      );
-    }, { connection });
+    worker = new Worker(
+      config.queueName,
+      async (job) => {
+        const row = job.data;
+        const raw = JSON.stringify({
+          id: row.event_id,
+          ref: row.attempt_ref,
+          version: 2,
+        });
+        const timestamp = Math.floor(Date.now() / 1000).toString();
+        const response = await fetch(
+          `http://127.0.0.1:${server.address().port}/webhook`,
+          {
+            method: 'POST',
+            headers: {
+              'x-mock-timestamp': timestamp,
+              'x-mock-signature': sign(timestamp, raw),
+            },
+            body: raw,
+            signal: AbortSignal.timeout(5000),
+          },
+        );
+        if (response.status !== 200) throw new Error('callback failed');
+        const result = await response.json();
+        deliveries.push({
+          jobId: job.id,
+          eventId: row.event_id,
+          duplicate: result.duplicate,
+        });
+        await provider.query(
+          'UPDATE mock_payment.outbox SET delivered=true WHERE event_id=$1',
+          [row.event_id],
+        );
+      },
+      { connection },
+    );
     worker.on('error', () => {});
   }
   queue.on('error', () => {});
@@ -175,10 +193,14 @@ server.listen(0, '127.0.0.1', () => {
           backoff: { type: 'fixed', delay: 100 },
         });
       }
-    })().catch(() => {}).finally(() => {
-      if (!stopping) timer = setTimeout(sweep, 100);
-    });
+    })()
+      .catch(() => {})
+      .finally(() => {
+        if (!stopping) timer = setTimeout(sweep, 100);
+      });
   };
   sweep();
-  console.log(JSON.stringify({ pid: process.pid, port: server.address().port }));
+  console.log(
+    JSON.stringify({ pid: process.pid, port: server.address().port }),
+  );
 });

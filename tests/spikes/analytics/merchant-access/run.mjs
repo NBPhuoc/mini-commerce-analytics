@@ -11,7 +11,9 @@ const password = randomBytes(24).toString('hex');
 const container = `merchant-access-${suffix}`;
 const image = `${pins.images.postgres.repository}@${pins.images.postgres.digest}`;
 const pool = new pg.Pool({ max: 4 });
-const server = createServer((request, response) => void handle(request, response));
+const server = createServer(
+  (request, response) => void handle(request, response),
+);
 let containerCreated = false;
 let serverListening = false;
 
@@ -25,8 +27,12 @@ const ids = {
 };
 
 function docker(args) {
-  const result = spawnSync('docker', args, { encoding: 'utf8', timeout: 30_000 });
-  if (result.status !== 0) throw new Error(`docker ${args[0]}: ${result.stderr || result.error}`);
+  const result = spawnSync('docker', args, {
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+  if (result.status !== 0)
+    throw new Error(`docker ${args[0]}: ${result.stderr || result.error}`);
   return result.stdout.trim();
 }
 
@@ -51,7 +57,10 @@ async function handle(request, response) {
   const url = new URL(request.url, 'http://127.0.0.1');
   const session = request.headers.cookie?.match(/(?:^|;\s*)sid=([^;]+)/)?.[1];
   const send = (status, body, type = 'application/json; charset=utf-8') => {
-    response.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+    response.writeHead(status, {
+      'content-type': type,
+      'cache-control': 'no-store',
+    });
     response.end(body);
   };
   const client = await pool.connect();
@@ -75,13 +84,16 @@ async function handle(request, response) {
       return send(200, JSON.stringify(result.rows));
     }
 
-    const match = url.pathname.match(/^\/merchants\/([^/]+)\/(aggregate|publications\/([^/]+)\.csv)$/);
+    const match = url.pathname.match(
+      /^\/merchants\/([^/]+)\/(aggregate|publications\/([^/]+)\.csv)$/,
+    );
     if (!match) {
       await client.query('COMMIT');
       return send(404, '{"error":"not_found"}');
     }
     const merchantId = decodeURIComponent(match[1]);
-    const permission = match[2] === 'aggregate' ? 'aggregate:read' : 'export:csv';
+    const permission =
+      match[2] === 'aggregate' ? 'aggregate:read' : 'export:csv';
     const authorized = await client.query(
       `SELECT 1 FROM merchant_sessions s JOIN merchant_permissions p USING (session_id, merchant_id)
        WHERE s.session_id = $1 AND s.active AND s.merchant_id = $2
@@ -114,10 +126,21 @@ async function handle(request, response) {
     );
     await client.query('COMMIT');
     if (permission === 'export:csv') {
-      const csv = ['day,orders,gross_cents', ...rows.rows.map((row) => `${row.day},${row.orders},${row.gross_cents}`)].join('\r\n');
+      const csv = [
+        'day,orders,gross_cents',
+        ...rows.rows.map(
+          (row) => `${row.day},${row.orders},${row.gross_cents}`,
+        ),
+      ].join('\r\n');
       return send(200, `${csv}\r\n`, 'text/csv; charset=utf-8');
     }
-    return send(200, JSON.stringify({ publicationId: publication.rows[0].publication_id, rows: rows.rows }));
+    return send(
+      200,
+      JSON.stringify({
+        publicationId: publication.rows[0].publication_id,
+        rows: rows.rows,
+      }),
+    );
   } catch (error) {
     if (client) await client.query('ROLLBACK').catch(() => {});
     send(500, '{"error":"fixture_error"}');
@@ -134,9 +157,19 @@ async function request(path, session) {
 }
 
 try {
-  docker(['run', '--detach', '--pull=never', '--name', container,
-    '--publish', '127.0.0.1::5432', '--tmpfs', '/var/lib/postgresql/data:rw,size=512m',
-    '--env', `POSTGRES_PASSWORD=${password}`, image]);
+  docker([
+    'run',
+    '--detach',
+    '--name',
+    container,
+    '--publish',
+    '127.0.0.1::5432',
+    '--tmpfs',
+    '/var/lib/postgresql/data:rw,size=512m',
+    '--env',
+    `POSTGRES_PASSWORD=${password}`,
+    image,
+  ]);
   containerCreated = true;
   await connect();
   await pool.query(`
@@ -163,33 +196,71 @@ try {
   await once(server, 'listening');
   serverListening = true;
 
-  let response = await request(`/merchants/${ids.merchant}/aggregate`, ids.session);
+  let response = await request(
+    `/merchants/${ids.merchant}/aggregate`,
+    ids.session,
+  );
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     publicationId: ids.publication,
     rows: [{ day: '2026-11-01', orders: 3, gross_cents: '12500' }],
   });
-  response = await request(`/merchants/${ids.merchant}/publications/${ids.publication}.csv`, ids.session);
+  response = await request(
+    `/merchants/${ids.merchant}/publications/${ids.publication}.csv`,
+    ids.session,
+  );
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'text/csv; charset=utf-8');
   const csv = await response.text();
   assert.equal(csv, 'day,orders,gross_cents\r\n2026-11-01,3,12500\r\n');
   assert.doesNotMatch(csv, /email|address|token|password/i);
-  assert.equal((await request(`/merchants/${ids.merchant}/publications/${ids.otherPublication}.csv`, ids.session)).status, 404);
-  assert.equal((await request(`/merchants/${ids.otherMerchant}/aggregate`, ids.session)).status, 403);
+  assert.equal(
+    (
+      await request(
+        `/merchants/${ids.merchant}/publications/${ids.otherPublication}.csv`,
+        ids.session,
+      )
+    ).status,
+    404,
+  );
+  assert.equal(
+    (await request(`/merchants/${ids.otherMerchant}/aggregate`, ids.session))
+      .status,
+    403,
+  );
 
   response = await request('/operator/aggregate', ids.operatorSession);
   assert.equal(response.status, 200);
-  assert.equal((await request(`/merchants/${ids.merchant}/aggregate`, ids.operatorSession)).status, 403);
+  assert.equal(
+    (await request(`/merchants/${ids.merchant}/aggregate`, ids.operatorSession))
+      .status,
+    403,
+  );
 
   await pool.query(
     `UPDATE merchant_permissions SET revoked_at = now() WHERE session_id = $1 AND merchant_id = $2`,
     [ids.session, ids.merchant],
   );
-  assert.equal((await request(`/merchants/${ids.merchant}/aggregate`, ids.session)).status, 403);
-  assert.equal((await request(`/merchants/${ids.merchant}/publications/${ids.publication}.csv`, ids.session)).status, 403);
-  assert.equal((await request('/operator/aggregate', ids.operatorSession)).status, 200);
-  console.log('PASS merchant aggregate/export, same-session revoke, merchant/publication isolation, separate operator baseline');
+  assert.equal(
+    (await request(`/merchants/${ids.merchant}/aggregate`, ids.session)).status,
+    403,
+  );
+  assert.equal(
+    (
+      await request(
+        `/merchants/${ids.merchant}/publications/${ids.publication}.csv`,
+        ids.session,
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await request('/operator/aggregate', ids.operatorSession)).status,
+    200,
+  );
+  console.log(
+    'PASS merchant aggregate/export, same-session revoke, merchant/publication isolation, separate operator baseline',
+  );
 } finally {
   if (serverListening) await new Promise((resolve) => server.close(resolve));
   await pool.end();

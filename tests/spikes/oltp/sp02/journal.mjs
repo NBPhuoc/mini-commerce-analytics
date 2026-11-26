@@ -136,13 +136,7 @@ try {
           INSERT INTO change_journal(revision, entity, entity_key, version, op, business_at)
           VALUES ($1, 'synthetic', $2, $3, $4, $5)
         `,
-          [
-            revision,
-            change.id,
-            change.version,
-            change.op,
-            change.businessAt,
-          ],
+          [revision, change.id, change.version, change.op, change.businessAt],
         );
       }
       await client.query(rollback ? 'ROLLBACK' : 'COMMIT');
@@ -385,7 +379,9 @@ try {
     new Set(replay.rows.map((row) => row.entity_key)).size,
     bulkChanges.length,
   );
-  const tombstone = changed.rows.find((row) => row.entity_key === 'same-time-a');
+  const tombstone = changed.rows.find(
+    (row) => row.entity_key === 'same-time-a',
+  );
   assert.equal(tombstone.op, 'tombstone');
   assert.equal(tombstone.value, null);
   const deltaRows = changed.rows.filter((row) => row.value !== null);
@@ -452,8 +448,11 @@ try {
   );
   assert.equal(
     Number(
-      (await snapshot.query("SELECT value FROM business_row WHERE id = 'old-order'"))
-        .rows[0].value,
+      (
+        await snapshot.query(
+          "SELECT value FROM business_row WHERE id = 'old-order'",
+        )
+      ).rows[0].value,
     ),
     5,
   );
@@ -507,10 +506,7 @@ try {
     ),
     sourceSum,
   );
-  assert.equal(
-    (await countJournal(snapshot, previous, cutoff)),
-    replay.rowCount,
-  );
+  assert.equal(await countJournal(snapshot, previous, cutoff), replay.rowCount);
   assert.equal(
     replay.rows.filter((row) => row.entity_key === 'old-order').length,
     1,

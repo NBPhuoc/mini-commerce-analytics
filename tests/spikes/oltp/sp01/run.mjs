@@ -171,7 +171,11 @@ try {
     assert.ok(db, 'PostgreSQL did not become ready after restart');
     clients.push(db);
     assert.equal(
-      (await db.query("SELECT current_setting('track_commit_timestamp') AS tracking")).rows[0].tracking,
+      (
+        await db.query(
+          "SELECT current_setting('track_commit_timestamp') AS tracking",
+        )
+      ).rows[0].tracking,
       tracking,
     );
   };
@@ -347,9 +351,11 @@ try {
      WHERE receipt='retained-receipt'`,
   );
   assert.deepEqual(
-    (await db.query(`SELECT committed_at = pg_xact_commit_timestamp(acceptance_xid::xid) AS matches,
+    (
+      await db.query(`SELECT committed_at = pg_xact_commit_timestamp(acceptance_xid::xid) AS matches,
       committed_at < deadline AS before, disposition IS NULL AS pending
-      FROM inbox JOIN orders ON order_id=id WHERE id='retained'`)).rows[0],
+      FROM inbox JOIN orders ON order_id=id WHERE id='retained'`)
+    ).rows[0],
     { matches: true, before: true, pending: true },
   );
   await restart('off');
@@ -360,8 +366,18 @@ try {
      FROM inbox WHERE receipt IN ('retained-receipt', 'lost-receipt') ORDER BY receipt`,
   );
   assert.deepEqual(history.rows, [
-    { receipt: 'lost-receipt', missing: true, materialized: false, pending: true },
-    { receipt: 'retained-receipt', missing: true, materialized: true, pending: true },
+    {
+      receipt: 'lost-receipt',
+      missing: true,
+      materialized: false,
+      pending: true,
+    },
+    {
+      receipt: 'retained-receipt',
+      missing: true,
+      materialized: true,
+      pending: true,
+    },
   ]);
   for (let i = 0; i < 2; i++) {
     await processOrder(db, 'retained', true);
@@ -370,11 +386,15 @@ try {
   await check('retained', 'PAID', ['SETTLED'], ['settle']);
   await check('lost', 'EXPIRED', ['MANUAL'], ['release']);
   assert.equal(
-    (await db.query(`SELECT committed_at < deadline AS before FROM inbox
-      JOIN orders ON order_id=id WHERE id='retained'`)).rows[0].before,
+    (
+      await db.query(`SELECT committed_at < deadline AS before FROM inbox
+      JOIN orders ON order_id=id WHERE id='retained'`)
+    ).rows[0].before,
     true,
   );
-  console.log('PASS administrative history loss across tracking disable/re-enable and PostgreSQL restarts');
+  console.log(
+    'PASS administrative history loss across tracking disable/re-enable and PostgreSQL restarts',
+  );
 } finally {
   for (const client of clients) await client.end().catch(() => {});
   if (started) {

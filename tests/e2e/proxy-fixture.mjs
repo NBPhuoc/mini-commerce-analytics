@@ -17,17 +17,22 @@ export function createHealthProxy(upstreamPort) {
       outgoing.writeHead(404).end();
       return;
     }
-    const upstream = request({
-      hostname: '127.0.0.1',
-      port: upstreamPort,
-      method: 'GET',
-      path,
-      headers: { accept: 'application/json' },
-      timeout: 3000,
-    }, (response) => {
-      outgoing.writeHead(response.statusCode, { 'content-type': 'application/json' });
-      response.pipe(outgoing);
-    });
+    const upstream = request(
+      {
+        hostname: '127.0.0.1',
+        port: upstreamPort,
+        method: 'GET',
+        path,
+        headers: { accept: 'application/json' },
+        timeout: 3000,
+      },
+      (response) => {
+        outgoing.writeHead(response.statusCode, {
+          'content-type': 'application/json',
+        });
+        response.pipe(outgoing);
+      },
+    );
     upstream.on('timeout', () => upstream.destroy());
     upstream.on('error', () => {
       if (!outgoing.headersSent) outgoing.writeHead(502);

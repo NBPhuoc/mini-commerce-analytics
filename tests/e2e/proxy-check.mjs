@@ -11,11 +11,21 @@ async function listen(server) {
 
 function raw(port, path, method = 'GET') {
   return new Promise((resolve, reject) => {
-    const req = request({ hostname: '127.0.0.1', port, path, method, headers: { 'x-probe': 'discard' }, timeout: 3000 }, (res) => {
-      res.resume();
-      res.on('end', () => resolve(res.statusCode));
-      res.on('error', reject);
-    });
+    const req = request(
+      {
+        hostname: '127.0.0.1',
+        port,
+        path,
+        method,
+        headers: { 'x-probe': 'discard' },
+        timeout: 3000,
+      },
+      (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+        res.on('error', reject);
+      },
+    );
     req.on('timeout', () => req.destroy(new Error('request timed out')));
     req.on('error', reject);
     req.end();
@@ -26,7 +36,9 @@ export async function verifyProxy(browser) {
   const seen = [];
   const upstream = createServer((req, res) => {
     seen.push({ method: req.method, path: req.url, headers: req.headers });
-    res.writeHead(req.url === '/health/live' ? 200 : 503, { 'content-type': 'application/json' });
+    res.writeHead(req.url === '/health/live' ? 200 : 503, {
+      'content-type': 'application/json',
+    });
     res.end(JSON.stringify({ fixture: req.url }));
   });
   let proxy;
@@ -43,17 +55,26 @@ export async function verifyProxy(browser) {
       ['/proxy/health/ready', 503, { fixture: '/health/ready' }],
     ]) {
       const result = await page.evaluate(async (path) => {
-        const response = await fetch(path, { headers: { 'x-probe': 'discard' } });
+        const response = await fetch(path, {
+          headers: { 'x-probe': 'discard' },
+        });
         return { status: response.status, body: await response.json() };
       }, path);
       assert.deepEqual(result, { status, body });
     }
-    assert.deepEqual(seen.map(({ method, path }) => ({ method, path })), [
-      { method: 'GET', path: '/health/live' },
-      { method: 'GET', path: '/health/ready' },
-    ]);
+    assert.deepEqual(
+      seen.map(({ method, path }) => ({ method, path })),
+      [
+        { method: 'GET', path: '/health/live' },
+        { method: 'GET', path: '/health/ready' },
+      ],
+    );
     for (const { headers } of seen) {
-      assert.deepEqual(Object.keys(headers).sort(), ['accept', 'connection', 'host']);
+      assert.deepEqual(Object.keys(headers).sort(), [
+        'accept',
+        'connection',
+        'host',
+      ]);
       assert.equal(headers.accept, 'application/json');
       assert.equal(headers.host, `127.0.0.1:${upstreamPort}`);
     }
@@ -87,7 +108,9 @@ export async function verifyProxy(browser) {
     });
     assert.equal(normalized, 404, 'browser-normalized internal path');
     assert.equal(seen.length, 2, 'browser denial before upstream');
-    console.log(`PASS proxy fixture: two browser health forwards; ${denied.length} raw and one browser-normalized denials before upstream`);
+    console.log(
+      `PASS proxy fixture: two browser health forwards; ${denied.length} raw and one browser-normalized denials before upstream`,
+    );
   } finally {
     if (context) await context.close();
     if (proxy) await new Promise((resolve) => proxy.close(resolve));

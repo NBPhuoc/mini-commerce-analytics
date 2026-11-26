@@ -39,6 +39,8 @@ jobs:
         run: node --test tests/spikes/provider/provider.test.mjs
       - name: SP-05 warehouse publication fixture
         run: node tests/spikes/analytics/sp05/run.mjs
+      - name: SP-05 merchant aggregate and export revocation
+        run: node tests/spikes/analytics/merchant-access/run.mjs
 
   metabase:
     name: Protected Metabase runtime

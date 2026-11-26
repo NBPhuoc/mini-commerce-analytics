@@ -13,10 +13,10 @@ One committed bulk transaction at revision 5 changes four keys in `(4, 5]`: inse
 
 Observed local run on PostgreSQL 17.12 and Node 24.22.3 on 26/11/2026. Windows host Intel Core i5-10400, 12 logical CPUs and 23.9 GiB; container limits 2 CPU/1 GiB, tmpfs 512 MiB.
 
-| Workload                            | Observed                                                                    |
-| ----------------------------------- | --------------------------------------------------------------------------- |
-| 40 sequential mutations             | p95 3.06 ms                                                                 |
-| 800 mutations, 8 concurrent writers | p50 4.53 ms, p95 14.98 ms, max 47.67 ms, 1,190.2 commits/s                 |
+| Workload                            | Observed                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------- |
+| 40 sequential mutations             | p95 3.06 ms                                                               |
+| 800 mutations, 8 concurrent writers | p50 4.53 ms, p95 14.98 ms, max 47.67 ms, 1,190.2 commits/s                |
 | 5 ms lock sampler                   | 521 cumulative observations of waiting sessions during the concurrent run |
 
 The sampler counts observed sessions. It does not measure accumulated lock duration. These small synthetic rows, four-key journal batch and local Docker scheduling do not establish production extractable entity scope, Dagster/dbt integration, or NFR-03 workload performance.

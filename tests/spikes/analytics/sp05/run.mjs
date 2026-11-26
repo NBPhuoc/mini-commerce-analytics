@@ -151,15 +151,21 @@ REVOKE ALL ON FUNCTION ops.publish(uuid) FROM PUBLIC;
 
 async function snapshot(source, concurrentWrite = async () => {}) {
   await source.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-  const { rows: [cutoff] } = await source.query(
+  const {
+    rows: [cutoff],
+  } = await source.query(
     'SELECT max(revision)::int AS revision, transaction_timestamp() AS snapshot_time FROM merchant.journal',
   );
   await concurrentWrite();
-  const { rows: [manifest] } = await source.query(`
+  const {
+    rows: [manifest],
+  } = await source.query(`
     SELECT count(*)::int AS count, coalesce(sum(amount), 0)::int AS total,
       md5(coalesce(string_agg(json_build_array(item, amount)::text, E'\\n' ORDER BY item), '')) AS hash
     FROM merchant.items`);
-  const { rows } = await source.query('SELECT item, amount FROM merchant.items ORDER BY item');
+  const { rows } = await source.query(
+    'SELECT item, amount FROM merchant.items ORDER BY item',
+  );
   await source.query('COMMIT');
   return { cutoff, manifest, rows };
 }
@@ -167,10 +173,21 @@ async function snapshot(source, concurrentWrite = async () => {}) {
 async function candidate(admin, version, source, rows = source.rows) {
   await admin.query(
     'INSERT INTO ops.versions VALUES ($1, $2, $3, $4, $5, $6)',
-    [version, source.cutoff.revision, source.manifest.count, source.manifest.total, source.manifest.hash, 'candidate'],
+    [
+      version,
+      source.cutoff.revision,
+      source.manifest.count,
+      source.manifest.total,
+      source.manifest.hash,
+      'candidate',
+    ],
   );
   for (const row of rows) {
-    await admin.query('INSERT INTO ops.rows VALUES ($1, $2, $3)', [version, row.item, row.amount]);
+    await admin.query('INSERT INTO ops.rows VALUES ($1, $2, $3)', [
+      version,
+      row.item,
+      row.amount,
+    ]);
   }
 }
 
@@ -228,14 +245,39 @@ try {
     REVOKE CREATE ON SCHEMA public FROM PUBLIC;
     GRANT CREATE ON DATABASE postgres TO publisher;
   `);
-  const admin = await connect(analytics.port, 'publisher', publisherPassword, 'sp05-publisher');
+  const admin = await connect(
+    analytics.port,
+    'publisher',
+    publisherPassword,
+    'sp05-publisher',
+  );
   await admin.query(sql);
-  await analytics.client.query('REVOKE CREATE ON DATABASE postgres FROM publisher');
-  const source = await connect(merchant.port, 'extractor', extractorPassword, 'sp05-extractor');
-  const writer = await connect(merchant.port, 'source_writer', writerPassword, 'sp05-writer');
-  await expectDenied(source.query("UPDATE merchant.items SET amount = 0"));
+  await analytics.client.query(
+    'REVOKE CREATE ON DATABASE postgres FROM publisher',
+  );
+  const source = await connect(
+    merchant.port,
+    'extractor',
+    extractorPassword,
+    'sp05-extractor',
+  );
+  const writer = await connect(
+    merchant.port,
+    'source_writer',
+    writerPassword,
+    'sp05-writer',
+  );
+  await expectDenied(source.query('UPDATE merchant.items SET amount = 0'));
   await expectDenied(source.query('SELECT * FROM private_data.secret'));
-  await assert.rejects(connect(analytics.port, 'extractor', extractorPassword, 'sp05-source-denied'), (e) => e.code === '28P01');
+  await assert.rejects(
+    connect(
+      analytics.port,
+      'extractor',
+      extractorPassword,
+      'sp05-source-denied',
+    ),
+    (e) => e.code === '28P01',
+  );
   const first = await snapshot(source);
   assert.equal(first.cutoff.revision, 100);
   assert.deepEqual(first.manifest.count, 2);
@@ -268,12 +310,16 @@ try {
   const newState = [{ version: v2, cutoff: 102, total: 70, item_total: 70 }];
   assert.deepEqual(await current(reader), oldState);
   await writer.query('BEGIN');
-  await writer.query("UPDATE merchant.items SET amount = CASE item WHEN 'alpha' THEN 30 ELSE 40 END");
+  await writer.query(
+    "UPDATE merchant.items SET amount = CASE item WHEN 'alpha' THEN 30 ELSE 40 END",
+  );
   await writer.query('INSERT INTO merchant.journal VALUES (102)');
   await writer.query('COMMIT');
   const second = await snapshot(source, async () => {
     await writer.query('BEGIN');
-    await writer.query("UPDATE merchant.items SET amount = 999 WHERE item = 'alpha'");
+    await writer.query(
+      "UPDATE merchant.items SET amount = 999 WHERE item = 'alpha'",
+    );
     await writer.query('INSERT INTO merchant.journal VALUES (103)');
     await writer.query('COMMIT');
     assert.deepEqual(await current(reader), oldState);
@@ -281,9 +327,22 @@ try {
   assert.equal(second.cutoff.revision, 102);
   assert.equal(second.manifest.count, 2);
   assert.equal(second.manifest.total, 70);
-  assert.deepEqual(second.rows, [{ item: 'alpha', amount: 30 }, { item: 'beta', amount: 40 }]);
-  assert.equal((await source.query('SELECT max(revision)::int AS revision FROM merchant.journal')).rows[0].revision, 103);
-  await candidate(admin, bad, second, [{ item: 'alpha', amount: 40 }, { item: 'beta', amount: 30 }]);
+  assert.deepEqual(second.rows, [
+    { item: 'alpha', amount: 30 },
+    { item: 'beta', amount: 40 },
+  ]);
+  assert.equal(
+    (
+      await source.query(
+        'SELECT max(revision)::int AS revision FROM merchant.journal',
+      )
+    ).rows[0].revision,
+    103,
+  );
+  await candidate(admin, bad, second, [
+    { item: 'alpha', amount: 40 },
+    { item: 'beta', amount: 30 },
+  ]);
   await candidate(admin, v2, second);
   await assert.rejects(
     admin.query('SELECT ops.publish($1)', [bad]),

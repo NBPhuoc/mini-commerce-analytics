@@ -568,7 +568,9 @@ test(
       assert.deepEqual(await scopedLookup.json(), {
         transaction_id: transaction,
       });
-      await waitFor('automatic enqueue', async () => Boolean(await queue.getJob(eventId)));
+      await waitFor('automatic enqueue', async () =>
+        Boolean(await queue.getJob(eventId)),
+      );
       assert.equal((await queue.getJob(eventId)).id, eventId);
       assert.equal(await (await queue.getJob(eventId)).getState(), 'waiting');
       await stopChild();
@@ -688,15 +690,29 @@ test(
       const consumer = await startChild();
       assert.notEqual(consumer.pid, producer.pid);
       const deliveries = async () =>
-        (await fetchFixture(`${consumer.base}/fixture/deliveries`, {
-          headers: { authorization: `Bearer ${childConfig.control}` },
-        })).json();
+        (
+          await fetchFixture(`${consumer.base}/fixture/deliveries`, {
+            headers: { authorization: `Bearer ${childConfig.control}` },
+          })
+        ).json();
       await waitFor('automatic callback after job loss', async () =>
-        (await deliveries()).some((item) => item.jobId === eventId && !item.duplicate),
+        (await deliveries()).some(
+          (item) => item.jobId === eventId && !item.duplicate,
+        ),
       );
-      await waitFor('completed job cleanup', async () => !(await queue.getJob(eventId)));
-      await waitFor('outbox acknowledgement', async () =>
-        (await provider.query('SELECT delivered FROM mock_payment.outbox WHERE event_id=$1', [eventId])).rows[0].delivered,
+      await waitFor(
+        'completed job cleanup',
+        async () => !(await queue.getJob(eventId)),
+      );
+      await waitFor(
+        'outbox acknowledgement',
+        async () =>
+          (
+            await provider.query(
+              'SELECT delivered FROM mock_payment.outbox WHERE event_id=$1',
+              [eventId],
+            )
+          ).rows[0].delivered,
       );
       assert.deepEqual(
         (
@@ -731,11 +747,26 @@ test(
         [eventId],
       );
       await waitFor('automatic duplicate replay', async () =>
-        (await deliveries()).some((item) => item.jobId === eventId && item.eventId === eventId && item.duplicate),
+        (await deliveries()).some(
+          (item) =>
+            item.jobId === eventId &&
+            item.eventId === eventId &&
+            item.duplicate,
+        ),
       );
-      await waitFor('replayed job cleanup', async () => !(await queue.getJob(eventId)));
-      await waitFor('replayed acknowledgement', async () =>
-        (await provider.query('SELECT delivered FROM mock_payment.outbox WHERE event_id=$1', [eventId])).rows[0].delivered,
+      await waitFor(
+        'replayed job cleanup',
+        async () => !(await queue.getJob(eventId)),
+      );
+      await waitFor(
+        'replayed acknowledgement',
+        async () =>
+          (
+            await provider.query(
+              'SELECT delivered FROM mock_payment.outbox WHERE event_id=$1',
+              [eventId],
+            )
+          ).rows[0].delivered,
       );
       assert.equal(
         (
@@ -748,7 +779,11 @@ test(
       );
       const observed = await deliveries();
       assert.ok(observed.length >= 2);
-      assert.ok(observed.every((item) => item.jobId === eventId && item.eventId === eventId));
+      assert.ok(
+        observed.every(
+          (item) => item.jobId === eventId && item.eventId === eventId,
+        ),
+      );
       assert.equal(observed.filter((item) => !item.duplicate).length, 1);
       assert.equal((await control(consumer.base, 'shutdown')).status, 200);
       await childExit;
