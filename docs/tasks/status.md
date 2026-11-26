@@ -1,6 +1,6 @@
-# G3-E status
+# Project implementation status
 
-The [Notion baseline](../baseline/index.md) requires G3-E evidence and M0 approval before M1. The [GitHub backlog](https://github.com/NBPhuoc/mini-commerce-analytics/issues) contains 17 issues. Each brief records dependencies, acceptance and an exclusive write scope. Read the [evidence](../evidence/bootstrap.md) before dispatching the next issue.
+**M0 closed on 26 November 2026.** The project owner approved the [G3-E evidence](../evidence/g3-exit.md) and the decision is recorded in the [Project Hub](https://app.notion.com/p/424eca0ebecb8195b0dbd3488f5b0b6d), [Roadmap](https://app.notion.com/p/424eca0ebecb812a9a77d42c36509dbc) and [#11](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11). [M1](https://github.com/NBPhuoc/mini-commerce-analytics/issues/12) is ready for implementation. Use the [M1 handoff](m1.md) and the latest main commit when starting OMP worktrees. [Deployment proxy authentication](https://github.com/NBPhuoc/mini-commerce-analytics/issues/26) and [the M6 timed RPO/RTO and rollback drill](https://github.com/NBPhuoc/mini-commerce-analytics/issues/27) have independent acceptance criteria.
 
 | GitHub issue                                                               | OMP model and effort  | Handoff commit | Integration                                                       |
 | -------------------------------------------------------------------------- | --------------------- | -------------- | ----------------------------------------------------------------- |
@@ -21,15 +21,15 @@ Review was read-only and ran independently with Terra high for standards and Lun
 
 - Issue #4 has exclusive OMP write scopes for [object storage](sp06-storage.md), [the full graph](sp06-full.md), [Dagster](sp06-dagster.md) and [OTLP](sp06-otel.md). The lead integrated AppHost and the pnpm lock serially. [SP-06](../evidence/sp06.md) records results and remaining gates.
 - Issue #7 covers [deadline](sp01-deadline.md), [journal](sp02-journal.md) and [provider/outbox](sp03-04-provider.md). Issue #9 covers [warehouse SQL](sp05-publication.md) and the [Metabase runtime](sp05-metabase.md). Each OMP writer received one directory in a separate worktree. The integration owner completed the journal and protected Metabase probes after their OMP sessions reached their time limits.
-- The integration status, exact commands and remaining checks are in the [spike evidence](../evidence/g3-spikes.md). G3-E and M0 remain open.
+- The integration status, exact commands and residual checks are in the [spike evidence](../evidence/g3-spikes.md).
 
 ## M0 exit review · 26 November 2026
 
-The [current exit review](../evidence/g3-exit.md) maps SC-T01–08 and SP-01–06 to the owning issues, OMP handoffs, test evidence and remaining sign-off. Start the next handoff with that review, the relevant issue and the latest main commit. G3-E and M0 remain open.
+The [exit review](../evidence/g3-exit.md) maps SC-T01–08 and SP-01–06 to issues, OMP handoffs, test evidence and the owner decision.
 
 ## M0 blocker follow-up · 26 November 2026
 
-The [blocker handoff scopes](m0-blockers.md), [verified evidence](../evidence/m0-blockers.md) and [exit checklist](../evidence/g3-exit.md#m0-checklist) cover #7, #9 and #10. Start follow-ups from the merged main commit. G3-E remains subject to the owner's final decision in issue #11.
+The [blocker handoff scopes](m0-blockers.md), [verified evidence](../evidence/m0-blockers.md) and [exit checklist](../evidence/g3-exit.md#m0-checklist) cover #7, #9 and #10. Start follow-ups from the merged main commit. See #11 for the owner decision.
 
 ## Live Aspire recovery follow-up · 26 November 2026
 

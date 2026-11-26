@@ -1,6 +1,6 @@
 # G3-E exit review · 26 November 2026
 
-M0 remains open pending the final G3-E decision. This review covers scaffolding and feasibility under CR-001. The [blocker evidence](m0-blockers.md) records the latest tests and their scope. Product acceptance and the M1–M6 traceability rows retain their existing states. The [starting audit](g3-exit-audit.md) describes the evidence at dispatch. [SC05](../baseline/scaffolding/sc05.md) and [SC06](../baseline/scaffolding/sc06.md) define the criteria.
+The project owner approved G3-E on 26 November 2026 using the evidence recorded here, including the [isolated live Aspire full drill](aspire-full-recovery.md). M0 is closed and [M1](https://github.com/NBPhuoc/mini-commerce-analytics/issues/12) is ready for implementation. [Deployment proxy authentication](https://github.com/NBPhuoc/mini-commerce-analytics/issues/26) and [the M6 timed RPO/RTO and rollback drill](https://github.com/NBPhuoc/mini-commerce-analytics/issues/27) have independent acceptance criteria. [Owner decision](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11) This review covers scaffolding and feasibility under CR-001. The [blocker evidence](m0-blockers.md) records the latest tests and their scope. Product acceptance and the M1–M6 traceability rows retain their existing states. The [starting audit](g3-exit-audit.md) describes the evidence at dispatch. [SC05](../baseline/scaffolding/sc05.md) and [SC06](../baseline/scaffolding/sc06.md) define the criteria.
 
 ## Scaffold smoke
 
@@ -22,8 +22,8 @@ M0 remains open pending the final G3-E decision. This review covers scaffolding 
 | [#4 · G3-03](https://github.com/NBPhuoc/mini-commerce-analytics/issues/4)   | SP-06 accepted for local. ADR-17 records approval of the pinned RustFS provenance. The new profile checks cover dependency upgrades and full restart. The image signature remains unverified.                                                                                                                                        |
 | [#7 · G3-05](https://github.com/NBPhuoc/mini-commerce-analytics/issues/7)   | SP-01–04 fixture criteria proved administrative loss and durable timestamp recovery, bulk/tombstone reconciliation, signed scoped provider access and automatic BullMQ lost-job replay. Natural retention/wraparound and production M4 integration remain separate. [Proof](m0-blockers.md#issue-7--postgresql-and-provider-spiking) |
 | [#9 · G3-06B](https://github.com/NBPhuoc/mini-commerce-analytics/issues/9)  | SP-05 fixture proved same-cutoff count/sum/hash, pinned read/export, protected BI and immediate merchant endpoint revocation. Source cutoff crosses the JavaScript boundary losslessly. M1/M5 application wiring stays planned. [Proof](m0-blockers.md#issue-9--warehouse-and-merchant-bi-boundary)                                  |
-| [#10 · G3-07](https://github.com/NBPhuoc/mini-commerce-analytics/issues/10) | The browser proxy boundary and live isolated Aspire full recovery passed. Deployment proxy/auth integration still needs acceptance. [Proxy proof](m0-blockers.md#issue-10--browser-proxy-and-recovery) · [Live recovery proof](aspire-full-recovery.md)                                                                              |
-| [#11 · G3-08](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11) | Fixture evidence is ready for owner review. Confirm residual scope, update the Project Hub/Roadmap, and record explicit G3-E go/no-go before closing M0.                                                                                                                                                                             |
+| [#10 · G3-07](https://github.com/NBPhuoc/mini-commerce-analytics/issues/10) | The browser proxy boundary and live isolated Aspire full recovery passed. Deployment proxy authentication is tracked in [#26](https://github.com/NBPhuoc/mini-commerce-analytics/issues/26). [Proxy proof](m0-blockers.md#issue-10--browser-proxy-and-recovery) · [Live recovery proof](aspire-full-recovery.md)                     |
+| [#11 · G3-08](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11) | Owner approved the G3-E evidence and closed M0. The decision is recorded in the [Project Hub](https://app.notion.com/p/424eca0ebecb8195b0dbd3488f5b0b6d) and [Roadmap](https://app.notion.com/p/424eca0ebecb812a9a77d42c36509dbc).                                                                                                   |
 
 ## Clean checkout and NFR-09
 
@@ -55,15 +55,15 @@ The Windows checkout started clean at [fdf2258](https://github.com/NBPhuoc/mini-
 
 The six OMP worktrees changed 15 distinct paths. The lead checked scope and merged the handoffs sequentially, then updated the shared manifests, CI and AppHost smoke. A separate GPT-6 Luna read-only dry-run for SC-T08 identified CR-001, the recovery fixture scope, reset-safety evidence and handoff outputs. Its worktree HEAD and status remained unchanged.
 
-## Re-estimation for review
+## Pre-close estimates
 
-These are remaining effort ranges in person-days, with one experienced developer and parallel agents used for independent evidence. The repo records run durations and commits. It does not contain actual person-day timesheets for the work already completed.
+These were draft remaining-effort ranges in person-days before M0 closed. They assume one experienced developer and parallel agents for independent evidence. The repo records run durations and commits. It does not contain actual person-day timesheets for the work already completed.
 
 - M0 remaining · **2–4 person-days**. Allow 1–2 for durable receipt and queue recovery fixtures, 0.5–1 for merchant-boundary and source reconciliation evidence, and 0.5–1 for closure review and roadmap updates.
 - M4 · **8–13 person-days**. Allow 2–3 each for provider flow, durable settlement/reconciliation, and fulfillment/refunds, and 2–4 for integrated acceptance and fixes. Evidence on the payment recovery gates may change this range.
 - Remaining V1 · **40–66 person-days**. This retains M1/M2/M3/M5/M6 ranges and combines them with the revised M0 and M4 ranges. These are planning ranges pending owner review. [Roadmap baseline](../baseline/roadmap.md)
 
-The live Notion [Project Hub](https://app.notion.com/p/424eca0ebecb8195b0dbd3488f5b0b6d) still describes G3-E as pending. The GitHub issue tracks the current evidence. Update the Hub and Roadmap when recording the G3-E decision.
+The owner approved the evidence and recorded the gate decision. The estimates above remain planning inputs. [Deployment proxy authentication](https://github.com/NBPhuoc/mini-commerce-analytics/issues/26) and [the M6 timed RPO/RTO and rollback drill](https://github.com/NBPhuoc/mini-commerce-analytics/issues/27) have independent acceptance criteria.
 
 ## M0 checklist
 
@@ -72,6 +72,6 @@ The live Notion [Project Hub](https://app.notion.com/p/424eca0ebecb8195b0dbd3488
 - [x] Protected resource access and no standalone gateway demonstrated in the isolated Aspire preview.
 - [x] Evidence for the new fixture boundaries and recovery options recorded in Git.
 - [x] Issue #10 live isolated Aspire full backup, reset and recovery evidence recorded. [SC-T07](aspire-full-recovery.md)
-- [ ] Owner review of residual acceptance scope and updated M0/M4/V1 planning.
-- [ ] Project Hub/Roadmap updated with the decision and explicit G3-E approval recorded.
-- [ ] Close M0 and unlock M1 after the decision.
+- [x] Owner approved G3-E on the recorded evidence and accepted separate tracking for #26 and #27.
+- [x] Recorded the decision in the [Project Hub](https://app.notion.com/p/424eca0ebecb8195b0dbd3488f5b0b6d) and [Roadmap](https://app.notion.com/p/424eca0ebecb812a9a77d42c36509dbc).
+- [x] Closed [M0 · #11](https://github.com/NBPhuoc/mini-commerce-analytics/issues/11) and prepared the [M1 handoff](../tasks/m1.md).
