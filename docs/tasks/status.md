@@ -90,7 +90,13 @@ The integration branch supplies tested pure policies in @mec/domain for SKU code
 | Category, product, SKU and stock writes | GPT-6.1 Terra high, GPT-6 Luna high for SKU | feat/m2-13-catalog-admin, feat/m2-13-inventory and feat/m2-13-skus | Category and product writers combined with `CatalogCommands`. Inventory integrated in `86c9093`. SKU and cross-module integration in `cf98b58`. PostgreSQL tests passed. |
 | Public discovery and browser            | GPT-6 Luna, medium                          | feat/m2-13-discovery and feat/m2-13-browser                        | Discovery service and browser worktree output integrated in `cf98b58`. Lead owns exact proxy routes and the integrated Aspire test.                                      |
 
-## M3 and independent M5 preparation
+## M3 and independent M4–M5 work
+
+Cart persistence `72c8bd0` was integrated as `61aefb7`. Migration 0006 passed the fresh and earlier-upgrade PostgreSQL fixtures and Drizzle metadata validation. Follow the database README for cart ownership, merge snapshots and the writer lock protocol. The cart runtime is active in `feat/m3-14-cart-core` with GPT-6 Luna high. The order, quote, settings and reservation migration is active in `feat/m3-14-order-schema` with GPT-6.1 Terra high. The lead proxy change `9a751be` passed eight real-HTTP checks, including version and guest cookie forwarding, and private provider and mark-paid path denial.
+
+The provider wire contract `b830f19` was integrated as `6d609aa` and passed Redocly lint. See [M4 provider wire](m4-provider-wire.md) for the signed raw callback, hosted capability and separate worker/tester grants. Provider persistence is active in `feat/m4-15-provider-schema` with GPT-6.1 Terra high. Merchant settlement awaits the M3 order and reservation handoff.
+
+The independent dbt warehouse candidate `b4dfb00` was integrated as `54d5b87`. Its PostgreSQL synthetic fixture passed a 23-node dbt build, the baseline and exception arithmetic, run isolation and historical SKU attribution. Invalid duplicate receipts and zero-total data triggered dbt failures as expected. Use the [provisional raw input contract](../../data/dbt/README.md) when mapping stable merchant projections. ETL extraction, exact operational reconciliation, inventory/customer facts, publication and serving remain open.
 
 | Scope                                      | OMP model and effort | Branch                      | Handoff                                                                                                                           |
 | ------------------------------------------ | -------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |

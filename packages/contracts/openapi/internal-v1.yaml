@@ -346,7 +346,16 @@ components:
     CreateSessionRequest:
       type: object
       additionalProperties: false
-      required: [merchantId, orderRef, attemptRef, amount, currency, expiresAt, returnDestination]
+      required:
+        [
+          merchantId,
+          orderRef,
+          attemptRef,
+          amount,
+          currency,
+          expiresAt,
+          returnDestination,
+        ]
       properties:
         merchantId:
           $ref: '#/components/schemas/Identifier'
@@ -385,7 +394,18 @@ components:
     Transaction:
       type: object
       additionalProperties: false
-      required: [transactionId, merchantId, orderRef, attemptRef, amount, currency, state, expiresAt, version]
+      required:
+        [
+          transactionId,
+          merchantId,
+          orderRef,
+          attemptRef,
+          amount,
+          currency,
+          state,
+          expiresAt,
+          version,
+        ]
       properties:
         transactionId:
           $ref: '#/components/schemas/Identifier'
@@ -429,7 +449,8 @@ components:
     Refund:
       type: object
       additionalProperties: false
-      required: [refundId, merchantRefundRef, receiptId, amount, currency, state]
+      required:
+        [refundId, merchantRefundRef, receiptId, amount, currency, state]
       properties:
         refundId:
           $ref: '#/components/schemas/Identifier'
@@ -464,13 +485,35 @@ components:
     ProviderEvent:
       type: object
       additionalProperties: false
-      required: [eventId, type, merchantId, orderRef, attemptRef, transactionId, amount, currency, providerEventAt, version]
+      required:
+        [
+          eventId,
+          type,
+          merchantId,
+          orderRef,
+          attemptRef,
+          transactionId,
+          amount,
+          currency,
+          providerEventAt,
+          version,
+        ]
       properties:
         eventId:
           $ref: '#/components/schemas/Identifier'
         type:
           type: string
-          enum: [TRANSACTION_PENDING, TRANSACTION_SUCCEEDED, TRANSACTION_FAILED, TRANSACTION_CANCELLED, TRANSACTION_EXPIRED, REFUND_PENDING, REFUND_SUCCEEDED, REFUND_FAILED]
+          enum:
+            [
+              TRANSACTION_PENDING,
+              TRANSACTION_SUCCEEDED,
+              TRANSACTION_FAILED,
+              TRANSACTION_CANCELLED,
+              TRANSACTION_EXPIRED,
+              REFUND_PENDING,
+              REFUND_SUCCEEDED,
+              REFUND_FAILED,
+            ]
         merchantId:
           $ref: '#/components/schemas/Identifier'
         orderRef:
@@ -504,7 +547,16 @@ components:
           $ref: '#/components/schemas/Identifier'
         delivery:
           type: string
-          enum: [DUPLICATE, DELAY, DROP_RESPONSE, MERCHANT_503, PROVIDER_503, STALE_EVENT, CONFLICTING_EVENT]
+          enum:
+            [
+              DUPLICATE,
+              DELAY,
+              DROP_RESPONSE,
+              MERCHANT_503,
+              PROVIDER_503,
+              STALE_EVENT,
+              CONFLICTING_EVENT,
+            ]
   responses:
     Unauthorized:
       description: Missing, invalid or insufficient scoped service bearer.
