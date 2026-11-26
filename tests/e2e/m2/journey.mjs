@@ -16,6 +16,16 @@ const runId = randomUUID().slice(0, 8).toUpperCase();
 const categoryName = `M2 thử nghiệm ${runId}`;
 const productName = `Sản phẩm M2 ${runId}`;
 const skuCode = `M2-${runId}`;
+async function activateByKeyboard(page, control, key = 'Enter') {
+  await control.focus();
+  assert.equal(
+    await control.evaluate((element) => element === document.activeElement),
+    true,
+    'keyboard control receives focus',
+  );
+  await page.keyboard.press(key);
+}
+
 const browser = await chromium.launch({ headless: true });
 const errors = [];
 
@@ -33,7 +43,10 @@ try {
     .waitFor({ timeout: 15000 });
 
   await page.getByRole('textbox', { name: 'Tên danh mục' }).fill(categoryName);
-  await page.getByRole('button', { name: 'Tạo danh mục' }).click();
+  await activateByKeyboard(
+    page,
+    page.getByRole('button', { name: 'Tạo danh mục' }),
+  );
   await page.getByRole('strong').filter({ hasText: categoryName }).waitFor();
 
   await page.getByRole('textbox', { name: 'Tên sản phẩm' }).fill(productName);
@@ -46,11 +59,20 @@ try {
   await page.getByRole('button', { name: productName, exact: true }).click();
 
   await page.getByLabel('Mã SKU').fill(skuCode);
-  await page
-    .getByLabel('Thuộc tính (ví dụ màu=đen, cỡ=M)')
-    .fill('màu=xanh, cỡ=M');
+  const attributes = page.getByLabel('Thuộc tính (ví dụ màu=đen, cỡ=M)');
+  await attributes.fill('thiếu giá trị=');
+  await activateByKeyboard(page, page.getByRole('button', { name: 'Lưu SKU' }));
+  const skuError = page.getByRole('alert');
+  const errorId = await attributes.getAttribute('aria-describedby');
+  assert.equal(errorId, 'sku-attributes-error');
+  await skuError.waitFor();
+  assert.match(
+    await page.locator(`#${errorId}`).innerText(),
+    /Nhập thuộc tính theo dạng màu=đen/u,
+  );
+  await attributes.fill('màu=xanh, cỡ=M');
   await page.getByLabel('Giá (VND)').fill('59000');
-  await page.getByRole('button', { name: 'Lưu SKU' }).click();
+  await activateByKeyboard(page, page.getByRole('button', { name: 'Lưu SKU' }));
   await page.getByText(skuCode, { exact: false }).waitFor();
 
   const png = Buffer.from(

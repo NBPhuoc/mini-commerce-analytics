@@ -482,7 +482,15 @@ function CatalogInventory() {
         </p>
       )}
       {error && (
-        <p className="operation-error" role="alert">
+        <p
+          id={
+            error === 'Nhập thuộc tính theo dạng màu=đen, cỡ=M.'
+              ? 'sku-attributes-error'
+              : undefined
+          }
+          className="operation-error"
+          role="alert"
+        >
           {error}
         </p>
       )}
@@ -677,7 +685,15 @@ function CatalogInventory() {
                 </label>
                 <label>
                   Thuộc tính (ví dụ màu=đen, cỡ=M)
-                  <Input name="attributes" maxLength={700} />
+                  <Input
+                    name="attributes"
+                    maxLength={700}
+                    aria-describedby={
+                      error === 'Nhập thuộc tính theo dạng màu=đen, cỡ=M.'
+                        ? 'sku-attributes-error'
+                        : undefined
+                    }
+                  />
                 </label>
                 <label>
                   Giá (VND)

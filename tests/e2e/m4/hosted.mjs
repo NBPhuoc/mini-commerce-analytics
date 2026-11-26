@@ -8,6 +8,16 @@ import {
 
 const api = new URL(process.env.MERCHANT_API_BASE_URL);
 assert(['127.0.0.1', 'localhost', '[::1]'].includes(api.hostname));
+async function activateByKeyboard(page, control, key = 'Enter') {
+  await control.focus();
+  assert.equal(
+    await control.evaluate((element) => element === document.activeElement),
+    true,
+    'keyboard control receives focus',
+  );
+  await page.keyboard.press(key);
+}
+
 
 const order = new URL('/orders/' + placed.id, shop);
 const landing = new URL('/', shop);
@@ -18,17 +28,21 @@ try {
   await page.goto(landing.href);
   await page.getByLabel('Email').fill(credentials.email);
   await page.getByLabel('Mật khẩu').fill(credentials.password);
-  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await activateByKeyboard(
+    page,
+    page.getByRole('button', { name: 'Đăng nhập', exact: true }),
+  );
   await page.waitForURL(new URL('/orders', shop).href);
   await page.getByRole('link', { name: placed.orderCode, exact: true }).click();
   await page.waitForURL(order.href);
   await page.getByRole('heading', { name: placed.orderCode }).waitFor();
-  await page
-    .getByRole('button', {
+  await activateByKeyboard(
+    page,
+    page.getByRole('button', {
       name: 'Thanh toán trực tuyến (ONLINE_MOCK)',
       exact: true,
-    })
-    .click();
+    }),
+  );
   await page.waitForURL(
     (url) =>
       url.origin === api.origin &&
@@ -43,7 +57,7 @@ try {
       response.request().method() === 'POST' &&
       new URL(response.url()).origin === api.origin,
   );
-  await page.getByRole('button', { name: 'Pay', exact: true }).click();
+  await activateByKeyboard(page, page.getByRole('button', { name: 'Pay', exact: true }));
   const redirect = await submitted;
   assert.equal(redirect.status(), 303);
   assert.equal(redirect.headers().location, order.href);

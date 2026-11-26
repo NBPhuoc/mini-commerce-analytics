@@ -1,16 +1,33 @@
 import assert from 'node:assert/strict';
 
+async function activateByKeyboard(page, control, key = 'Enter') {
+  await control.focus();
+  assert.equal(
+    await control.evaluate((element) => element === document.activeElement),
+    true,
+    'keyboard control receives focus',
+  );
+  await page.keyboard.press(key);
+}
+
 export async function completeCheckout(page) {
-  await page.getByRole('link', { name: 'Tiếp tục đến thanh toán' }).click();
+  await activateByKeyboard(
+    page,
+    page.getByRole('link', { name: 'Tiếp tục đến thanh toán' }),
+  );
   await page.getByLabel('Ghi chú giao hàng').fill('Ghi chú Chromium M3');
   const place = page.getByRole('button', { name: 'Xác nhận đặt hàng' });
   assert.equal(await place.count(), 0);
-  await page.getByRole('button', { name: 'Tính báo giá chính thức' }).click();
+  await activateByKeyboard(
+    page,
+    page.getByRole('button', { name: 'Tính báo giá chính thức' }),
+  );
   await page.getByRole('heading', { name: 'Xem lại đơn hàng' }).waitFor();
   assert.equal(await place.isEnabled(), false);
-  await page
-    .getByRole('checkbox', { name: 'Tôi đã xem lại và xác nhận báo giá này' })
-    .check();
+  const confirmQuote = page.getByRole('checkbox', {
+    name: 'Tôi đã xem lại và xác nhận báo giá này',
+  });
+  await activateByKeyboard(page, confirmQuote, 'Space');
 
   let status;
   const dropPlacementResponse = async (route) => {
@@ -19,7 +36,7 @@ export async function completeCheckout(page) {
     await route.abort();
   };
   await page.route('**/api/v1/orders', dropPlacementResponse);
-  await place.click();
+  await activateByKeyboard(page, place);
   await page.getByRole('link', { name: 'Xem chi tiết đơn vừa đặt' }).click();
   await page.unroute('**/api/v1/orders', dropPlacementResponse);
   assert.equal(status, 201);

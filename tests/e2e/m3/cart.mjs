@@ -2,6 +2,15 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import { completeCheckout } from './checkout.mjs';
+async function activateByKeyboard(page, control, key = 'Enter') {
+  await control.focus();
+  assert.equal(
+    await control.evaluate((element) => element === document.activeElement),
+    true,
+    'keyboard control receives focus',
+  );
+  await page.keyboard.press(key);
+}
 
 const shop = new URL(process.env.STOREFRONT_BASE_URL);
 assert(['127.0.0.1', 'localhost', '[::1]'].includes(shop.hostname));
@@ -76,12 +85,11 @@ try {
   await page
     .getByRole('combobox', { name: 'Chọn biến thể' })
     .selectOption({ index: 0 });
-  await page
-    .getByRole('spinbutton', { name: 'Số lượng', exact: true })
-    .fill('7');
-  await page
-    .getByRole('button', { name: 'Thêm vào giỏ hàng', exact: true })
-    .click();
+  await page.getByRole('spinbutton', { name: 'Số lượng', exact: true }).fill('7');
+  await activateByKeyboard(
+    page,
+    page.getByRole('button', { name: 'Thêm vào giỏ hàng', exact: true }),
+  );
   await page.getByRole('link', { name: 'Xem giỏ hàng', exact: true }).click();
   await page.getByText(/Giỏ hàng khách/u).waitFor();
   assert.equal(
@@ -103,8 +111,14 @@ try {
   await page
     .getByRole('heading', { name: 'Cần chọn cách xử lý sản phẩm đã gộp' })
     .waitFor();
-  await page.getByRole('radio', { name: 'Giữ số lượng tài khoản' }).check();
-  await page.getByRole('button', { name: 'Lưu lựa chọn' }).click();
+  const keepAccount = page.getByRole('radio', {
+    name: 'Giữ số lượng tài khoản',
+  });
+  await activateByKeyboard(page, keepAccount, 'Space');
+  await activateByKeyboard(
+    page,
+    page.getByRole('button', { name: 'Lưu lựa chọn' }),
+  );
   await page
     .getByRole('heading', { name: 'Cần chọn cách xử lý sản phẩm đã gộp' })
     .waitFor({ state: 'hidden' });
