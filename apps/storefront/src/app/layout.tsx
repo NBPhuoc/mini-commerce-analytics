@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import './globals.css';
 import './catalog/catalog.css';
 
 export const metadata: Metadata = {

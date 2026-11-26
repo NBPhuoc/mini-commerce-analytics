@@ -34,14 +34,14 @@ try {
 
   await page.getByRole('textbox', { name: 'Tên danh mục' }).fill(categoryName);
   await page.getByRole('button', { name: 'Tạo danh mục' }).click();
-  await page.getByText(categoryName, { exact: true }).waitFor();
+  await page.getByRole('strong').filter({ hasText: categoryName }).waitFor();
 
   await page.getByRole('textbox', { name: 'Tên sản phẩm' }).fill(productName);
   await page.getByLabel('Mô tả').fill('Dữ liệu tổng hợp cho hành trình M2.');
   await page
-    .getByLabel('Danh mục', { exact: true })
+    .locator('select[name=categoryId]')
     .selectOption({ label: categoryName });
-  await page.getByRole('button', { name: 'Tạo sản phẩm nháp' }).click();
+  await page.getByRole('button', { name: 'Tạo bản nháp', exact: true }).click();
   await page.getByRole('button', { name: productName, exact: true }).waitFor();
   await page.getByRole('button', { name: productName, exact: true }).click();
 
@@ -100,7 +100,10 @@ try {
   await shop
     .getByRole('combobox', { name: 'Chọn biến thể' })
     .selectOption({ index: 0 });
-  await shop.getByText('59.000', { exact: false }).waitFor();
+  assert.match(
+    await shop.locator('.selected-variant .price').innerText(),
+    /59\.000/u,
+  );
   assert.equal(
     await shop.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

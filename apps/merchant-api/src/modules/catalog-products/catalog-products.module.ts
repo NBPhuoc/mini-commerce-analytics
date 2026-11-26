@@ -280,20 +280,18 @@ class CatalogProductsController {
             categoryId: input.categoryId,
           })
           .returning();
-        await tx
-          .insert(auditEvents)
-          .values({
-            actorId,
-            action: 'catalog.product.create',
-            entityType: 'product',
-            entityId: row!.id,
-            outcome: 'SUCCEEDED',
-            correlationId: randomUUID(),
-            afterState: JSON.stringify({
-              status: row!.status,
-              categoryId: row!.categoryId,
-            }),
-          });
+        await tx.insert(auditEvents).values({
+          actorId,
+          action: 'catalog.product.create',
+          entityType: 'product',
+          entityId: row!.id,
+          outcome: 'SUCCEEDED',
+          correlationId: randomUUID(),
+          afterState: JSON.stringify({
+            status: row!.status,
+            categoryId: row!.categoryId,
+          }),
+        });
         return {
           status: 201,
           body: (await present(tx, [row!]))[0],
@@ -499,24 +497,22 @@ class CatalogProductsController {
           })
           .where(eq(products.id, productId))
           .returning();
-        await tx
-          .insert(auditEvents)
-          .values({
-            actorId,
-            action,
-            entityType: 'product',
-            entityId: productId,
-            outcome: 'SUCCEEDED',
-            correlationId: randomUUID(),
-            beforeState: JSON.stringify({
-              status: row.status,
-              categoryId: row.categoryId,
-            }),
-            afterState: JSON.stringify({
-              status: updated!.status,
-              categoryId: updated!.categoryId,
-            }),
-          });
+        await tx.insert(auditEvents).values({
+          actorId,
+          action,
+          entityType: 'product',
+          entityId: productId,
+          outcome: 'SUCCEEDED',
+          correlationId: randomUUID(),
+          beforeState: JSON.stringify({
+            status: row.status,
+            categoryId: row.categoryId,
+          }),
+          afterState: JSON.stringify({
+            status: updated!.status,
+            categoryId: updated!.categoryId,
+          }),
+        });
         return {
           status: 200,
           body: (await present(tx, [updated!]))[0],

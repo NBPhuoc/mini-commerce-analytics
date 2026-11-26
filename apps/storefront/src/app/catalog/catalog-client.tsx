@@ -72,7 +72,6 @@ export default function CatalogClient() {
   useEffect(() => {
     void load(1);
     // Initial request only; filters are submitted explicitly.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function submit(event: FormEvent<HTMLFormElement>) {

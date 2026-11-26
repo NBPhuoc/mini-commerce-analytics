@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import {
   Body,
   Controller,
-  Get,
   Headers,
   HttpCode,
   Module,
