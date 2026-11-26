@@ -318,7 +318,7 @@ console.log(
   'PASS delivery failure/retry, inspected split return and full refund',
 );
 
-async function transaction(order) {
+async function providerTransactions(order) {
   const path = new URL(
     '/internal/v1/mock-payment/tester/orders/' + order.id + '/transactions',
     api,
@@ -336,9 +336,12 @@ async function transaction(order) {
     signal: AbortSignal.timeout(5000),
   });
   assert.equal(response.status, 200);
-  const result = await response.json();
-  assert.equal(result.items.length, 1);
-  return result.items[0].id;
+  return (await response.json()).items;
+}
+async function transaction(order) {
+  const items = await providerTransactions(order);
+  assert.equal(items.length, 1);
+  return items[0].id;
 }
 async function inject(order, tx, scenario, amount) {
   const path = new URL('/internal/v1/mock-payment/tester/scenarios', api);
@@ -366,8 +369,83 @@ async function inject(order, tx, scenario, amount) {
   assert.deepEqual(await replay.json(), event);
 }
 const mismatch = await createOrder(1);
-await start(mismatch);
-await inject(mismatch, await transaction(mismatch), 'AMOUNT_MISMATCH', '19999');
+const beforeForeignAttempt = checked(
+  await own('GET', orderPath(mismatch)),
+  200,
+);
+const foreignCredentials = {
+  email: `pg25-${randomUUID()}@example.test`,
+  password: randomUUID() + randomUUID(),
+};
+const foreign = checked(
+  await call(shop, 'POST', '/auth/register', {
+    body: { ...foreignCredentials, displayName: 'Synthetic foreign customer' },
+  }),
+  201,
+);
+const foreignAttempt = await call(
+  shop,
+  'POST',
+  orderPath(mismatch) + '/payment-attempts',
+  {
+    token: foreign.accessToken,
+    body: { expectedVersion: beforeForeignAttempt.version },
+    key: randomUUID(),
+  },
+);
+assert.equal(foreignAttempt.status, 404);
+assert.equal('checkoutUrl' in (foreignAttempt.data?.attempt ?? {}), false);
+const afterForeignAttempt = checked(
+  await own('GET', orderPath(mismatch) + '/payment-status'),
+  200,
+);
+assert.equal(afterForeignAttempt.paymentStatus, 'UNPAID');
+assert.equal(afterForeignAttempt.orderStatus, 'AWAITING_PAYMENT');
+assert.equal(afterForeignAttempt.attempt, undefined);
+assert.deepEqual(await providerTransactions(mismatch), []);
+await stock(9, 1);
+const capabilityHosted = await start(mismatch);
+const foreignStatus = await call(
+  shop,
+  'GET',
+  orderPath(mismatch) + '/payment-status',
+  {
+    token: foreign.accessToken,
+  },
+);
+assert.equal(foreignStatus.status, 404);
+assert.equal(foreignStatus.data?.attempt, undefined);
+const capabilityTx = await transaction(mismatch);
+const ordinaryFaultControl = await fetch(
+  new URL('/internal/v1/mock-payment/tester/scenarios', api),
+  {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + capabilityHosted.pathname.split('/').at(-1),
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      scenario: 'AMOUNT_MISMATCH',
+      transactionId: capabilityTx,
+    }),
+    signal: AbortSignal.timeout(12000),
+  },
+);
+assert.equal(ordinaryFaultControl.status, 401);
+const afterCapabilityControl = checked(
+  await own('GET', orderPath(mismatch) + '/payment-status'),
+  200,
+);
+assert.equal(afterCapabilityControl.paymentStatus, 'UNPAID');
+assert.equal(afterCapabilityControl.orderStatus, 'AWAITING_PAYMENT');
+assert.equal(afterCapabilityControl.attempt.status, 'CREATED');
+assert.equal((await refunds(mismatch)).length, 0);
+await stock(9, 1);
+console.log(
+  'PASS PG-25 foreign customer cannot start an owned order or access its hosted capability; ordinary hosted capability cannot use tester controls',
+);
+
+await inject(mismatch, capabilityTx, 'AMOUNT_MISMATCH', '19999');
 const mismatchRefund = await requiredRefund(mismatch, '19999', 'MISMATCH');
 const mismatchStatus = checked(
   await own('GET', orderPath(mismatch) + '/payment-status'),
