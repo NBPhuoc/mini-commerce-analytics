@@ -109,11 +109,11 @@ FR-09,FR-09.B,S12,ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,d
 FR-09,FR-09.B,S12,ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
 FR-09,FR-09.B,S12,ADR-16,PG-10,M4,integration,tests/e2e/m4/hosted.mjs,passed,docs/evidence/m6.md,Chromium ignored success-like URL fields. Invalid signature returned 403 and emitted a redacted audit without changing money or stock.
 FR-09,FR-09.B,S12,ADR-16,PG-11,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Wrong currency and known mismatched order or attempt references were quarantined; verified wrong amount produced a single full refund with no settlement.
-FR-09,FR-09.B,S12,ADR-16,T53,M4,integration,,planned,,
+FR-09,FR-09.B,S12,ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-09,FR-09.C,S12,ADR-16,T14,M4,integration,,planned,,
 FR-09,FR-09.C,S12,ADR-16,PG-08,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Parallel signed callbacks both returned 204 with one ingress receipt settlement and SENT notification and exact stock and reservation.
 FR-09,FR-09.C,S12,ADR-16,PG-09,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Actual dispatcher signed and delivered the original stale failure again after verified capture. Confirmed payment stock and refund snapshots stayed identical.
-FR-09,FR-09.C,S12,ADR-16,PG-31,M4,integration,,planned,,
+FR-09,FR-09.C,S12,ADR-16,PG-31,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Scoped lookup returned the same immutable provider receipt. A contradictory signed claim was quarantined with one audit and unchanged money and stock.
 FR-09,FR-09.D,S12,ADR-16,T55,M4,integration,,planned,,
 FR-09,FR-09.D,S12,ADR-16,PG-03,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted decline retained original deadline and hold with zero receipts and a new attempt before expiry.
 FR-09,FR-09.D,S12,ADR-16,PG-04,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted cancel affected the attempt only and successfully allowed a new attempt with original deadline.
@@ -136,13 +136,13 @@ FR-09,FR-09.G,S12,ADR-16,T17,M4,integration,,planned,,
 FR-09,FR-09.G,S12,ADR-16,T52,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-09,FR-09.G,S12,ADR-16,PG-15,M4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Packed prepaid order was cancelled before handover; one full refund obligation with one release and zero consumption.
 FR-09,FR-09.G,S12,ADR-16,PG-16,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
-FR-09,FR-09.H,S12,ADR-16,T53,M4,integration,,planned,,
+FR-09,FR-09.H,S12,ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-09,FR-09.H,S12,ADR-16,T54,M4,integration,,planned,,
 FR-09,FR-09.H,S12,ADR-16,T55,M4,integration,,planned,,
-FR-09,FR-09.H,S12,ADR-16,PG-31,M4,integration,,planned,,
+FR-09,FR-09.H,S12,ADR-16,PG-31,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Scoped lookup returned the same immutable provider receipt. A contradictory signed claim was quarantined with one audit and unchanged money and stock.
 FR-09,FR-09.H,S12,ADR-16,PG-32,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Replay of mismatched capture produced one receipt and full refund while late capture after expiry/cancellation never occupied released stock again.
 FR-09,FR-09.I,S12,ADR-16,T15,M4,integration,,planned,,
-FR-09,FR-09.I,S12,ADR-16,T53,M4,integration,,planned,,
+FR-09,FR-09.I,S12,ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-09,FR-09.I,S12,ADR-16,PG-14,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-10,FR-10.A,S12,ADR-16,T11,M4,integration,,planned,,
 FR-10,FR-10.A,S12,ADR-16,T19,M4,integration,,planned,,
@@ -163,7 +163,7 @@ FR-11,FR-11.B,S12,ADR-09,T22,M1–5,integration,,planned,,
 FR-11,FR-11.B,S12,ADR-09,T57,M1–5,integration,,planned,,
 FR-11,FR-11.C,S12,ADR-09,T27,M1–5,integration,,planned,,
 FR-11,FR-11.C,S12,ADR-09,T29,M1–5,integration,,planned,,
-FR-11,FR-11.C,S12,ADR-09,T53,M1–5,integration,,planned,,
+FR-11,FR-11.C,S12,ADR-09,T53,M1–5,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-11,FR-11.D,S12,ADR-09,T24,M1–5,integration,,planned,,
 FR-11,FR-11.D,S12,ADR-09,T48,M1–5,integration,,planned,,
 FR-12,FR-12.A,S12,ADR-09,T26,M1–4,integration,,planned,,
@@ -277,7 +277,7 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T15,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T16,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T19,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T50,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T53,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T54,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T55,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
@@ -307,7 +307,7 @@ FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-27,M4,integration,tests/integration/m3
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-30,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Distinct approval and retry keys contended on real order locks with one obligation and one full confirmation.
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-31,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-31,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Scoped lookup returned the same immutable provider receipt. A contradictory signed claim was quarantined with one audit and unchanged money and stock.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-32,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Replay of mismatched capture produced one receipt and full refund while late capture after expiry/cancellation never occupied released stock again.
 FR-10,,"S06/SPEC-09,28",ADR-16,T11,M4,integration,,planned,,
 FR-10,,"S06/SPEC-09,28",ADR-16,T17,M4,integration,,planned,,
@@ -321,7 +321,7 @@ FR-11,,"S06/SPEC-11,30",ADR-09,T24,M1–5,integration,,planned,,
 FR-11,,"S06/SPEC-11,30",ADR-09,T27,M1–5,integration,,planned,,
 FR-11,,"S06/SPEC-11,30",ADR-09,T29,M1–5,integration,,planned,,
 FR-11,,"S06/SPEC-11,30",ADR-09,T48,M1–5,integration,,planned,,
-FR-11,,"S06/SPEC-11,30",ADR-09,T53,M1–5,integration,,planned,,
+FR-11,,"S06/SPEC-11,30",ADR-09,T53,M1–5,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-11,,"S06/SPEC-11,30",ADR-09,T57,M1–5,integration,,planned,,
 FR-12,,"S06/SPEC-12,13,30",ADR-09,T25,M1–4,integration,,planned,,
 FR-12,,"S06/SPEC-12,13,30",ADR-09,T26,M1–4,integration,,planned,,
@@ -475,7 +475,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06/S12,,T50,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
 ,,S06/S12,,T51,M1–6,integration,,planned,,
 ,,S06/S12,,T52,M1–6,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
-,,S06/S12,,T53,M1–6,integration,,planned,,
+,,S06/S12,,T53,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 ,,S06/S12,,T54,M1–6,integration,,planned,,
 ,,S06/S12,,T55,M1–6,integration,,planned,,
 ,,S06/S12,,T56,M1–6,integration,,planned,,
@@ -521,7 +521,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S08,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 ,,S08,ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
 ,,S08,ADR-16,PG-30,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Distinct approval and retry keys contended on real order locks with one obligation and one full confirmation.
-,,S08,ADR-16,PG-31,M4,integration,,planned,,
+,,S08,ADR-16,PG-31,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Scoped lookup returned the same immutable provider receipt. A contradictory signed claim was quarantined with one audit and unchanged money and stock.
 ,,S08,ADR-16,PG-32,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Replay of mismatched capture produced one receipt and full refund while late capture after expiry/cancellation never occupied released stock again.
 ,,A07,,AX-01,M1–6,integration,,planned,,
 ,,A07,,AX-02,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual commit boundary and expiry race plus process restart and fail-closed handling of a missing timestamp.

@@ -4,7 +4,7 @@
 
 Start dependent OMP worktrees at the latest local `integration/v1-demo` commit. The branch integrates M1–M6 work from approved M0 `6c5fa21`. Use S06/S12 and the current [acceptance and provider evidence](../evidence/m6.md) to choose a remaining criterion. Older milestone handoffs below record their original scope.
 
-The Aspire diagnostics exercised signed prepaid checkout, fulfillment and exceptions, exact BI reconciliation, full-scale load, and physical-storage recovery with the checkout image. Fresh-checkout Core setup and the stock Dagster OCI export passed. The standard Full run still requires Docker space to unpack the OCI and run the persistent graph. The pilot backup schedule, diagnostic retention, remaining S06/S12 cases and owner release decision remain open.
+The Aspire diagnostics exercised signed prepaid checkout, fulfillment and exceptions, exact BI reconciliation, full-scale load, and physical-storage recovery with the checkout image. All 30 active PG cases now have passing targeted executions. The [provider matrix](../evidence/m6-provider-matrix.md) links their reproduction evidence. Fresh-checkout Core setup and the stock Dagster OCI export passed. The standard Full run still requires Docker space to unpack the OCI and run the persistent graph. The pilot backup schedule, diagnostic retention, remaining S06/S12 cases and owner release decision remain open.
 
 ## M0 approval
 
@@ -240,3 +240,5 @@ At `bcb44ea` the Aspire Full diagnostic reran PG-26 and verified that real redel
 GPT-6 Luna (medium) delivered PG-25's authorization draft at `009682d`. The lead reused an existing live order, added independent negative provider transaction checks at `b257f87` and compared the authorized baseline in `7c3cbcf`. Both Aspire Core suites passed. [Ownership evidence](../evidence/m6.md#hosted-capability-and-ownership)
 
 GPT-6.1 Terra (high) delivered the PG-23 restart fixture at `5e4b7c1`. The lead reused the recovery SQL and added deadline-bounded ordinary delivery verification at `9dd090b`. At `712d7c9` Aspire Full passed webhook-only 503, unrelated checkout and catalog access, a real shared API resource restart and one settlement from the original event through the unchanged scheduler. [Restart evidence](../evidence/m6.md#shared-api-restart-and-scheduled-redelivery)
+
+PG-31 passed the scoped provider lookup, forbidden role checks and contradictory receipt verification on Aspire Full `ddad345` using fixture `58a674c`. The real dispatcher sent the conflicting signed claim and the verifier quarantined it with one redacted audit. The settled money and stock were unchanged. With the prior PostgreSQL cases, this closes PG-31 and T53 in targeted verification. [Receipt conflict and lookup](../evidence/m6.md#paid-cancellation-and-receipt-conflict)
