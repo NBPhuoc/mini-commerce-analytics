@@ -230,7 +230,10 @@ export async function ax02({ admin, pool, fixture, owner, connectionString }) {
   const cancelRace = await withStock(false);
   const cancelSource = { kind: 'WEBHOOK', eventId: randomUUID() };
   const cancelKey = randomUUID();
-  const cancelInput = { expectedVersion: '1', reason: 'Synthetic cancellation' };
+  const cancelInput = {
+    expectedVersion: '1',
+    reason: 'Synthetic cancellation',
+  };
   await admin.query(
     `CREATE FUNCTION merchant.t50_cancel_barrier() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(15002, 15); RETURN NEW; END $$`,
   );
@@ -241,7 +244,13 @@ export async function ax02({ admin, pool, fixture, owner, connectionString }) {
   try {
     await admin.query('SELECT pg_advisory_lock(15002, 15)');
     cancelling = lifecycle
-      .cancel(actor, cancelRace.evidence.orderRef, cancelKey, cancelInput, false)
+      .cancel(
+        actor,
+        cancelRace.evidence.orderRef,
+        cancelKey,
+        cancelInput,
+        false,
+      )
       .then(
         (result) => ({ result }),
         (error) => ({ error }),
