@@ -9,10 +9,14 @@ do not expose internal provider routes through the browser proxy.
 Browser apps call the same-origin proxy. Registration/login return a 15-minute
 bearer access JWT for memory-only use; never store it in localStorage, cookies,
 or URLs. The API sets an opaque rotating refresh token in an HttpOnly, Secure,
-SameSite=Lax cookie scoped to `/api/v1/auth`. Refresh lifetime is at most seven
-days from login. Cookie-authenticated refresh/logout requests require
-`X-CSRF-Token` and a same-origin `Origin`; the server rejects missing or
-untrusted origins. No wildcard credentialed CORS. Refresh rotation is
+SameSite=Lax cookie scoped to /api/v1/auth/refresh. Refresh lifetime is at most
+seven days from login. The separate readable SameSite=Lax CSRF cookie is scoped
+to /. Copy it into X-CSRF-Token for refresh/logout. Storefront cookies are
+mec_shop_refresh and mec_shop_csrf. Admin cookies are mec_admin_refresh and
+mec_admin_csrf. Configured STOREFRONT_ORIGIN and ADMIN_ORIGIN select the cookie
+pair and must match the browser Origin for register, login, refresh and logout.
+Logout authenticates by bearer, checks the session CSRF and clears both cookies.
+No wildcard credentialed CORS. Refresh rotation is
 serialized, and reuse revokes the session family. Logout, password reset, and
 account lock revoke applicable sessions immediately. Local HTTP is an explicit
 localhost development exception to Secure cookies; prefer local HTTPS.

@@ -270,6 +270,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/accounts/{accountId}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable an account and revoke its active sessions. */
+        post: operations["disableAdminAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{accountId}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reactivate a DISABLED account without restoring former sessions. */
+        post: operations["reactivateAdminAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/accounts/{accountId}/roles": {
         parameters: {
             query?: never;
@@ -343,7 +381,7 @@ export interface components {
         };
         ResetAcknowledgment: {
             /** @constant */
-            message: "If the account exists, reset instructions will be sent.";
+            message: "Nếu tài khoản tồn tại, hướng dẫn đặt lại mật khẩu sẽ được gửi.";
         };
         ResetConfirmRequest: {
             token: string;
@@ -371,7 +409,11 @@ export interface components {
             locality: string;
             detail: string;
         };
-        Address: components["schemas"]["AddressInput"] & {
+        Address: {
+            recipientName: string;
+            phone: string;
+            locality: string;
+            detail: string;
             /** Format: uuid */
             id: string;
             isDefault: boolean;
@@ -506,7 +548,7 @@ export interface components {
         };
     };
     parameters: {
-        /** @description Required with refresh-cookie-authenticated requests; server also checks Origin. */
+        /** @description Copy the current frontend CSRF cookie into this header. The server also checks Origin. */
         CsrfToken: string;
         IdempotencyKey: string;
         AddressId: string;
@@ -514,7 +556,7 @@ export interface components {
     };
     requestBodies: never;
     headers: {
-        /** @description Opaque rotating refresh token; HttpOnly, Secure, SameSite=Lax, scoped to /api/v1/auth. */
+        /** @description Opaque rotating refresh token; HttpOnly, Secure, SameSite=Lax, scoped to /api/v1/auth/refresh. A separate readable CSRF cookie is scoped to /. Names differ per frontend. */
         RefreshCookie: string;
         /** @description Expired refresh cookie with matching path and security attributes. */
         ClearedRefreshCookie: string;
@@ -632,7 +674,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Required with refresh-cookie-authenticated requests; server also checks Origin. */
+                /** @description Copy the current frontend CSRF cookie into this header. The server also checks Origin. */
                 "X-CSRF-Token": components["parameters"]["CsrfToken"];
             };
             path?: never;
@@ -658,7 +700,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Required with refresh-cookie-authenticated requests; server also checks Origin. */
+                /** @description Copy the current frontend CSRF cookie into this header. The server also checks Origin. */
                 "X-CSRF-Token": components["parameters"]["CsrfToken"];
             };
             path?: never;
@@ -753,10 +795,7 @@ export interface operations {
     updateOwnProfile: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required with refresh-cookie-authenticated requests; server also checks Origin. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -803,10 +842,7 @@ export interface operations {
     createOwnAddress: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required with refresh-cookie-authenticated requests; server also checks Origin. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -832,10 +868,7 @@ export interface operations {
     deleteOwnAddress: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required with refresh-cookie-authenticated requests; server also checks Origin. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
-            };
+            header?: never;
             path: {
                 addressId: components["parameters"]["AddressId"];
             };
@@ -857,10 +890,7 @@ export interface operations {
     updateOwnAddress: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required with refresh-cookie-authenticated requests; server also checks Origin. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
-            };
+            header?: never;
             path: {
                 addressId: components["parameters"]["AddressId"];
             };
@@ -889,10 +919,7 @@ export interface operations {
     setOwnDefaultAddress: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Required with refresh-cookie-authenticated requests; server also checks Origin. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
-            };
+            header?: never;
             path: {
                 addressId: components["parameters"]["AddressId"];
             };
@@ -944,8 +971,6 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Required with refresh-cookie-authenticated requests; server also checks Origin. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -979,8 +1004,6 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Required with refresh-cookie-authenticated requests; server also checks Origin. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -1010,12 +1033,76 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    disableAdminAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminReason"];
+            };
+        };
+        responses: {
+            /** @description Account disabled and audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccount"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    reactivateAdminAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminReason"];
+            };
+        };
+        responses: {
+            /** @description Account reactivated and audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccount"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     replaceAdminAccountRoles: {
         parameters: {
             query?: never;
             header: {
-                /** @description Required with refresh-cookie-authenticated requests; server also checks Origin. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {

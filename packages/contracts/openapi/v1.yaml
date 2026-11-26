@@ -214,8 +214,6 @@ paths:
       summary: Update own display name.
       security:
         - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -255,8 +253,6 @@ paths:
       summary: Add an address to the authenticated account.
       security:
         - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -283,8 +279,6 @@ paths:
       summary: Update an owned address; foreign IDs are hidden.
       security:
         - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
       requestBody:
         required: true
         content:
@@ -310,8 +304,6 @@ paths:
       summary: Delete an owned address; deleting the default does not choose a replacement.
       security:
         - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
       responses:
         '204':
           description: Address deleted.
@@ -328,8 +320,6 @@ paths:
       summary: Set an owned address as the sole default.
       security:
         - bearerAuth: []
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
       responses:
         '200':
           description: Updated default address.
@@ -380,7 +370,6 @@ paths:
       security:
         - bearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -415,7 +404,6 @@ paths:
       security:
         - bearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -440,6 +428,74 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/v1/admin/accounts/{accountId}/disable:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      operationId: disableAdminAccount
+      tags: [Admin access]
+      summary: Disable an account and revoke its active sessions.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReason'
+      responses:
+        '200':
+          description: Account disabled and audited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccount'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/accounts/{accountId}/reactivate:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      operationId: reactivateAdminAccount
+      tags: [Admin access]
+      summary: Reactivate a DISABLED account without restoring former sessions.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReason'
+      responses:
+        '200':
+          description: Account reactivated and audited.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccount'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/v1/admin/accounts/{accountId}/roles:
     parameters:
       - $ref: '#/components/parameters/AccountId'
@@ -450,7 +506,6 @@ paths:
       security:
         - bearerAuth: []
       parameters:
-        - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -516,7 +571,7 @@ components:
       name: X-CSRF-Token
       required: true
       schema: { type: string, minLength: 32 }
-      description: Required with refresh-cookie-authenticated requests; server also checks Origin.
+      description: Copy the current frontend CSRF cookie into this header. The server also checks Origin.
     IdempotencyKey:
       in: header
       name: Idempotency-Key
@@ -534,7 +589,7 @@ components:
       schema: { type: string, format: uuid }
   headers:
     RefreshCookie:
-      description: Opaque rotating refresh token; HttpOnly, Secure, SameSite=Lax, scoped to /api/v1/auth.
+      description: Opaque rotating refresh token; HttpOnly, Secure, SameSite=Lax, scoped to /api/v1/auth/refresh. A separate readable CSRF cookie is scoped to /. Names differ per frontend.
       schema: { type: string }
     ClearedRefreshCookie:
       description: Expired refresh cookie with matching path and security attributes.
@@ -621,7 +676,11 @@ components:
       additionalProperties: false
       required: [message]
       properties:
-        message: { type: string, const: "If the account exists, reset instructions will be sent." }
+        message:
+          {
+            type: string,
+            const: 'Nếu tài khoản tồn tại, hướng dẫn đặt lại mật khẩu sẽ được gửi.',
+          }
     ResetConfirmRequest:
       type: object
       additionalProperties: false
@@ -644,7 +703,12 @@ components:
         email: { type: string, format: email }
         displayName: { type: string, minLength: 1, maxLength: 120 }
         status: { $ref: '#/components/schemas/AccountStatus' }
-        roles: { type: array, items: { $ref: '#/components/schemas/Role' }, uniqueItems: true }
+        roles:
+          {
+            type: array,
+            items: { $ref: '#/components/schemas/Role' },
+            uniqueItems: true,
+          }
     ProfileUpdate:
       type: object
       additionalProperties: false
@@ -661,16 +725,28 @@ components:
         locality: { type: string, minLength: 1, maxLength: 120 }
         detail: { type: string, minLength: 1, maxLength: 500 }
     Address:
-      allOf:
-        - $ref: '#/components/schemas/AddressInput'
-        - type: object
-          additionalProperties: false
-          required: [id, isDefault, createdAt, updatedAt]
-          properties:
-            id: { type: string, format: uuid }
-            isDefault: { type: boolean }
-            createdAt: { type: string, format: date-time }
-            updatedAt: { type: string, format: date-time }
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          recipientName,
+          phone,
+          locality,
+          detail,
+          isDefault,
+          createdAt,
+          updatedAt,
+        ]
+      properties:
+        recipientName: { type: string, minLength: 1, maxLength: 120 }
+        phone: { type: string, pattern: '^\\+?[0-9 -]{8,20}$' }
+        locality: { type: string, minLength: 1, maxLength: 120 }
+        detail: { type: string, minLength: 1, maxLength: 500 }
+        id: { type: string, format: uuid }
+        isDefault: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     AddressList:
       type: object
       additionalProperties: false
@@ -702,20 +778,36 @@ components:
         email: { type: string, format: email }
         displayName: { type: string }
         status: { $ref: '#/components/schemas/AccountStatus' }
-        roles: { type: array, items: { $ref: '#/components/schemas/Role' }, uniqueItems: true }
+        roles:
+          {
+            type: array,
+            items: { $ref: '#/components/schemas/Role' },
+            uniqueItems: true,
+          }
     AccountPage:
       type: object
       additionalProperties: false
       required: [items, page, pageSize, total]
       properties:
-        items: { type: array, items: { $ref: '#/components/schemas/AdminAccount' } }
+        items:
+          { type: array, items: { $ref: '#/components/schemas/AdminAccount' } }
         page: { type: integer, minimum: 1 }
         pageSize: { type: integer, minimum: 1, maximum: 100 }
         total: { type: integer, minimum: 0 }
     AuditEvent:
       type: object
       additionalProperties: false
-      required: [id, actorId, action, entityType, entityId, occurredAt, outcome, correlationId]
+      required:
+        [
+          id,
+          actorId,
+          action,
+          entityType,
+          entityId,
+          occurredAt,
+          outcome,
+          correlationId,
+        ]
       properties:
         id: { type: string, format: uuid }
         actorId: { type: string, format: uuid }
@@ -735,7 +827,8 @@ components:
       additionalProperties: false
       required: [items, page, pageSize, total]
       properties:
-        items: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
+        items:
+          { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
         page: { type: integer, minimum: 1 }
         pageSize: { type: integer, minimum: 1, maximum: 100 }
         total: { type: integer, minimum: 0 }
@@ -754,10 +847,20 @@ components:
       properties:
         code:
           type: string
-          enum: [INVALID_INPUT, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT, RATE_LIMITED, UNAVAILABLE]
+          enum:
+            [
+              INVALID_INPUT,
+              UNAUTHENTICATED,
+              FORBIDDEN,
+              NOT_FOUND,
+              CONFLICT,
+              RATE_LIMITED,
+              UNAVAILABLE,
+            ]
         message:
           type: string
           description: 'Safe localized message; no stack, credentials, or personal data.'
-        fieldErrors: { type: array, items: { $ref: '#/components/schemas/FieldError' } }
+        fieldErrors:
+          { type: array, items: { $ref: '#/components/schemas/FieldError' } }
         correlationId: { type: string, format: uuid }
         retryable: { type: boolean }

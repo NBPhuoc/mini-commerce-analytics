@@ -57,12 +57,8 @@
           "tableFrom": "account_roles",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -71,12 +67,8 @@
           "tableFrom": "account_roles",
           "tableTo": "roles",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "role_code"
-          ],
-          "columnsTo": [
-            "code"
-          ],
+          "columnsFrom": ["role_code"],
+          "columnsTo": ["code"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -84,10 +76,7 @@
       "compositePrimaryKeys": {
         "account_roles_account_id_role_code_pk": {
           "name": "account_roles_account_id_role_code_pk",
-          "columns": [
-            "account_id",
-            "role_code"
-          ]
+          "columns": ["account_id", "role_code"]
         }
       },
       "uniqueConstraints": {},
@@ -313,12 +302,8 @@
           "tableFrom": "addresses",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -533,12 +518,8 @@
           "tableFrom": "refresh_tokens",
           "tableTo": "sessions",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -628,12 +609,8 @@
           "tableFrom": "reset_tokens",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -813,12 +790,8 @@
           "tableFrom": "sessions",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
