@@ -1,0 +1,1 @@
+ALTER TABLE "merchant"."operation_keys" ADD COLUMN "result_body" jsonb;

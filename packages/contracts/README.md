@@ -82,7 +82,7 @@ movement (where applicable), and change-journal entry commit atomically.
 | GET       | `/catalog/images/{imageId}`                    | Public allowlisted image stream only for an active product; no raw bucket key, listing, or unrestricted signed URL.                                                                                             |
 | GET       | `/admin/inventory`                             | `inventory.read`; paged SKU physical/reserved/available/threshold/low-stock balances. `available = physical - reserved`.                                                                                        |
 | GET       | `/admin/inventory/{skuId}/movements`           | `inventory.read`; paged immutable movement history, actor, reason and resulting balance.                                                                                                                        |
-| POST      | `/admin/inventory/{skuId}/adjustments`         | `inventory.adjust`; signed nonzero `deltaPhysical`, reason code/text, expected version, and idempotency key. Rejects decreases below reserved stock.                                                            |
+| POST      | `/admin/inventory/{skuId}/adjustments`         | `inventory.adjust`; signed nonzero `deltaPhysical`, reason, expected version, and idempotency key. Rejects decreases below reserved stock.                                                                      |
 
 List responses use `{items, page, pageSize, total}` with default page 1,
 pageSize 20, maximum 100. Money and entity versions are decimal strings;

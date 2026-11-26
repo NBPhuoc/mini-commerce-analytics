@@ -227,6 +227,7 @@ export const operationKeys = merchant.table(
     fingerprint: text('fingerprint').notNull(),
     outcome: text('outcome').notNull(),
     resultRef: uuid('result_ref').notNull(),
+    resultBody: jsonb('result_body'),
     createdAt: instant('created_at').notNull().defaultNow(),
   },
   (t) => [

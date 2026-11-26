@@ -1691,9 +1691,6 @@ components:
         page: { type: integer, minimum: 1 }
         pageSize: { type: integer, minimum: 1, maximum: 100 }
         total: { type: integer, minimum: 0 }
-    MovementReason:
-      type: string
-      enum: [INITIAL_STOCK, RECEIPT, CORRECTION, DAMAGE, LOSS, RETURN_SELLABLE]
     StockMovement:
       type: object
       additionalProperties: false
@@ -1703,7 +1700,7 @@ components:
           skuId,
           deltaPhysical,
           deltaReserved,
-          reasonCode,
+          effectType,
           reason,
           actorId,
           occurredAt,
@@ -1714,7 +1711,7 @@ components:
         skuId: { type: string, format: uuid }
         deltaPhysical: { type: integer }
         deltaReserved: { type: integer }
-        reasonCode: { $ref: '#/components/schemas/MovementReason' }
+        effectType: { type: string, minLength: 1, maxLength: 64 }
         reason: { type: string, minLength: 1, maxLength: 500 }
         actorId: { type: string, format: uuid }
         occurredAt: { type: string, format: date-time }
@@ -1732,7 +1729,7 @@ components:
     InventoryAdjustment:
       type: object
       additionalProperties: false
-      required: [deltaPhysical, reasonCode, reason, expectedVersion]
+      required: [deltaPhysical, reason, expectedVersion]
       properties:
         deltaPhysical:
           {
@@ -1741,7 +1738,6 @@ components:
             minimum: -2147483647,
             maximum: 2147483647,
           }
-        reasonCode: { $ref: '#/components/schemas/MovementReason' }
         reason: { type: string, minLength: 1, maxLength: 500 }
         expectedVersion: { $ref: '#/components/schemas/Version' }
     InventoryAdjustmentResult:
@@ -1762,7 +1758,7 @@ components:
     ApiError:
       type: object
       additionalProperties: false
-      required: [code, message, fieldErrors, correlationId, retryable]
+      required: [code, message, correlationId, retryable]
       properties:
         code:
           type: string

@@ -53,6 +53,8 @@ Migration `0003_m1_journal` follows `0002`; the Drizzle snapshot covers the thre
 
 For a command, begin a transaction, serialize the exact actor/action/key before business locks (for example use a namespaced `pg_advisory_xact_lock` on a stable hash; collisions may serialize unrelated keys), then `SELECT fingerprint, outcome, result_ref FROM merchant.operation_keys WHERE actor_id = $1 AND action = $2 AND key = $3`. Replay the existing result only if the fingerprint matches; otherwise reject. For an unclaimed key, perform the command and insert its immutable outcome/reference in the same transaction, including persisted terminal business rejection. Roll back on infrastructure failure. The unique primary key is a final race guard, not a replacement for serialization and fingerprint comparison; never treat age as permission to reuse a key. No provider/network work belongs inside this transaction.
 
+Migration `0005` adds optional `result_body` for commands whose exact response cannot be reconstructed from an immutable result reference. Store only the bounded, client-safe response fields needed for replay, with decimal wire strings for money and versions. Leave credentials, tokens, raw operation payloads, private object keys and personal data out of this field. Existing commands that replay by reference still work with a null body.
+
 ### Change capture and extraction
 
 For a single changed customer, after all business mutations, audit and operation result writes, as the final short database operation before commit:

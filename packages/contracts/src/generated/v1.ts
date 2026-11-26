@@ -1011,8 +1011,6 @@ export interface components {
             pageSize: number;
             total: number;
         };
-        /** @enum {string} */
-        MovementReason: "INITIAL_STOCK" | "RECEIPT" | "CORRECTION" | "DAMAGE" | "LOSS" | "RETURN_SELLABLE";
         StockMovement: {
             /** Format: uuid */
             id: string;
@@ -1020,7 +1018,7 @@ export interface components {
             skuId: string;
             deltaPhysical: number;
             deltaReserved: number;
-            reasonCode: components["schemas"]["MovementReason"];
+            effectType: string;
             reason: string;
             /** Format: uuid */
             actorId: string;
@@ -1036,7 +1034,6 @@ export interface components {
         };
         InventoryAdjustment: {
             deltaPhysical: number;
-            reasonCode: components["schemas"]["MovementReason"];
             reason: string;
             expectedVersion: components["schemas"]["Version"];
         };
@@ -1054,7 +1051,7 @@ export interface components {
             code: "INVALID_INPUT" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "RATE_LIMITED" | "UNAVAILABLE" | "INVALID_TRANSITION" | "INSUFFICIENT_AVAILABLE" | "IDEMPOTENCY_CONFLICT" | "NOT_AVAILABLE";
             /** @description Safe localized message; no stack, credentials, or personal data. */
             message: string;
-            fieldErrors: components["schemas"]["FieldError"][];
+            fieldErrors?: components["schemas"]["FieldError"][];
             /** Format: uuid */
             correlationId: string;
             retryable: boolean;
