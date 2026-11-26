@@ -1,4 +1,4 @@
-// The caller owns both clusters and quiesces their writers during backup/restore.
+// The caller owns both clusters and quiesces metadata writers during restore.
 // Only the database-local postgres superuser is used; no role passwords are read.
 const markerPattern = /^[0-9a-f]{32}$/;
 
@@ -9,7 +9,10 @@ function table(marker) {
 
 async function databases(ctx) {
   const analytics = await ctx.docker([
-    'exec', ctx.containers.analytics, 'printenv', 'POSTGRES_DB',
+    'exec',
+    ctx.containers.analytics,
+    'printenv',
+    'POSTGRES_DB',
   ]);
   if (!/^analytics_[0-9a-f]{24}$/.test(analytics)) {
     throw new Error('Invalid analytics database name');
@@ -23,16 +26,32 @@ async function databases(ctx) {
 }
 
 async function sql(ctx, container, database, statement) {
-  return ctx.docker([
-    'exec', '-i', container, 'psql', '-X', '-v', 'ON_ERROR_STOP=1',
-    '-U', 'postgres', '-d', database, '-qAt',
-  ], { input: statement });
+  return ctx.docker(
+    [
+      'exec',
+      '-i',
+      container,
+      'psql',
+      '-X',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'postgres',
+      '-d',
+      database,
+      '-qAt',
+    ],
+    { input: statement },
+  );
 }
 
 export async function seedPostgres(ctx, marker) {
   const name = table(marker);
   const db = await databases(ctx);
-  await sql(ctx, ...db.oltp, `
+  await sql(
+    ctx,
+    ...db.oltp,
+    `
     BEGIN;
     SET LOCAL ROLE merchant_migrator;
     CREATE TABLE merchant.${name} (marker text PRIMARY KEY);
@@ -44,24 +63,42 @@ export async function seedPostgres(ctx, marker) {
     INSERT INTO mock_payment.${name} VALUES ('${marker}');
     GRANT SELECT, INSERT ON mock_payment.${name} TO mock_runtime;
     COMMIT;
-  `);
-  await sql(ctx, ...db.analytics, `
+  `,
+  );
+  await sql(
+    ctx,
+    ...db.analytics,
+    `
     BEGIN;
     SET LOCAL ROLE analytics_publisher;
     CREATE TABLE published.${name} (marker text PRIMARY KEY);
     INSERT INTO published.${name} VALUES ('${marker}');
     GRANT SELECT ON published.${name} TO analytics_bi;
     COMMIT;
-  `);
+  `,
+  );
 }
 
 export async function backupPostgres(ctx) {
   const db = await databases(ctx);
   const files = {};
   for (const [key, [container, database]] of Object.entries(db)) {
-    files[key] = await ctx.docker([
-      'exec', container, 'pg_dump', '-U', 'postgres', '-Fc', '-d', database,
-    ], { encoding: null });
+    files[key] = await ctx.docker(
+      [
+        'exec',
+        container,
+        'pg_dump',
+        '-U',
+        'postgres',
+        '-Fc',
+        '-d',
+        database,
+        ...(key === 'metabase'
+          ? ['--exclude-table-data=public.core_session']
+          : []),
+      ],
+      { encoding: null },
+    );
     if (!Buffer.isBuffer(files[key]) || files[key].length === 0) {
       throw new Error(`Empty PostgreSQL backup: ${key}`);
     }
@@ -77,9 +114,13 @@ export async function verifyFreshPostgres(ctx, marker) {
     ['analytics', ['published']],
   ]) {
     for (const schema of schemas) {
-      const exists = await sql(ctx, ...db[key],
-        `SELECT to_regclass('${schema}.${name}') IS NOT NULL;`);
-      if (exists !== 'f') throw new Error(`Recovery marker already exists in ${schema}`);
+      const exists = await sql(
+        ctx,
+        ...db[key],
+        `SELECT to_regclass('${schema}.${name}') IS NOT NULL;`,
+      );
+      if (exists !== 'f')
+        throw new Error(`Recovery marker already exists in ${schema}`);
     }
   }
 }
@@ -95,7 +136,11 @@ export async function restorePostgres(ctx, files) {
     // A fresh Aspire target already has migrations and metadata tables. Remove
     // target-only objects as well as overlapping ones before replaying the dump.
     // The bootstrap-created roles and database credentials are never touched.
-    await sql(ctx, container, database, `
+    await sql(
+      ctx,
+      container,
+      database,
+      `
       BEGIN;
       DO $cleanup$
       DECLARE s record;
@@ -108,11 +153,25 @@ export async function restorePostgres(ctx, files) {
       END $cleanup$;
       CREATE SCHEMA public AUTHORIZATION pg_database_owner;
       COMMIT;
-    `);
-    await ctx.docker([
-      'exec', '-i', container, 'pg_restore', '-U', 'postgres', '-d', database,
-      '--clean', '--if-exists', '--single-transaction', '--exit-on-error',
-    ], { input: files[key] });
+    `,
+    );
+    await ctx.docker(
+      [
+        'exec',
+        '-i',
+        container,
+        'pg_restore',
+        '-U',
+        'postgres',
+        '-d',
+        database,
+        '--clean',
+        '--if-exists',
+        '--single-transaction',
+        '--exit-on-error',
+      ],
+      { input: files[key] },
+    );
   }
 }
 
@@ -149,7 +208,10 @@ function verifyTable(schema, name, marker, owner, reader) {
 export async function verifyPostgres(ctx, marker) {
   const name = table(marker);
   const db = await databases(ctx);
-  await sql(ctx, ...db.oltp, `
+  await sql(
+    ctx,
+    ...db.oltp,
+    `
     ${verifyTable('merchant', name, marker, 'merchant_migrator', 'merchant_runtime')}
     ${verifyTable('mock_payment', name, marker, 'mock_migrator', 'mock_runtime')}
     BEGIN;
@@ -165,18 +227,29 @@ export async function verifyPostgres(ctx, marker) {
       ${deny('mock_runtime', `SELECT * FROM merchant.${name}`)}
       ${deny('mock_runtime', `INSERT INTO merchant.${name} VALUES ('denied')`)}
     END $denials$;
-  `);
-  await sql(ctx, ...db.analytics, `
+  `,
+  );
+  await sql(
+    ctx,
+    ...db.analytics,
+    `
     ${verifyTable('published', name, marker, 'analytics_publisher', 'analytics_bi')}
     DO $denials$ BEGIN
       ${deny('analytics_bi', `INSERT INTO published.${name} VALUES ('denied')`)}
       ${deny('analytics_loader', `SELECT * FROM published.${name}`)}
       ${deny('analytics_loader', `INSERT INTO published.${name} VALUES ('denied')`)}
     END $denials$;
-  `);
-  for (const [key, owner] of [['dagster', 'dagster_storage'], ['metabase', 'metabase_metadata']]) {
-    const actual = await sql(ctx, ...db[key],
-      'SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database();');
+  `,
+  );
+  for (const [key, owner] of [
+    ['dagster', 'dagster_storage'],
+    ['metabase', 'metabase_metadata'],
+  ]) {
+    const actual = await sql(
+      ctx,
+      ...db[key],
+      'SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database();',
+    );
     if (actual !== owner) throw new Error(`Incorrect ${key} database owner`);
   }
 }

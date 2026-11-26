@@ -5,7 +5,9 @@ const markerPattern = /^[a-f0-9]{32}$/u;
 
 function objectPath(ctx, marker) {
   if (!markerPattern.test(marker))
-    throw new Error('storage marker must be 32 lowercase hexadecimal characters');
+    throw new Error(
+      'storage marker must be 32 lowercase hexadecimal characters',
+    );
   const endpoint = ctx.s3?.endpoint;
   const storageUrl = ctx.urls?.storage;
   if (!(endpoint instanceof URL) || typeof storageUrl !== 'string')
@@ -24,7 +26,9 @@ function objectPath(ctx, marker) {
     !ctx.s3.access ||
     !ctx.s3.secret
   )
-    throw new Error('storage context must use verified loopback RustFS credentials');
+    throw new Error(
+      'storage context must use verified loopback RustFS credentials',
+    );
   return `/${bucket}/aspire-recovery/${marker}.bin`;
 }
 

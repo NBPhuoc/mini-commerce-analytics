@@ -79,9 +79,9 @@ function inspect(id) {
 }
 
 function envValue(container, key) {
-  return container.Config.Env.find((item) => item.startsWith(key + '='))?.slice(
-    key.length + 1,
-  );
+  return (container.Config.Env ?? [])
+    .find((item) => item.startsWith(key + '='))
+    ?.slice(key.length + 1);
 }
 
 function ownedContainer(resource, runId) {
@@ -133,7 +133,8 @@ export function createRun() {
     docker(['volume', 'ls', '--format', '{{.Name}}']).split(/\r?\n/u),
   );
   assert(!preexisting.has(volume), 'recovery volume already exists');
-  const volumes = new Set([volume]);
+  const volumes = new Set();
+  const observedIds = new Set();
   const describe = () =>
     new Map(
       JSON.parse(aspire(['describe', '--format', 'Json'], env)).resources.map(
@@ -151,6 +152,7 @@ export function createRun() {
       if (required)
         assert(container.State.Running, 'recovery container must be running');
       ids[key] = container.Id;
+      observedIds.add(container.Id);
       for (const mount of container.Mounts) {
         if (mount.Type !== 'volume') continue;
         assert(
@@ -171,7 +173,7 @@ export function createRun() {
           'wrong RustFS volume',
         );
       }
-      for (const mapping of Object.values(container.NetworkSettings.Ports)
+      for (const mapping of Object.values(container.NetworkSettings.Ports ?? {})
         .flat()
         .filter(Boolean)) {
         assert(
@@ -329,19 +331,38 @@ export function createRun() {
     },
     async cleanup() {
       if (launched) {
-        let captureError;
-        try {
-          capture(describe(), false);
-        } catch (error) {
-          captureError = error;
-        }
-        aspire(['stop'], env);
-        launched = false;
-        if (captureError)
-          console.error(
-            'Some anonymous volumes could not be verified before stop: ' +
-              captureError.message,
+        const current = execute(
+          'aspire',
+          ['describe', '--format', 'Json', ...flags],
+          { env },
+        );
+        if (
+          !/No AppHost is currently running/u.test(
+            current.stdout + current.stderr,
+          )
+        ) {
+          assert(
+            Object.keys(capture(describe(), false)).length > 0,
+            'refusing to stop an AppHost without an owned container',
           );
+          aspire(['stop'], env);
+        }
+        await until(
+          'owned containers removed',
+          () => {
+            const existing = docker([
+              'container',
+              'ls',
+              '-aq',
+              '--no-trunc',
+            ]).split(/\r?\n/u);
+            return existing.every(
+              (containerId) => !observedIds.has(containerId),
+            );
+          },
+          40,
+        );
+        launched = false;
       }
       for (const name of volumes) {
         await until(
@@ -357,8 +378,18 @@ export function createRun() {
             ]).split(/\r?\n/u);
             return (
               !existing.includes(name) ||
-              execute('docker', ['volume', 'rm', name], { timeout: 12000 })
-                .status === 0
+              (execute('docker', ['volume', 'rm', name], { timeout: 12000 })
+                .status === 0 &&
+                !docker([
+                  'volume',
+                  'ls',
+                  '--filter',
+                  'name=' + name,
+                  '--format',
+                  '{{.Name}}',
+                ])
+                  .split(/\r?\n/u)
+                  .includes(name))
             );
           },
           40,

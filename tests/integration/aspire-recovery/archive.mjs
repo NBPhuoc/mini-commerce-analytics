@@ -62,13 +62,18 @@ function currentCommit() {
     timeout: 5000,
     windowsHide: true,
   });
-  if (result.error || result.status !== 0 || !/^[a-f0-9]{40}\s*$/u.test(result.stdout ?? ''))
+  if (
+    result.error ||
+    result.status !== 0 ||
+    !/^[a-f0-9]{40}\s*$/u.test(result.stdout ?? '')
+  )
     throw new Error('Unable to record archive source commit');
   return result.stdout.trim();
 }
 
 function encodeArchive({ marker, files, serviceEvidence }) {
-  if (typeof marker !== 'string' || !/^[a-f0-9]{32}$/u.test(marker)) failInput();
+  if (typeof marker !== 'string' || !/^[a-f0-9]{32}$/u.test(marker))
+    failInput();
   validateFiles(files);
   validateEvidence(serviceEvidence);
 
@@ -104,7 +109,11 @@ function decodeArchive(raw) {
       !archive ||
       typeof archive !== 'object' ||
       Array.isArray(archive) ||
-      !isDeepStrictEqual(Object.keys(archive).sort(), ['checksum', 'manifest', 'payloads'])
+      !isDeepStrictEqual(Object.keys(archive).sort(), [
+        'checksum',
+        'manifest',
+        'payloads',
+      ])
     )
       failArchive();
     const { manifest, checksum, payloads } = archive;
@@ -149,7 +158,10 @@ function decodeArchive(raw) {
       !manifest.digests ||
       typeof manifest.digests !== 'object' ||
       Array.isArray(manifest.digests) ||
-      !isDeepStrictEqual(Object.keys(manifest.digests).sort(), [...FILE_KEYS].sort())
+      !isDeepStrictEqual(
+        Object.keys(manifest.digests).sort(),
+        [...FILE_KEYS].sort(),
+      )
     )
       failArchive();
 
@@ -157,7 +169,10 @@ function decodeArchive(raw) {
     let total = 0;
     for (const key of FILE_KEYS) {
       const encoded = payloads[key];
-      if (typeof encoded !== 'string' || encoded.length > Math.ceil(MAX_ENTRY_BYTES / 3) * 4)
+      if (
+        typeof encoded !== 'string' ||
+        encoded.length > Math.ceil(MAX_ENTRY_BYTES / 3) * 4
+      )
         failArchive();
       const value = Buffer.from(encoded, 'base64');
       if (
@@ -170,7 +185,11 @@ function decodeArchive(raw) {
       if (total > MAX_ARCHIVE_BYTES) failArchive();
       buffers[key] = value;
     }
-    return Object.fromEntries(FILE_KEYS.map((key) => [key, buffers[key]]));
+    return {
+      marker: manifest.marker,
+      serviceEvidence: manifest.serviceEvidence,
+      files: buffers,
+    };
   } catch {
     failArchive();
   }

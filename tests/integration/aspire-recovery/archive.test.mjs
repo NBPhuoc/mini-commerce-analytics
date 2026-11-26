@@ -18,7 +18,9 @@ afterEach(async () => {
 function source() {
   return {
     marker: '0123456789abcdef0123456789abcdef',
-    files: Object.fromEntries(names.map((name) => [name, Buffer.from([0, 255, name.length])])),
+    files: Object.fromEntries(
+      names.map((name) => [name, Buffer.from([0, 255, name.length])]),
+    ),
     serviceEvidence: {
       runId: 'synthetic-run-1',
       marker: '0123456789abcdef0123456789abcdef',
@@ -33,20 +35,29 @@ test('writes exclusively and restores exactly the five verified binary payloads'
   await writeArchive(path, original);
 
   const restored = await readArchive(path);
-  assert.deepEqual(Object.keys(restored), names);
+  assert.deepEqual(restored, original);
+  assert.deepEqual(Object.keys(restored.files), names);
   for (const name of names) {
-    assert.ok(Buffer.isBuffer(restored[name]));
-    assert.deepEqual(restored[name], original.files[name]);
+    assert.ok(Buffer.isBuffer(restored.files[name]));
+    assert.deepEqual(restored.files[name], original.files[name]);
   }
-  await assert.rejects(writeArchive(path, original), { code: 'ERR_ARCHIVE_EXISTS' });
+  await assert.rejects(writeArchive(path, original), {
+    code: 'ERR_ARCHIVE_EXISTS',
+  });
 });
 
 test('rejects malformed marker, file entries, and secret-shaped evidence', async () => {
   const path = join(folder, 'invalid.json');
   const valid = source();
-  await assert.rejects(writeArchive(path, { ...valid, marker: 'bad' }), /Invalid archive input/);
   await assert.rejects(
-    writeArchive(path, { ...valid, files: { ...valid.files, extra: Buffer.from('x') } }),
+    writeArchive(path, { ...valid, marker: 'bad' }),
+    /Invalid archive input/,
+  );
+  await assert.rejects(
+    writeArchive(path, {
+      ...valid,
+      files: { ...valid.files, extra: Buffer.from('x') },
+    }),
     /Invalid archive input/,
   );
   await assert.rejects(
@@ -78,5 +89,7 @@ test('rejects corrupt and truncated archives with safe errors', async () => {
   });
 
   await writeFile(path, '{"manifest":');
-  await assert.rejects(readArchive(path), { message: 'Invalid or corrupt archive' });
+  await assert.rejects(readArchive(path), {
+    message: 'Invalid or corrupt archive',
+  });
 });

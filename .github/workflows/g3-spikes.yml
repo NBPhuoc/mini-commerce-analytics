@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/g3-spikes.yml
       - tests/spikes/**
+      - tests/integration/aspire-recovery/**
       - infra/versions.lock.json
       - infra/postgres/**
       - packages/merchant-db/**
