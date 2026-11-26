@@ -394,84 +394,84 @@ export function createRun({ customerHmacKey, pendingReplay = false } = {}) {
     },
     async cleanup() {
       try {
-      if (launched) {
-        for (const containerId of ownedIds()) {
-          try {
-            record(ownedContainer(containerId, id));
-          } catch (error) {
-            if (ownedIds().includes(containerId)) throw error;
-          }
-        }
-        const current = sessions();
-        if (current.length) {
-          assert(
-            current.length === 1 &&
-              session &&
-              current[0].appHostPid === session.appHostPid &&
-              current[0].cliPid === session.cliPid,
-            'refusing to stop a different or unverified Aspire session',
-          );
-          aspire(['stop'], env);
-          await until(
-            'owned AppHost stopped',
-            () => sessions().length === 0,
-            30,
-          );
-        }
-        try {
-          await until(
-            'owned Docker containers removed',
-            () => ownedIds().length === 0,
-            25,
-          );
-        } catch {
+        if (launched) {
           for (const containerId of ownedIds()) {
             try {
               record(ownedContainer(containerId, id));
-              docker(['container', 'rm', '--force', containerId]);
             } catch (error) {
               if (ownedIds().includes(containerId)) throw error;
             }
           }
-        }
-        assert.equal(
-          ownedIds().length,
-          0,
-          'owned containers remain after reset',
-        );
-        launched = false;
-      }
-      for (const name of volumes) {
-        await until(
-          'owned volume cleanup',
-          () => {
-            const existing = docker([
-              'volume',
-              'ls',
-              '--filter',
-              'name=' + name,
-              '--format',
-              '{{.Name}}',
-            ]).split(/\r?\n/u);
-            return (
-              !existing.includes(name) ||
-              (execute('docker', ['volume', 'rm', name], { timeout: 12000 })
-                .status === 0 &&
-                !docker([
-                  'volume',
-                  'ls',
-                  '--filter',
-                  'name=' + name,
-                  '--format',
-                  '{{.Name}}',
-                ])
-                  .split(/\r?\n/u)
-                  .includes(name))
+          const current = sessions();
+          if (current.length) {
+            assert(
+              current.length === 1 &&
+                session &&
+                current[0].appHostPid === session.appHostPid &&
+                current[0].cliPid === session.cliPid,
+              'refusing to stop a different or unverified Aspire session',
             );
-          },
-          40,
-        );
-      }
+            aspire(['stop'], env);
+            await until(
+              'owned AppHost stopped',
+              () => sessions().length === 0,
+              30,
+            );
+          }
+          try {
+            await until(
+              'owned Docker containers removed',
+              () => ownedIds().length === 0,
+              25,
+            );
+          } catch {
+            for (const containerId of ownedIds()) {
+              try {
+                record(ownedContainer(containerId, id));
+                docker(['container', 'rm', '--force', containerId]);
+              } catch (error) {
+                if (ownedIds().includes(containerId)) throw error;
+              }
+            }
+          }
+          assert.equal(
+            ownedIds().length,
+            0,
+            'owned containers remain after reset',
+          );
+          launched = false;
+        }
+        for (const name of volumes) {
+          await until(
+            'owned volume cleanup',
+            () => {
+              const existing = docker([
+                'volume',
+                'ls',
+                '--filter',
+                'name=' + name,
+                '--format',
+                '{{.Name}}',
+              ]).split(/\r?\n/u);
+              return (
+                !existing.includes(name) ||
+                (execute('docker', ['volume', 'rm', name], { timeout: 12000 })
+                  .status === 0 &&
+                  !docker([
+                    'volume',
+                    'ls',
+                    '--filter',
+                    'name=' + name,
+                    '--format',
+                    '{{.Name}}',
+                  ])
+                    .split(/\r?\n/u)
+                    .includes(name))
+              );
+            },
+            40,
+          );
+        }
       } finally {
         await gate?.close();
         gate = undefined;

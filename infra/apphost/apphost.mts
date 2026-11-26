@@ -30,8 +30,9 @@ if (
     !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(recoveryGate) ||
     Number(new URL(recoveryGate).port) > 65535)
 )
-  throw new Error('Recovery gate requires an isolated recovery run and loopback origin');
-
+  throw new Error(
+    'Recovery gate requires an isolated recovery run and loopback origin',
+  );
 
 const recoveryArgs = recoveryRunId
   ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
