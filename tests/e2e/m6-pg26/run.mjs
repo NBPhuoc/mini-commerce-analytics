@@ -279,7 +279,8 @@ function pipeline() {
     });
     child.once('close', (status) => {
       clearTimeout(timer);
-      status === 0 ? resolve() : reject(new Error('Dagster job failed'));
+      if (status === 0) resolve();
+      else reject(new Error('Dagster job failed'));
     });
   });
 }
