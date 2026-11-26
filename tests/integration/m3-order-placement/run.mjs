@@ -368,7 +368,6 @@ try {
   );
   assert.equal(deadlineMatch.rows[0].matches, true);
   assert.equal(saved.rows[0].result_body, null);
-  console.log('M3 order placement PostgreSQL acceptance passed');
   assert.equal(
     docker('inspect', '--format', '{{.State.Running}}', redisContainer),
     'false',
@@ -385,6 +384,179 @@ try {
       assert.equal(fixtureRedis('exec', 'redis-cli', 'GET', lostKey), '');
     },
   });
+  // A fixture-only server error after stock and audit writes forces a real
+  // transaction rollback; the sequence survives rollback to fault only once.
+  const retrySkus = [randomUUID(), randomUUID()].sort();
+  for (const [index, id] of retrySkus.entries()) {
+    await admin.query(
+      "INSERT INTO merchant.skus (id,product_id,code,attributes,price_vnd,status) VALUES ($1,$2,$3,$4::jsonb,100,'ACTIVE')",
+      [
+        id,
+        product,
+        `AX01-${index}`,
+        JSON.stringify({ variant: `ax01-${index}` }),
+      ],
+    );
+    await admin.query(
+      'INSERT INTO merchant.inventory_balances (sku_id,physical,reserved) VALUES ($1,2,0)',
+      [id],
+    );
+  }
+  const retryCustomer = await customer(3);
+  await admin.query('DELETE FROM merchant.cart_lines WHERE cart_id=$1', [
+    retryCustomer.cart,
+  ]);
+  for (const [index, id] of [...retrySkus].reverse().entries()) {
+    await admin.query(
+      'INSERT INTO merchant.cart_lines (cart_id,sku_id,slot,quantity,observed_price_vnd) VALUES ($1,$2,$3,1,100)',
+      [retryCustomer.cart, id, index + 1],
+    );
+  }
+  const retryQuote = await request(
+    quoteUrl,
+    retryCustomer,
+    {
+      cartVersion: '1',
+      addressId: retryCustomer.address,
+      addressVersion: '1',
+      orderNote: 'retry fixture',
+    },
+    randomUUID(),
+  );
+  assert.equal(retryQuote.status, 201, JSON.stringify(retryQuote.body));
+  await admin.query(`
+    CREATE SEQUENCE public.ax01_fault;
+    CREATE TABLE public.ax01_lock_order (id bigint GENERATED ALWAYS AS IDENTITY, sku_id uuid);
+    CREATE FUNCTION public.ax01_record_order() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+    BEGIN
+      INSERT INTO public.ax01_lock_order (sku_id) VALUES (NEW.sku_id);
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER ax01_record_order BEFORE UPDATE ON merchant.inventory_balances
+      FOR EACH ROW EXECUTE FUNCTION public.ax01_record_order();
+    CREATE FUNCTION public.ax01_fail_once() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+    BEGIN
+      IF nextval('public.ax01_fault') = 1 THEN
+        RAISE EXCEPTION 'synthetic serialization failure' USING ERRCODE = '40001';
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER ax01_fail_once BEFORE INSERT ON merchant.business_events
+      FOR EACH ROW EXECUTE FUNCTION public.ax01_fail_once();
+  `);
+  const retryKey = randomUUID();
+  const retryBody = {
+    quoteId: retryQuote.body.id,
+    quoteVersion: '1',
+    confirmFingerprint: retryQuote.body.fingerprint,
+  };
+  const deadlocks = async () =>
+    (
+      await admin.query(
+        'SELECT deadlocks::int AS count FROM pg_stat_database WHERE datname=current_database()',
+      )
+    ).rows[0].count;
+  const beforeDeadlocks = await deadlocks();
+  const blocker = new pg.Client({ connectionString: url('postgres', port) });
+  const stockLock =
+    'SELECT sku_id FROM merchant.inventory_balances WHERE sku_id=$1 FOR UPDATE';
+  const [firstSku, secondSku] = retrySkus;
+  let placement;
+  await blocker.connect();
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query("SET LOCAL deadlock_timeout='8s'");
+    const blockerPid = (await blocker.query('SELECT pg_backend_pid() AS pid'))
+      .rows[0].pid;
+    await blocker.query(stockLock, [secondSku]);
+    placement = request(orderUrl, retryCustomer, retryBody, retryKey);
+    let waiting = false;
+    for (let i = 0; i < 40; i++) {
+      const result = await admin.query(
+        `SELECT EXISTS (
+        SELECT 1 FROM pg_stat_activity WHERE usename='merchant_runtime' AND $1=ANY(pg_blocking_pids(pid))
+      ) AS blocked`,
+        [blockerPid],
+      );
+      waiting = result.rows[0].blocked;
+      if (waiting) break;
+      await delay(50);
+    }
+    assert(waiting, 'checkout did not reach the second SKU lock');
+    await assert.rejects(
+      admin.query(stockLock + ' NOWAIT', [firstSku]),
+      { code: '55P03' },
+      'checkout must acquire the first UUID before waiting on the second',
+    );
+    // Blocker waits on the first row while checkout waits on the second.
+    await blocker.query(stockLock, [firstSku]);
+  } finally {
+    try {
+      await blocker.query('ROLLBACK');
+    } finally {
+      await blocker.end();
+    }
+  }
+  const retried = await placement;
+  for (let i = 0; i < 20 && (await deadlocks()) === beforeDeadlocks; i++)
+    await delay(100);
+  assert.equal(await deadlocks(), beforeDeadlocks + 1);
+  assert.equal(retried.status, 201, JSON.stringify(retried.body));
+  const retryReplay = await request(
+    orderUrl,
+    retryCustomer,
+    retryBody,
+    retryKey,
+  );
+  assert.equal(retryReplay.status, 200);
+  assert.deepEqual(retryReplay.body, retried.body);
+  assert.equal(
+    (await admin.query('SELECT last_value::int AS n FROM public.ax01_fault'))
+      .rows[0].n,
+    2,
+  );
+  assert.deepEqual(
+    (
+      await admin.query('SELECT sku_id FROM public.ax01_lock_order ORDER BY id')
+    ).rows.map((row) => row.sku_id),
+    retrySkus,
+  );
+  const retryState = await admin.query(
+    `
+    SELECT
+      (SELECT count(*)::int FROM merchant.orders WHERE account_id=$1) AS orders,
+      (SELECT count(*)::int FROM merchant.reservations r JOIN merchant.order_lines l ON l.id=r.order_line_id WHERE l.order_id=$2) AS reservations,
+      (SELECT count(*)::int FROM merchant.stock_movements WHERE sku_id=ANY($3::uuid[]) AND effect_type='RESERVE') AS movements,
+      (SELECT count(*)::int FROM merchant.audit_events WHERE entity_id=$2 AND action='checkout.place') AS audits,
+      (SELECT count(*)::int FROM merchant.business_events WHERE order_id=$2 AND event_type='OrderPlaced') AS events,
+      (SELECT count(*)::int FROM merchant.business_event_deliveries d JOIN merchant.business_events e ON e.id=d.event_id WHERE e.order_id=$2) AS deliveries,
+      (SELECT count(*)::int FROM merchant.operation_keys WHERE actor_id=$1 AND action='checkout.place' AND key=$4 AND outcome='SUCCESS') AS outcomes,
+      (SELECT sum(reserved)::int FROM merchant.inventory_balances WHERE sku_id=ANY($3::uuid[])) AS reserved
+  `,
+    [retryCustomer.account, retried.body.id, retrySkus, retryKey],
+  );
+  assert.deepEqual(retryState.rows[0], {
+    orders: 1,
+    reservations: 2,
+    movements: 2,
+    audits: 1,
+    events: 1,
+    deliveries: 1,
+    outcomes: 1,
+    reserved: 2,
+  });
+  await admin.query(`
+    DROP TRIGGER ax01_fail_once ON merchant.business_events;
+    DROP TRIGGER ax01_record_order ON merchant.inventory_balances;
+    DROP FUNCTION public.ax01_fail_once();
+    DROP FUNCTION public.ax01_record_order();
+    DROP TABLE public.ax01_lock_order;
+    DROP SEQUENCE public.ax01_fault;
+  `);
+  console.log(
+    'PASS AX-01 PostgreSQL deadlock and serialization rollback preserved sorted locks and one same-key checkout',
+  );
+  console.log('M3 order placement PostgreSQL acceptance passed');
 } finally {
   if (quoteApp) await quoteApp.close();
   if (orderApp) await orderApp.close();

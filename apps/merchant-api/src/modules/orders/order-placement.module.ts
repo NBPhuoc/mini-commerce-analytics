@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   Body,
   Controller,
@@ -13,7 +14,7 @@ import {
   Post,
   Res,
 } from '@nestjs/common';
-import type { Pool, PoolClient } from 'pg';
+import pg, { type Pool, type PoolClient } from 'pg';
 import {
   calculateCheckoutSnapshot,
   checkoutError,
@@ -140,6 +141,12 @@ async function authorize(client: PoolClient, actor: Actor) {
   if (!role.rowCount) checkoutError('FORBIDDEN', 403);
 }
 
+class RolledBackPlacement extends Error {
+  constructor(readonly original: unknown) {
+    super('Placement transaction rolled back');
+  }
+}
+
 @Injectable()
 export class OrderPlacementService {
   constructor(@Inject(MERCHANT_POOL) private readonly pool: Pool | null) {}
@@ -152,8 +159,27 @@ export class OrderPlacementService {
     const fingerprint = createHash('sha256')
       .update(JSON.stringify(input))
       .digest('hex');
+    for (let retries = 0; ; retries++) {
+      try {
+        return await this.placeOnce(actor, key, input, fingerprint);
+      } catch (error) {
+        if (!(error instanceof RolledBackPlacement)) throw error;
+        if (retries === 3) throw error.original;
+        await delay(10 + Math.floor(Math.random() * 21));
+      }
+    }
+  }
+
+  private async placeOnce(
+    actor: Actor,
+    key: string,
+    input: Input,
+    fingerprint: string,
+  ) {
     const client = await this.db().connect();
     let committed = false;
+    let committing = false;
+    let discard = false;
     try {
       await client.query('BEGIN');
       await client.query(
@@ -179,6 +205,7 @@ export class OrderPlacementService {
           actor.accountId,
           saved.result_ref,
         );
+        committing = true;
         await client.query('COMMIT');
         committed = true;
         return { order, replay: true };
@@ -339,6 +366,7 @@ export class OrderPlacementService {
           "SELECT merchant.record_changes((SELECT jsonb_agg(jsonb_set(e,'{version}',to_jsonb((e->>'version')::bigint))) FROM jsonb_array_elements($1::jsonb) e))",
           [JSON.stringify(changes)],
         );
+        committing = true;
         await client.query('COMMIT');
         committed = true;
         return { order, replay: false };
@@ -365,13 +393,30 @@ export class OrderPlacementService {
             JSON.stringify(result),
           ],
         );
+        committing = true;
         await client.query('COMMIT');
         committed = true;
         throw new HttpException(safeResponse, status);
       }
+    } catch (error) {
+      if (!committed) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          discard = true;
+          throw error;
+        }
+        if (
+          !committing &&
+          error instanceof pg.DatabaseError &&
+          (error.code === '40P01' || error.code === '40001')
+        ) {
+          throw new RolledBackPlacement(error);
+        }
+      }
+      throw error;
     } finally {
-      if (!committed) await client.query('ROLLBACK');
-      client.release();
+      client.release(discard);
     }
   }
 
