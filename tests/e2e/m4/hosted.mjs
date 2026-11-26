@@ -38,7 +38,15 @@ try {
     .getByRole('heading', { name: 'MOCK PAYMENT — DEMO ONLY' })
     .waitFor();
   assert.equal(await page.locator('input').count(), 0);
+  const submitted = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).origin === api.origin,
+  );
   await page.getByRole('button', { name: 'Pay', exact: true }).click();
+  const redirect = await submitted;
+  assert.equal(redirect.status(), 303);
+  assert.equal(redirect.headers().location, order.href);
   await page.waitForURL(order.href);
   await page.getByText('Đã xác nhận thanh toán', { exact: true }).waitFor();
   assert.equal(

@@ -223,33 +223,63 @@ paths:
               schema: { type: string, format: uri-reference }
         '404':
           $ref: '#/components/responses/NotFound'
-  /internal/v1/mock-payment/test/scenarios/{scenarioId}:
-    post:
-      operationId: runMockPaymentTestScenario
-      summary: Run a named abnormal fixture under a separately scoped tester identity
+  /internal/v1/mock-payment/tester/orders/{orderId}/transactions:
+    get:
+      operationId: getMockTesterOrderTransactions
+      summary: List provider transaction identifiers for one synthetic order
       security:
         - testerBearer: [mock.test]
       parameters:
-        - name: scenarioId
+        - name: orderId
           in: path
           required: true
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 64
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Provider transaction identifiers for the configured test merchant.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 20
+                    items:
+                      type: object
+                      required: [id]
+                      properties:
+                        id: { type: string, format: uuid }
+        '400':
+          description: Invalid order identifier.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /internal/v1/mock-payment/tester/scenarios:
+    post:
+      operationId: runMockPaymentTestScenario
+      summary: Record a deterministic isolated capture fault with the dedicated tester scope
+      security:
+        - testerBearer: [mock.test]
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: '#/components/schemas/TestScenarioRequest'
+            schema: { $ref: '#/components/schemas/TestScenarioRequest' }
       responses:
-        '202':
-          description: Isolated deterministic fixture scheduled
+        '200':
+          description: Immutable provider capture event. Exact replay returns the original event.
+          content:
+            application/json:
+              schema: { type: object }
+        '400':
+          description: Invalid transaction or scenario selector.
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          description: Tester scope or isolated demo/test configuration required
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 components:
   securitySchemes:
     workerBearer:
@@ -549,22 +579,12 @@ components:
     TestScenarioRequest:
       type: object
       additionalProperties: false
-      required: [reference]
+      required: [scenario, transactionId]
       properties:
-        reference:
-          $ref: '#/components/schemas/Identifier'
-        delivery:
+        scenario:
           type: string
-          enum:
-            [
-              DUPLICATE,
-              DELAY,
-              DROP_RESPONSE,
-              MERCHANT_503,
-              PROVIDER_503,
-              STALE_EVENT,
-              CONFLICTING_EVENT,
-            ]
+          enum: [AMOUNT_MISMATCH, LATE_CAPTURE, EXCESS_CAPTURE]
+        transactionId: { type: string, format: uuid }
   responses:
     Unauthorized:
       description: Missing, invalid or insufficient scoped service bearer.

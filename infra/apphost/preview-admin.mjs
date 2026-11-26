@@ -58,13 +58,8 @@ await preview({
             );
             const response = await proxyBrowserRequest(request, proxyConfig);
             outgoing.statusCode = response.status;
-            for (const name of [
-              'cache-control',
-              'content-type',
-              'retry-after',
-            ]) {
-              const value = response.headers.get(name);
-              if (value) outgoing.setHeader(name, value);
+            for (const [name, value] of response.headers) {
+              if (name !== 'set-cookie') outgoing.setHeader(name, value);
             }
             const cookies = response.headers.getSetCookie();
             if (cookies.length) outgoing.setHeader('set-cookie', cookies);

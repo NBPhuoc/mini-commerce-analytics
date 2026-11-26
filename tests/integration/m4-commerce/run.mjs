@@ -147,9 +147,9 @@ const { items } = checked(
   200,
 );
 const final = items.find((item) => item.skuId === sku.id);
-assert.equal(final.physical, 9);
+assert.equal(final.physical, 10 - placed.lines[0].quantity);
 assert.equal(final.reserved, 0);
-assert.equal(final.available, 9);
+assert.equal(final.available, final.physical);
 const observed = checked(await requestOrder(), 200);
 assert.equal(observed.status, 'COMPLETED');
 assert.equal(

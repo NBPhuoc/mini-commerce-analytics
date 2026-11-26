@@ -31,7 +31,7 @@ const inMemoryTestStorage = process.env.MEC_TEST_MEMORY_STORAGE === '1';
 if (
   inMemoryTestStorage &&
   (recoveryRunId ||
-    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m5-full)-[0-9a-f]{24}$/u.test(
+    !/^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-exceptions|m4-expiry|m5-full)-[0-9a-f]{24}$/u.test(
       process.env.MEC_S3_VOLUME ?? '',
     ))
 ) {
@@ -43,7 +43,7 @@ const testerSecret = process.env.MEC_TEST_PROVIDER_SECRET;
 if (
   testerSecret &&
   (!inMemoryTestStorage ||
-    !/^mec-rustfs-m4-exceptions-[0-9a-f]{24}$/u.test(
+    !/^mec-rustfs-m4-(?:exceptions|expiry)-[0-9a-f]{24}$/u.test(
       process.env.MEC_S3_VOLUME ?? '',
     ) ||
     !/^[0-9a-f]{64}$/u.test(testerSecret))

@@ -838,9 +838,37 @@ function CatalogInventory() {
   );
 }
 function AdminOrders() {
-  type PendingCancellation = { id: string; orderId: string; reason: string; orderVersion: string; createdAt: string };
-  type ReturnRead = { orderId: string; status: string; version: string; shipment: { id: string; status: string } | null; lines: { orderLineId: string; productName: string; quantity: number; sellableQuantity: number; unsellableQuantity: number }[] };
-  type Refund = { id: string; orderId: string; receiptId: string; amount: string; currency: string; reasonCode: string; status: string; version: string; createdAt: string };
+  type PendingCancellation = {
+    id: string;
+    orderId: string;
+    reason: string;
+    orderVersion: string;
+    createdAt: string;
+  };
+  type ReturnRead = {
+    orderId: string;
+    status: string;
+    version: string;
+    shipment: { id: string; status: string } | null;
+    lines: {
+      orderLineId: string;
+      productName: string;
+      quantity: number;
+      sellableQuantity: number;
+      unsellableQuantity: number;
+    }[];
+  };
+  type Refund = {
+    id: string;
+    orderId: string;
+    receiptId: string;
+    amount: string;
+    currency: string;
+    reasonCode: string;
+    status: string;
+    version: string;
+    createdAt: string;
+  };
   const [orders, setOrders] = useState<OrderPage>();
   const [order, setOrder] = useState<Order>();
   const [pending, setPending] = useState<PendingCancellation[]>([]);
@@ -851,133 +879,553 @@ function AdminOrders() {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [inspection, setInspection] = useState<Record<string, { sellable: string; unsellable: string; reason: string }>>({});
+  const [inspection, setInspection] = useState<
+    Record<string, { sellable: string; unsellable: string; reason: string }>
+  >({});
   const load = async () => {
     setError('');
     try {
-      const result = await api(`/admin/orders?page=${page}&pageSize=20${filter ? `&q=${encodeURIComponent(filter)}` : ''}`);
+      const result = await api(
+        `/admin/orders?page=${page}&pageSize=20${filter ? `&q=${encodeURIComponent(filter)}` : ''}`,
+      );
       setOrders(result);
-      if (order) setOrder(await api(`/admin/orders/${encodeURIComponent(order.id)}`));
+      if (order)
+        setOrder(await api(`/admin/orders/${encodeURIComponent(order.id)}`));
       const [cancellations, refundList] = await Promise.all([
         api('/admin/orders/cancellation-requests/pending'),
         api('/admin/refunds'),
       ]);
       setPending(cancellations);
       setRefunds(refundList.items);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không thể tải hàng đợi vận hành.'); }
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Không thể tải hàng đợi vận hành.',
+      );
+    }
   };
-  useEffect(() => { void load(); }, [page]);
-  async function perform(command: 'confirm' | 'prepare' | 'pack' | 'handover' | 'deliver' | 'fail' | 'retry' | 'inspect' | 'close', body: Record<string, unknown> = {}) {
+  useEffect(() => {
+    void load();
+  }, [page]);
+  async function perform(
+    command:
+      | 'confirm'
+      | 'prepare'
+      | 'pack'
+      | 'handover'
+      | 'deliver'
+      | 'fail'
+      | 'retry'
+      | 'inspect'
+      | 'close',
+    body: Record<string, unknown> = {},
+  ) {
     if (!order) return;
-    if (['fail', 'retry', 'close'].includes(command) && !String(body.reason ?? '').trim()) { setError('Vui lòng nhập lý do thao tác.'); return; }
+    if (
+      ['fail', 'retry', 'close'].includes(command) &&
+      !String(body.reason ?? '').trim()
+    ) {
+      setError('Vui lòng nhập lý do thao tác.');
+      return;
+    }
     if (!window.confirm(`Xác nhận ${command} đơn ${order.orderCode}?`)) return;
-    setBusy(true); setError('');
+    setBusy(true);
+    setError('');
     try {
-      const current = command === 'inspect' || command === 'retry' || command === 'close' || command === 'fail'
-        ? (returnRead ?? await api(`/admin/orders/${encodeURIComponent(order.id)}/return`)) : undefined;
+      const current =
+        command === 'inspect' ||
+        command === 'retry' ||
+        command === 'close' ||
+        command === 'fail'
+          ? (returnRead ??
+            (await api(`/admin/orders/${encodeURIComponent(order.id)}/return`)))
+          : undefined;
       if (current) setReturnRead(current);
-      const updated = await api(`/admin/orders/${encodeURIComponent(order.id)}/actions/${command}`, 'POST', { expectedVersion: current?.version ?? order.version, ...body });
+      const updated = await api(
+        `/admin/orders/${encodeURIComponent(order.id)}/actions/${command}`,
+        'POST',
+        { expectedVersion: current?.version ?? order.version, ...body },
+      );
       setOrder(updated);
       await load();
-      if (command !== 'close') setReturnRead(await api(`/admin/orders/${encodeURIComponent(order.id)}/return`));
+      if (command !== 'close')
+        setReturnRead(
+          await api(`/admin/orders/${encodeURIComponent(order.id)}/return`),
+        );
       else setReturnRead(undefined);
       message.success('Đã cập nhật đơn hàng.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Thao tác bị từ chối.');
-      try { setOrder(await api(`/admin/orders/${encodeURIComponent(order.id)}`)); } catch { /* Keep the last known detail visible. */ }
-    } finally { setBusy(false); }
+      try {
+        setOrder(await api(`/admin/orders/${encodeURIComponent(order.id)}`));
+      } catch {
+        /* Keep the last known detail visible. */
+      }
+    } finally {
+      setBusy(false);
+    }
   }
-  async function decideCancellation(item: PendingCancellation, decision: 'approve' | 'reject') {
-    if (!reason.trim()) { setError('Nhập lý do quyết định hủy.'); return; }
-    if (!window.confirm(`${decision === 'approve' ? 'Duyệt' : 'Từ chối'} yêu cầu hủy đơn?`)) return;
-    setBusy(true); setError('');
+  async function decideCancellation(
+    item: PendingCancellation,
+    decision: 'approve' | 'reject',
+  ) {
+    if (!reason.trim()) {
+      setError('Nhập lý do quyết định hủy.');
+      return;
+    }
+    if (
+      !window.confirm(
+        `${decision === 'approve' ? 'Duyệt' : 'Từ chối'} yêu cầu hủy đơn?`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError('');
     try {
-      await api(`/admin/orders/${encodeURIComponent(item.orderId)}/cancellation-requests/${encodeURIComponent(item.id)}/${decision}`, 'POST', { expectedVersion: item.orderVersion, reason: reason.trim() });
+      await api(
+        `/admin/orders/${encodeURIComponent(item.orderId)}/cancellation-requests/${encodeURIComponent(item.id)}/${decision}`,
+        'POST',
+        { expectedVersion: item.orderVersion, reason: reason.trim() },
+      );
       setReason('');
-      if (order?.id === item.orderId) setOrder(await api(`/admin/orders/${encodeURIComponent(item.orderId)}`));
+      if (order?.id === item.orderId)
+        setOrder(
+          await api(`/admin/orders/${encodeURIComponent(item.orderId)}`),
+        );
       await load();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không thể quyết định yêu cầu hủy.'); }
-    finally { setBusy(false); }
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Không thể quyết định yêu cầu hủy.',
+      );
+    } finally {
+      setBusy(false);
+    }
   }
   async function refundAction(item: Refund, action: 'approve' | 'retry') {
-    if (!reason.trim()) { setError('Nhập lý do duyệt hoặc thử lại hoàn tiền.'); return; }
-    if (!window.confirm(`${action === 'approve' ? 'Duyệt' : 'Thử lại'} hoàn toàn bộ ${Number(item.amount).toLocaleString('vi-VN')} ₫?`)) return;
-    setBusy(true); setError('');
+    if (!reason.trim()) {
+      setError('Nhập lý do duyệt hoặc thử lại hoàn tiền.');
+      return;
+    }
+    if (
+      !window.confirm(
+        `${action === 'approve' ? 'Duyệt' : 'Thử lại'} hoàn toàn bộ ${Number(item.amount).toLocaleString('vi-VN')} ₫?`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError('');
     try {
-      await api(`/admin/refunds/${encodeURIComponent(item.id)}/actions/${action}`, 'POST', { expectedVersion: item.version, reason: reason.trim() });
+      await api(
+        `/admin/refunds/${encodeURIComponent(item.id)}/actions/${action}`,
+        'POST',
+        { expectedVersion: item.version, reason: reason.trim() },
+      );
       setReason('');
       await load();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không thể xử lý hoàn tiền.'); }
-    finally { setBusy(false); }
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Không thể xử lý hoàn tiền.',
+      );
+    } finally {
+      setBusy(false);
+    }
   }
-  const packed = Boolean(order?.timeline?.some((event) => event.type === 'ShipmentPacked'));
-  const actions: Array<{ command: 'confirm' | 'prepare' | 'pack' | 'handover' | 'deliver'; label: string; enabled: boolean }> = order ? [
-    { command: 'confirm', label: 'Xác nhận đơn đã thanh toán', enabled: order.status === 'AWAITING_CONFIRMATION' && order.paymentStatus === 'SETTLED' },
-    { command: 'prepare', label: 'Bắt đầu chuẩn bị', enabled: order.status === 'CONFIRMED' && order.paymentStatus === 'SETTLED' },
-    { command: 'pack', label: 'Xác nhận đóng gói', enabled: order.status === 'PROCESSING' && !packed && order.paymentStatus === 'SETTLED' },
-    { command: 'handover', label: 'Bàn giao vận chuyển', enabled: order.status === 'PROCESSING' && packed && order.paymentStatus === 'SETTLED' },
-    { command: 'deliver', label: 'Xác nhận giao thành công', enabled: order.status === 'IN_FULFILLMENT' && order.paymentStatus === 'SETTLED' },
-  ] : [];
-  return <section className="operations-panel" aria-labelledby="orders-heading">
-    <Typography.Title id="orders-heading" level={2}>Đơn hàng, ngoại lệ và hoàn tiền</Typography.Title>
-    <Space wrap>
-      <Input.Search aria-label="Tìm đơn hàng" placeholder="Mã đơn hàng" value={filter} onChange={(event) => setFilter(event.target.value)} onSearch={() => { if (page === 1) void load(); else setPage(1); }} />
-      <Button onClick={() => void load()}>Tải lại danh sách</Button>
-      <Input aria-label="Lý do thao tác" placeholder="Lý do (1–500 ký tự, không chứa bí mật/PII)" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
-    </Space>
-    {error && <p role="alert">{error}</p>}
-    <Typography.Title level={3}>Yêu cầu hủy đang chờ</Typography.Title>
-    {pending.length === 0 && <p role="status">Không có yêu cầu hủy đang chờ.</p>}
-    <ul>{pending.map((item) => <li key={item.id}>Đơn {item.orderId} · phiên bản {item.orderVersion} · {item.reason} · {new Date(item.createdAt).toLocaleString('vi-VN')}
-      <Space><Button disabled={busy || !reason.trim()} onClick={() => void decideCancellation(item, 'approve')}>Duyệt hủy</Button><Button disabled={busy || !reason.trim()} onClick={() => void decideCancellation(item, 'reject')}>Từ chối</Button></Space></li>)}</ul>
-    <Table<OrderPage['items'][number]> rowKey="id" dataSource={orders?.items ?? []} pagination={false} scroll={{ x: 700 }}
-      columns={[
-        { title: 'Mã đơn', dataIndex: 'orderCode' },
-        { title: 'Trạng thái', dataIndex: 'status' },
-        { title: 'Thanh toán', dataIndex: 'paymentStatus', render: (value: string) => value === 'SETTLED' ? 'Đã thanh toán' : 'Chưa xác nhận' },
-        { title: 'Tổng tiền', dataIndex: 'total', render: (value: string) => `${Number(value).toLocaleString('vi-VN')} ₫` },
-        { title: 'Thao tác', render: (_, item) => <Button onClick={() => { setReturnRead(undefined); void api(`/admin/orders/${encodeURIComponent(item.id)}`).then(setOrder).catch((cause) => setError(cause.message)); }}>Chi tiết</Button> },
-      ]} />
-    <Space><Button disabled={page <= 1} onClick={() => setPage(page - 1)}>Trang trước</Button><span>Trang {orders?.page ?? page}</span><Button disabled={!orders || page * orders.pageSize >= orders.total} onClick={() => setPage(page + 1)}>Trang sau</Button></Space>
-    {order && <article className="management-list">
-      <Typography.Title level={3}>Đơn {order.orderCode}</Typography.Title>
-      <p>Phiên bản {order.version} · {order.status} · Thanh toán: {order.paymentStatus === 'SETTLED' ? 'Đã xác nhận' : 'Chưa xác nhận'}</p>
-      <p>{order.address.recipientName} · {order.address.phone} · {order.address.locality}, {order.address.detail}</p>
-      <ul>{order.lines.map((line) => <li key={line.skuId}>{line.productName} × {line.quantity}</li>)}</ul>
-      <ol>{order.timeline?.map((event) => <li key={`${event.version}:${event.type}`}>Phiên bản {event.version} · {event.type} · {new Date(event.occurredAt).toLocaleString('vi-VN')}</li>)}</ol>
-      <Space wrap>{actions.map(({ command, label, enabled }) => <Button key={command} disabled={!enabled || busy} onClick={() => void perform(command)}>{label}</Button>)}</Space>
-      {order.status === 'IN_FULFILLMENT' && <Button disabled={busy || !reason.trim()} onClick={() => void perform('fail', { reason: reason.trim() })}>Ghi nhận giao thất bại</Button>}
-      {order.status === 'DELIVERY_EXCEPTION' && <>
-        <Button disabled={busy} onClick={() => void api(`/admin/orders/${encodeURIComponent(order.id)}/return`).then(setReturnRead).catch((cause) => setError(cause.message))}>Tải thông tin kiểm nhận hàng trả</Button>
-        {returnRead && <><p>Vận đơn {returnRead.shipment?.status} · phiên bản {returnRead.version}. Chưa kiểm nhận không được nhập lại tồn.</p>
-          <ul>{returnRead.lines.map((line) => {
-            const remaining = line.quantity - line.sellableQuantity - line.unsellableQuantity;
-            const draft = inspection[line.orderLineId] ?? { sellable: '', unsellable: '', reason: '' };
-            return <li key={line.orderLineId}>{line.productName}: tổng {line.quantity}, còn {remaining}; đã kiểm nhận {line.sellableQuantity} bán lại / {line.unsellableQuantity} không bán lại.
-              {remaining > 0 && <Space wrap>
-                <Input aria-label={`Số lượng bán lại ${line.productName}`} type="number" min={0} max={remaining} step={1} value={draft.sellable} onChange={(event) => setInspection({ ...inspection, [line.orderLineId]: { ...draft, sellable: event.target.value } })} />
-                <Input aria-label={`Số lượng không bán lại ${line.productName}`} type="number" min={0} max={remaining} step={1} value={draft.unsellable} onChange={(event) => setInspection({ ...inspection, [line.orderLineId]: { ...draft, unsellable: event.target.value } })} />
-                <Input aria-label={`Lý do kiểm nhận ${line.productName}`} maxLength={500} value={draft.reason} onChange={(event) => setInspection({ ...inspection, [line.orderLineId]: { ...draft, reason: event.target.value } })} />
-                <Button disabled={busy || !draft.reason.trim() || !Number.isInteger(Number(draft.sellable)) || !Number.isInteger(Number(draft.unsellable)) || Number(draft.sellable) + Number(draft.unsellable) <= 0 || Number(draft.sellable) + Number(draft.unsellable) > remaining} onClick={() => void perform('inspect', { lines: [{ orderLineId: line.orderLineId, sellableQuantity: Number(draft.sellable), unsellableQuantity: Number(draft.unsellable), reason: draft.reason.trim() }] })}>Lưu kiểm nhận</Button>
-              </Space>}
-            </li>;
-          })}</ul>
-          {returnRead.shipment?.status === 'FAILED' && returnRead.lines.every((line) => line.sellableQuantity + line.unsellableQuantity === 0) && <Button disabled={busy || !reason.trim()} onClick={() => void perform('retry', { reason: reason.trim() })}>Thử giao lại</Button>}
-          {returnRead.lines.length > 0 && returnRead.lines.every((line) => line.sellableQuantity + line.unsellableQuantity === line.quantity) && <Button disabled={busy || !reason.trim()} onClick={() => void perform('close', { reason: reason.trim() })}>Đóng ngoại lệ và tạo nghĩa vụ hoàn toàn bộ</Button>}
-        </>}
-      </>}
-    </article>}
-    <Typography.Title level={3}>Nghĩa vụ hoàn tiền</Typography.Title>
-    {refunds.length === 0 && <p role="status">Không có nghĩa vụ hoàn tiền.</p>}
-    <ul>{refunds.map((item) => <li key={item.id}>Đơn {item.orderId} · {Number(item.amount).toLocaleString('vi-VN')} {item.currency} · {item.reasonCode} · {item.status} · phiên bản {item.version}
-      {item.status === 'REQUIRED' && <Button disabled={busy || !reason.trim()} onClick={() => void refundAction(item, 'approve')}>Duyệt hoàn tiền toàn bộ</Button>}
-      {item.status === 'FAILED' && <Button disabled={busy || !reason.trim()} onClick={() => void refundAction(item, 'retry')}>Duyệt thử lại hoàn tiền</Button>}
-      {['PROCESSING', 'VERIFYING'].includes(item.status) && <span role="status">Đang xử lý/xác minh; không gửi lại lệnh hoàn.</span>}
-    </li>)}</ul>
-    <p>Không có thao tác thu tiền hoặc đánh dấu đã thanh toán thủ công.</p>
-  </section>;
+  const packed = Boolean(
+    order?.timeline?.some((event) => event.type === 'ShipmentPacked'),
+  );
+  const actions: Array<{
+    command: 'confirm' | 'prepare' | 'pack' | 'handover' | 'deliver';
+    label: string;
+    enabled: boolean;
+  }> = order
+    ? [
+        {
+          command: 'confirm',
+          label: 'Xác nhận đơn đã thanh toán',
+          enabled:
+            order.status === 'AWAITING_CONFIRMATION' &&
+            order.paymentStatus === 'SETTLED',
+        },
+        {
+          command: 'prepare',
+          label: 'Bắt đầu chuẩn bị',
+          enabled:
+            order.status === 'CONFIRMED' && order.paymentStatus === 'SETTLED',
+        },
+        {
+          command: 'pack',
+          label: 'Xác nhận đóng gói',
+          enabled:
+            order.status === 'PROCESSING' &&
+            !packed &&
+            order.paymentStatus === 'SETTLED',
+        },
+        {
+          command: 'handover',
+          label: 'Bàn giao vận chuyển',
+          enabled:
+            order.status === 'PROCESSING' &&
+            packed &&
+            order.paymentStatus === 'SETTLED',
+        },
+        {
+          command: 'deliver',
+          label: 'Xác nhận giao thành công',
+          enabled:
+            order.status === 'IN_FULFILLMENT' &&
+            order.paymentStatus === 'SETTLED',
+        },
+      ]
+    : [];
+  return (
+    <section className="operations-panel" aria-labelledby="orders-heading">
+      <Typography.Title id="orders-heading" level={2}>
+        Đơn hàng, ngoại lệ và hoàn tiền
+      </Typography.Title>
+      <Space wrap>
+        <Input.Search
+          aria-label="Tìm đơn hàng"
+          placeholder="Mã đơn hàng"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          onSearch={() => {
+            if (page === 1) void load();
+            else setPage(1);
+          }}
+        />
+        <Button onClick={() => void load()}>Tải lại danh sách</Button>
+        <Input
+          aria-label="Lý do thao tác"
+          placeholder="Lý do (1–500 ký tự, không chứa bí mật/PII)"
+          maxLength={500}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+        />
+      </Space>
+      {error && <p role="alert">{error}</p>}
+      <Typography.Title level={3}>Yêu cầu hủy đang chờ</Typography.Title>
+      {pending.length === 0 && (
+        <p role="status">Không có yêu cầu hủy đang chờ.</p>
+      )}
+      <ul>
+        {pending.map((item) => (
+          <li key={item.id}>
+            Đơn {item.orderId} · phiên bản {item.orderVersion} · {item.reason} ·{' '}
+            {new Date(item.createdAt).toLocaleString('vi-VN')}
+            <Space>
+              <Button
+                disabled={busy || !reason.trim()}
+                onClick={() => void decideCancellation(item, 'approve')}
+              >
+                Duyệt hủy
+              </Button>
+              <Button
+                disabled={busy || !reason.trim()}
+                onClick={() => void decideCancellation(item, 'reject')}
+              >
+                Từ chối
+              </Button>
+            </Space>
+          </li>
+        ))}
+      </ul>
+      <Table<OrderPage['items'][number]>
+        rowKey="id"
+        dataSource={orders?.items ?? []}
+        pagination={false}
+        scroll={{ x: 700 }}
+        columns={[
+          { title: 'Mã đơn', dataIndex: 'orderCode' },
+          { title: 'Trạng thái', dataIndex: 'status' },
+          {
+            title: 'Thanh toán',
+            dataIndex: 'paymentStatus',
+            render: (value: string) =>
+              value === 'SETTLED' ? 'Đã thanh toán' : 'Chưa xác nhận',
+          },
+          {
+            title: 'Tổng tiền',
+            dataIndex: 'total',
+            render: (value: string) =>
+              `${Number(value).toLocaleString('vi-VN')} ₫`,
+          },
+          {
+            title: 'Thao tác',
+            render: (_, item) => (
+              <Button
+                onClick={() => {
+                  setReturnRead(undefined);
+                  void api(`/admin/orders/${encodeURIComponent(item.id)}`)
+                    .then(setOrder)
+                    .catch((cause) => setError(cause.message));
+                }}
+              >
+                Chi tiết
+              </Button>
+            ),
+          },
+        ]}
+      />
+      <Space>
+        <Button disabled={page <= 1} onClick={() => setPage(page - 1)}>
+          Trang trước
+        </Button>
+        <span>Trang {orders?.page ?? page}</span>
+        <Button
+          disabled={!orders || page * orders.pageSize >= orders.total}
+          onClick={() => setPage(page + 1)}
+        >
+          Trang sau
+        </Button>
+      </Space>
+      {order && (
+        <article className="management-list">
+          <Typography.Title level={3}>Đơn {order.orderCode}</Typography.Title>
+          <p>
+            Phiên bản {order.version} · {order.status} · Thanh toán:{' '}
+            {order.paymentStatus === 'SETTLED'
+              ? 'Đã xác nhận'
+              : 'Chưa xác nhận'}
+          </p>
+          <p>
+            {order.address.recipientName} · {order.address.phone} ·{' '}
+            {order.address.locality}, {order.address.detail}
+          </p>
+          <ul>
+            {order.lines.map((line) => (
+              <li key={line.skuId}>
+                {line.productName} × {line.quantity}
+              </li>
+            ))}
+          </ul>
+          <ol>
+            {order.timeline?.map((event) => (
+              <li key={`${event.version}:${event.type}`}>
+                Phiên bản {event.version} · {event.type} ·{' '}
+                {new Date(event.occurredAt).toLocaleString('vi-VN')}
+              </li>
+            ))}
+          </ol>
+          <Space wrap>
+            {actions.map(({ command, label, enabled }) => (
+              <Button
+                key={command}
+                disabled={!enabled || busy}
+                onClick={() => void perform(command)}
+              >
+                {label}
+              </Button>
+            ))}
+          </Space>
+          {order.status === 'IN_FULFILLMENT' && (
+            <Button
+              disabled={busy || !reason.trim()}
+              onClick={() => void perform('fail', { reason: reason.trim() })}
+            >
+              Ghi nhận giao thất bại
+            </Button>
+          )}
+          {order.status === 'DELIVERY_EXCEPTION' && (
+            <>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  void api(
+                    `/admin/orders/${encodeURIComponent(order.id)}/return`,
+                  )
+                    .then(setReturnRead)
+                    .catch((cause) => setError(cause.message))
+                }
+              >
+                Tải thông tin kiểm nhận hàng trả
+              </Button>
+              {returnRead && (
+                <>
+                  <p>
+                    Vận đơn {returnRead.shipment?.status} · phiên bản{' '}
+                    {returnRead.version}. Chưa kiểm nhận không được nhập lại
+                    tồn.
+                  </p>
+                  <ul>
+                    {returnRead.lines.map((line) => {
+                      const remaining =
+                        line.quantity -
+                        line.sellableQuantity -
+                        line.unsellableQuantity;
+                      const draft = inspection[line.orderLineId] ?? {
+                        sellable: '',
+                        unsellable: '',
+                        reason: '',
+                      };
+                      return (
+                        <li key={line.orderLineId}>
+                          {line.productName}: tổng {line.quantity}, còn{' '}
+                          {remaining}; đã kiểm nhận {line.sellableQuantity} bán
+                          lại / {line.unsellableQuantity} không bán lại.
+                          {remaining > 0 && (
+                            <Space wrap>
+                              <Input
+                                aria-label={`Số lượng bán lại ${line.productName}`}
+                                type="number"
+                                min={0}
+                                max={remaining}
+                                step={1}
+                                value={draft.sellable}
+                                onChange={(event) =>
+                                  setInspection({
+                                    ...inspection,
+                                    [line.orderLineId]: {
+                                      ...draft,
+                                      sellable: event.target.value,
+                                    },
+                                  })
+                                }
+                              />
+                              <Input
+                                aria-label={`Số lượng không bán lại ${line.productName}`}
+                                type="number"
+                                min={0}
+                                max={remaining}
+                                step={1}
+                                value={draft.unsellable}
+                                onChange={(event) =>
+                                  setInspection({
+                                    ...inspection,
+                                    [line.orderLineId]: {
+                                      ...draft,
+                                      unsellable: event.target.value,
+                                    },
+                                  })
+                                }
+                              />
+                              <Input
+                                aria-label={`Lý do kiểm nhận ${line.productName}`}
+                                maxLength={500}
+                                value={draft.reason}
+                                onChange={(event) =>
+                                  setInspection({
+                                    ...inspection,
+                                    [line.orderLineId]: {
+                                      ...draft,
+                                      reason: event.target.value,
+                                    },
+                                  })
+                                }
+                              />
+                              <Button
+                                disabled={
+                                  busy ||
+                                  !draft.reason.trim() ||
+                                  !Number.isInteger(Number(draft.sellable)) ||
+                                  !Number.isInteger(Number(draft.unsellable)) ||
+                                  Number(draft.sellable) +
+                                    Number(draft.unsellable) <=
+                                    0 ||
+                                  Number(draft.sellable) +
+                                    Number(draft.unsellable) >
+                                    remaining
+                                }
+                                onClick={() =>
+                                  void perform('inspect', {
+                                    lines: [
+                                      {
+                                        orderLineId: line.orderLineId,
+                                        sellableQuantity: Number(
+                                          draft.sellable,
+                                        ),
+                                        unsellableQuantity: Number(
+                                          draft.unsellable,
+                                        ),
+                                        reason: draft.reason.trim(),
+                                      },
+                                    ],
+                                  })
+                                }
+                              >
+                                Lưu kiểm nhận
+                              </Button>
+                            </Space>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {returnRead.shipment?.status === 'FAILED' &&
+                    returnRead.lines.every(
+                      (line) =>
+                        line.sellableQuantity + line.unsellableQuantity === 0,
+                    ) && (
+                      <Button
+                        disabled={busy || !reason.trim()}
+                        onClick={() =>
+                          void perform('retry', { reason: reason.trim() })
+                        }
+                      >
+                        Thử giao lại
+                      </Button>
+                    )}
+                  {returnRead.lines.length > 0 &&
+                    returnRead.lines.every(
+                      (line) =>
+                        line.sellableQuantity + line.unsellableQuantity ===
+                        line.quantity,
+                    ) && (
+                      <Button
+                        disabled={busy || !reason.trim()}
+                        onClick={() =>
+                          void perform('close', { reason: reason.trim() })
+                        }
+                      >
+                        Đóng ngoại lệ và tạo nghĩa vụ hoàn toàn bộ
+                      </Button>
+                    )}
+                </>
+              )}
+            </>
+          )}
+        </article>
+      )}
+      <Typography.Title level={3}>Nghĩa vụ hoàn tiền</Typography.Title>
+      {refunds.length === 0 && (
+        <p role="status">Không có nghĩa vụ hoàn tiền.</p>
+      )}
+      <ul>
+        {refunds.map((item) => (
+          <li key={item.id}>
+            Đơn {item.orderId} · {Number(item.amount).toLocaleString('vi-VN')}{' '}
+            {item.currency} · {item.reasonCode} · {item.status} · phiên bản{' '}
+            {item.version}
+            {item.status === 'REQUIRED' && (
+              <Button
+                disabled={busy || !reason.trim()}
+                onClick={() => void refundAction(item, 'approve')}
+              >
+                Duyệt hoàn tiền toàn bộ
+              </Button>
+            )}
+            {item.status === 'FAILED' && (
+              <Button
+                disabled={busy || !reason.trim()}
+                onClick={() => void refundAction(item, 'retry')}
+              >
+                Duyệt thử lại hoàn tiền
+              </Button>
+            )}
+            {['PROCESSING', 'VERIFYING'].includes(item.status) && (
+              <span role="status">
+                Đang xử lý/xác minh; không gửi lại lệnh hoàn.
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p>Không có thao tác thu tiền hoặc đánh dấu đã thanh toán thủ công.</p>
+    </section>
+  );
 }
-
 
 type AnalyticsRow = Record<string, string | boolean | null>;
 type AnalyticsResult = {
@@ -985,6 +1433,7 @@ type AnalyticsResult = {
   publication: {
     version: string;
     cutoffRevision: string;
+    cutoffAt: string;
     lastSuccessAt: string;
     stale: boolean;
   } | null;
@@ -993,8 +1442,8 @@ type AnalyticsResult = {
 };
 
 const analyticsTabs = [
-  { id: 'overview', label: 'Tổng quan', export: 'cash' },
-  { id: 'orders', label: 'Đơn hàng', export: 'cancellation' },
+  { id: 'overview', label: 'Tổng quan', export: 'overview' },
+  { id: 'orders', label: 'Đơn hàng', export: 'orders' },
   { id: 'products', label: 'Sản phẩm', export: 'products' },
   { id: 'customers', label: 'Khách hàng', export: 'customers' },
   { id: 'inventory', label: 'Tồn kho', export: 'inventory' },
@@ -1209,7 +1658,12 @@ function AnalyticsReports() {
                 <>
                   {' '}
                   · Bản {result.publication.version} · cutoff{' '}
-                  {result.publication.cutoffRevision} · công bố{' '}
+                  {result.publication.cutoffRevision} · dữ liệu đến{' '}
+                  {new Date(result.publication.cutoffAt).toLocaleString(
+                    'vi-VN',
+                    { timeZone: 'Asia/Ho_Chi_Minh' },
+                  )}{' '}
+                  · công bố{' '}
                   {new Date(result.publication.lastSuccessAt).toLocaleString(
                     'vi-VN',
                   )}

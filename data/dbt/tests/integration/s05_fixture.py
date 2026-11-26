@@ -2,6 +2,8 @@
 import json
 import os
 import subprocess
+import tempfile
+import shutil
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -21,9 +23,13 @@ CONN = dict(host=os.environ['DBT_FIXTURE_HOST'], port=os.environ.get('DBT_FIXTUR
 
 
 def dbt(*args, success=True):
-    cmd = ['dbt', *args, '--project-dir', str(ROOT), '--profiles-dir', str(ROOT / 'tests/integration'),
-           '--vars', '{candidate_run_id: fixture}']
-    result = subprocess.run(cmd, check=False)
+    with tempfile.TemporaryDirectory(prefix='mec-s05-dbt-') as directory:
+        profile = Path(directory)
+        shutil.copyfile(ROOT / 'tests/integration/profiles.yml', profile / 'profiles.yml')
+        cmd = ['dbt', *args, '--project-dir', str(ROOT), '--profiles-dir', directory,
+               '--log-path', str(profile / 'logs'), '--target-path', str(profile / 'target'),
+               '--vars', '{candidate_run_id: fixture}']
+        result = subprocess.run(cmd, check=False)
     if (result.returncode == 0) != success:
         raise AssertionError(f'{cmd} returned {result.returncode}')
 

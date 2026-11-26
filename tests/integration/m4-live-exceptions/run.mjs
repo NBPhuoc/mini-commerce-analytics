@@ -279,6 +279,23 @@ assert.deepEqual(
 assert.equal(view.inspections.length, 2);
 assert.equal(
   (
+    await ops('POST', adminPath(returned) + '/actions/inspect', {
+      expectedVersion: view.version,
+      lines: [
+        {
+          orderLineId: line,
+          sellableQuantity: 1,
+          unsellableQuantity: 0,
+          reason: 'Beyond the handed-over quantity',
+        },
+      ],
+    })
+  ).status,
+  409,
+);
+await stock(9, 0);
+assert.equal(
+  (
     await call(admin, 'POST', adminPath(returned) + '/actions/close', {
       ...customerAuth,
       body: { expectedVersion: view.version, reason: 'Close' },

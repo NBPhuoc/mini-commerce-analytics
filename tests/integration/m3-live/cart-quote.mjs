@@ -7,6 +7,8 @@ for (const origin of [shop, admin])
   assert(['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname));
 assert(/^[0-9a-f]{64}$/u.test(process.env.MEC_DEMO_ADMIN_PASSWORD ?? ''));
 const nonce = randomBytes(7).toString('hex');
+const commerceQuantity =
+  process.env.MEC_COMMERCE_FIXTURE_QUANTITY === '2' ? 2 : 1;
 
 async function call(origin, method, path, { token, cookie, body, key } = {}) {
   const multipart = body instanceof FormData;
@@ -172,7 +174,10 @@ assert.equal(owned.ownership, 'CUSTOMER');
 assert.notEqual(owned.id, cart.id);
 assert.deepEqual(owned.lines, []);
 const ownedLine = expect(
-  await own('PUT', line, { quantity: 1, expectedVersion: owned.version }),
+  await own('PUT', line, {
+    quantity: commerceQuantity,
+    expectedVersion: owned.version,
+  }),
   200,
 );
 const address = expect(
@@ -259,7 +264,7 @@ const reserved = expect(
   200,
 ).items.find((balance) => balance.skuId === sku.id);
 assert.equal(reserved.physical, 10);
-assert.equal(reserved.reserved, 1);
+assert.equal(reserved.reserved, commerceQuantity);
 console.log(
   'PASS M3 order creation, original deadline, durable lookup/replay and one reservation',
 );

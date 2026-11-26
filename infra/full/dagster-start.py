@@ -9,7 +9,8 @@ home = pathlib.Path(os.environ["DAGSTER_HOME"])
 home.mkdir(parents=True, exist_ok=True)
 # JSON is valid YAML. Keep credentials in the environment, not the config file.
 (home / "dagster.yaml").write_text(
-    json.dumps({"storage": {"postgres": {"postgres_url": {"env": "DAGSTER_STORAGE_URL"}}}}),
+    json.dumps({"storage": {"postgres": {"postgres_url": {"env": "DAGSTER_STORAGE_URL"}}},
+                "telemetry": {"enabled": False}}),
     encoding="utf-8",
 )
 mode = sys.argv[1]

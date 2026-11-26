@@ -28,9 +28,17 @@ const hostedHeaders = {
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'no-referrer',
   'Content-Type': 'text/html; charset=utf-8',
-  'Content-Security-Policy':
-    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
 };
+
+function checkoutSecurityPolicy(returnUrl: string): string {
+  const destination = returnUrl.startsWith('/')
+    ? ''
+    : ' ' + new URL(returnUrl).origin;
+  return (
+    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" +
+    destination
+  );
+}
 
 @Controller()
 export class MockPaymentGatewayController {
@@ -85,6 +93,11 @@ export class MockPaymentGatewayController {
     response.set(hostedHeaders);
     const view = await this.provider.hostedView(token);
     if (!view) throw new NotFoundException({ code: 'NOT_FOUND' });
+    response.set({
+      'Content-Security-Policy': checkoutSecurityPolicy(
+        this.provider.getReturnUrl(view.orderRef),
+      ),
+    });
     response.send(this.renderPage(token, view));
   }
 
@@ -110,6 +123,7 @@ export class MockPaymentGatewayController {
     const result = await this.provider.actOnHostedSession(token, body.action);
     if (!result) throw new NotFoundException({ code: 'NOT_FOUND' });
     const target = this.provider.getReturnUrl(result.orderRef);
+    response.set({ 'Content-Security-Policy': checkoutSecurityPolicy(target) });
     if (contentType?.split(';')[0] === 'application/x-www-form-urlencoded') {
       response.redirect(303, target);
       return;

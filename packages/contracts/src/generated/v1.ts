@@ -1300,6 +1300,8 @@ export interface components {
                 version: string;
                 cutoffRevision: string;
                 /** Format: date-time */
+                cutoffAt: string;
+                /** Format: date-time */
                 lastSuccessAt: string;
                 stale: boolean;
             } | null;
@@ -4095,7 +4097,7 @@ export interface operations {
             query: {
                 from: string;
                 to: string;
-                dataset: "cash" | "cancellation" | "products" | "customers" | "inventory";
+                dataset: "overview" | "orders" | "cash" | "cancellation" | "products" | "customers" | "inventory";
                 skuId?: string;
                 categoryId?: string;
             };

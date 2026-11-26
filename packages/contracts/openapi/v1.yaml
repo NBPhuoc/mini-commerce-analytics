@@ -1964,7 +1964,16 @@ paths:
           schema:
             {
               type: string,
-              enum: [cash, cancellation, products, customers, inventory],
+              enum:
+                [
+                  overview,
+                  orders,
+                  cash,
+                  cancellation,
+                  products,
+                  customers,
+                  inventory,
+                ],
             }
         - name: skuId
           in: query
@@ -2232,10 +2241,11 @@ components:
         state: { type: string, enum: [current, stale, no-data] }
         publication:
           type: [object, 'null']
-          required: [version, cutoffRevision, lastSuccessAt, stale]
+          required: [version, cutoffRevision, cutoffAt, lastSuccessAt, stale]
           properties:
             version: { type: string }
             cutoffRevision: { type: string, pattern: '^[0-9]+$' }
+            cutoffAt: { type: string, format: date-time }
             lastSuccessAt: { type: string, format: date-time }
             stale: { type: boolean }
     AnalyticsData:

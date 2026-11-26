@@ -53,7 +53,13 @@ try {
     [names.mailpit, pins.images.mailpit, ['1025', '8025']],
   ]) {
     const args = ['run', '-d', '--name', name];
-    if (name === names.postgres) args.push('-e', 'POSTGRES_PASSWORD');
+    if (name === names.postgres)
+      args.push(
+        '-e',
+        'POSTGRES_PASSWORD',
+        '--tmpfs',
+        '/var/lib/postgresql/data',
+      );
     for (const port of ports) args.push('-p', `127.0.0.1::${port}`);
     docker(...args, `${image.repository}:${image.tag}@${image.digest}`);
     if (name === names.postgres) pgStarted = true;

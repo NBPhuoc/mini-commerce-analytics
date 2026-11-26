@@ -197,18 +197,18 @@ class AnalyticsService implements OnApplicationShutdown {
 
   async status(client: pg.PoolClient) {
     const result = await client.query(
-      'SELECT current_version, cutoff_revision::text AS cutoff_revision, last_success_at, stale FROM published.status',
+      'SELECT current_version, cutoff_revision::text AS cutoff_revision, last_success_at, stale, source_cutoff_at FROM published.status',
     );
     if (!result.rowCount) return { state: 'no-data', publication: null };
     const row = result.rows[0];
-    if (!row.current_version)
-      return { state: row.stale ? 'stale' : 'no-data', publication: null };
+    if (!row.current_version) return { state: 'no-data', publication: null };
     return {
       state: row.stale ? 'stale' : 'current',
       publication: {
         version: row.current_version,
         cutoffRevision: row.cutoff_revision,
         lastSuccessAt: row.last_success_at,
+        cutoffAt: row.source_cutoff_at,
         stale: row.stale,
       },
     };
@@ -242,42 +242,59 @@ class AnalyticsController {
     return this.run(auth, (client) => this.analytics.status(client));
   }
 
+  private async dailyRows(
+    client: pg.PoolClient,
+    f: Filter,
+    dataset: 'overview' | 'orders',
+  ) {
+    const range = [f.from, f.to];
+    const [cash, cohorts] = await Promise.all([
+      this.analytics.published<Record<string, unknown>>(client, 'cash', range),
+      this.analytics.published<Record<string, unknown>>(
+        client,
+        'cancellation',
+        range,
+      ),
+    ]);
+    const byDay = new Map(cohorts.map((row) => [row.business_date, row]));
+    return cash.map((row) => {
+      const cohort = byDay.get(row.business_date);
+      return {
+        ...this.money(row),
+        ...(dataset === 'orders'
+          ? { cancelledOrders: String(cohort?.cancelled_orders ?? '0') }
+          : {}),
+        cancellationRate: cohort?.cancellation_rate ?? null,
+      };
+    });
+  }
+
+  private dailyReport(
+    auth: string | undefined,
+    query: Record<string, unknown>,
+    dataset: 'overview' | 'orders',
+  ) {
+    const f = filters(query, []);
+    return this.run(auth, async (client) => {
+      const status = await this.analytics.status(client);
+      const items = status.publication
+        ? await this.dailyRows(client, f, dataset)
+        : [];
+      return {
+        ...status,
+        dataState: items.length ? 'available' : 'no-data',
+        items,
+      };
+    });
+  }
+
   @Get('overview')
   @Header('Cache-Control', 'no-store')
   async overview(
     @Headers('authorization') auth: string | undefined,
     @Query() query: Record<string, unknown>,
   ) {
-    const f = filters(query, []);
-    return this.run(auth, async (client) => {
-      const status = await this.analytics.status(client);
-      if (!status.publication)
-        return { ...status, dataState: 'no-data', items: [] };
-      const [cash, cohorts] = await Promise.all([
-        this.analytics.published<Record<string, unknown>>(client, 'cash', [
-          f.from,
-          f.to,
-        ]),
-        this.analytics.published<Record<string, unknown>>(
-          client,
-          'cancellation',
-          [f.from, f.to],
-        ),
-      ]);
-      const cancellation = new Map(
-        cohorts.map((row) => [String(row.business_date).slice(0, 10), row]),
-      );
-      return {
-        ...status,
-        dataState: cash.length ? 'available' : 'no-data',
-        items: cash.map((row) => ({
-          ...this.money(row),
-          cancellationRate:
-            cancellation.get(String(row.business_date).slice(0, 10))
-              ?.cancellation_rate ?? null,
-        })),
-      };
-    });
+    return this.dailyReport(auth, query, 'overview');
   }
 
   @Get('orders')
@@ -286,40 +303,7 @@ class AnalyticsController {
     @Headers('authorization') auth: string | undefined,
     @Query() query: Record<string, unknown>,
   ) {
-    const f = filters(query, []);
-    return this.run(auth, async (client) => {
-      const status = await this.analytics.status(client);
-      if (!status.publication)
-        return { ...status, dataState: 'no-data', items: [] };
-      const [cash, cohorts] = await Promise.all([
-        this.analytics.published<Record<string, unknown>>(client, 'cash', [
-          f.from,
-          f.to,
-        ]),
-        this.analytics.published<Record<string, unknown>>(
-          client,
-          'cancellation',
-          [f.from, f.to],
-        ),
-      ]);
-      const byDay = new Map(
-        cohorts.map((row) => [String(row.business_date).slice(0, 10), row]),
-      );
-      return {
-        ...status,
-        dataState: cash.length ? 'available' : 'no-data',
-        items: cash.map((row) => ({
-          ...this.money(row),
-          cancelledOrders: String(
-            byDay.get(String(row.business_date).slice(0, 10))
-              ?.cancelled_orders ?? '0',
-          ),
-          cancellationRate:
-            byDay.get(String(row.business_date).slice(0, 10))
-              ?.cancellation_rate ?? null,
-        })),
-      };
-    });
+    return this.dailyReport(auth, query, 'orders');
   }
 
   @Get('products')
@@ -400,7 +384,12 @@ class AnalyticsController {
     @Res() response: CsvResponse,
   ) {
     const dataset = query.dataset;
-    if (typeof dataset !== 'string' || !Object.hasOwn(tables, dataset))
+    if (
+      typeof dataset !== 'string' ||
+      (dataset !== 'overview' &&
+        dataset !== 'orders' &&
+        !Object.hasOwn(tables, dataset))
+    )
       invalid();
     const allowed = dataset === 'products' ? ['skuId', 'categoryId'] : [];
     const f = filters(
@@ -411,16 +400,25 @@ class AnalyticsController {
     );
     const csv = await this.run(auth, async (client) => {
       const status = await this.analytics.status(client);
-      const rows = status.publication
-        ? await this.analytics.published<Record<string, unknown>>(
-            client,
-            dataset as Dataset,
-            dataset === 'products'
-              ? [f.from, f.to, f.skuId ?? null, f.categoryId ?? null]
-              : [f.from, f.to],
-          )
+      const isDaily = dataset === 'overview' || dataset === 'orders';
+      const rows: Record<string, unknown>[] = status.publication
+        ? isDaily
+          ? await this.dailyRows(client, f, dataset)
+          : await this.analytics.published<Record<string, unknown>>(
+              client,
+              dataset as Dataset,
+              dataset === 'products'
+                ? [f.from, f.to, f.skuId ?? null, f.categoryId ?? null]
+                : [f.from, f.to],
+            )
         : [];
-      const columns = views[dataset as Dataset];
+      const columns = isDaily
+        ? [
+            ...views.cash,
+            ...(dataset === 'orders' ? ['cancelledOrders'] : []),
+            'cancellationRate',
+          ]
+        : views[dataset as Dataset];
       return [
         columns.map(csvCell).join(','),
         ...rows.map((row) =>

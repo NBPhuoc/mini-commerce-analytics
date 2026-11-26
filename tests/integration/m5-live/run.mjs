@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { observed } from '../m4-commerce/run.mjs';
+import {
+  admin,
+  call,
+  customer,
+  shop,
+  sku,
+  staff,
+} from '../m3-live/cart-quote.mjs';
 
 const codeContainer = process.env.DAGSTER_CODE_CONTAINER;
 assert(/^[a-z0-9][a-z0-9_.-]+$/iu.test(codeContainer ?? ''));
@@ -27,10 +36,15 @@ while (!available && Date.now() < deadline) {
   if (!available) await wait(500);
 }
 assert(available, 'Dagster could not load the operational job');
-const run = spawnSync(
-  'docker',
-  [
+function runPipeline({ broken = false } = {}) {
+  const args = [
     'exec',
+    ...(broken
+      ? [
+          '--env',
+          'MEC_ANALYTICS_DBT_DSN=postgresql://127.0.0.1:1/fixture?connect_timeout=2',
+        ]
+      : []),
     codeContainer,
     'dagster',
     'job',
@@ -39,15 +53,54 @@ const run = spawnSync(
     'mec_elt.definitions',
     '-j',
     'operational_pipeline_job',
-  ],
-  {
-    stdio: 'inherit',
-    timeout: 165_000,
-    windowsHide: true,
-  },
-);
+  ];
+  return new Promise((resolve, reject) => {
+    const job = spawn('docker', args, {
+      stdio: broken ? 'ignore' : 'inherit',
+      windowsHide: true,
+    });
+    const timeout = setTimeout(() => job.kill(), 80_000);
+    job.once('error', (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    job.once('exit', (code) => {
+      clearTimeout(timeout);
+      resolve(code);
+    });
+  });
+}
+
+const owned = { token: customer.accessToken };
+const request = async (method, path, expected, body) => {
+  const response = await call(shop, method, path, { ...owned, body });
+  assert.equal(response.status, expected, response.data.code ?? path);
+  return response.data;
+};
+const cart = await request('GET', '/cart', 200);
+const cartWithLine = await request('PUT', '/cart/lines/' + sku.id, 200, {
+  expectedVersion: cart.version,
+  quantity: 1,
+});
+const address = await request('POST', '/me/addresses', 201, {
+  recipientName: 'Synthetic analytical cancellation',
+  phone: '0900000000',
+  locality: 'TP.HCM',
+  detail: 'Synthetic address',
+});
+const quote = await request('POST', '/checkout/quotes', 201, {
+  cartVersion: cartWithLine.version,
+  addressId: address.id,
+  addressVersion: address.version,
+});
+const oldOrder = await request('POST', '/orders', 201, {
+  quoteId: quote.id,
+  quoteVersion: quote.version,
+  confirmFingerprint: quote.fingerprint,
+});
+assert.equal(oldOrder.status, 'AWAITING_PAYMENT');
 assert.equal(
-  run.status,
+  await runPipeline(),
   0,
   'Dagster did not publish the operational candidate',
 );
@@ -64,13 +117,13 @@ with psycopg.connect(os.environ['MEC_ANALYTICS_PUBLISHER_DSN'], connect_timeout=
     cols = db.execute('select current_version, cutoff_revision, stale from published.status').fetchone()
     assert cols and cols[0] and cols[1] > 0 and not cols[2], cols
     business_day = lambda value: datetime.fromisoformat(value).astimezone(ZoneInfo('Asia/Ho_Chi_Minh')).date()
-    placed = db.execute('select placed_orders, ordered_merchandise_vnd from published.mart_daily_orders_cash where business_date=%s', [business_day(created)]).fetchone()
+    placed = db.execute('select sum(placed_orders), sum(ordered_merchandise_vnd) from published.mart_daily_orders_cash').fetchone()
     delivery = db.execute('select delivered_orders, completed_orders, delivered_merchandise_vnd from published.mart_daily_orders_cash where business_date=%s', [business_day(delivered)]).fetchone()
     cash = db.execute('select sum(collected_vnd), sum(refunded_vnd), sum(net_cash_vnd) from published.mart_daily_orders_cash').fetchone()
-    assert placed == (1, int(subtotal)), placed
+    assert placed == (2, int(subtotal)), placed
     assert delivery == (1, 1, int(subtotal)), delivery
     assert cash == (int(total), 0, int(total)), cash
-    print('PASS M5 same-cutoff warehouse matches one operational order, delivery and receipt')
+    print('PASS M5 same-cutoff warehouse matches two operational orders, one delivery and one receipt')
 `;
 const completed = observed.timeline.find(
   (event) => event.type === 'OrderCompleted',
@@ -99,3 +152,249 @@ const inspected = spawnSync(
 assert.equal(inspected.status, 0, inspected.stderr);
 console.log(inspected.stdout.trim());
 assert.equal((await fetch(new URL('/api/database', metabase))).status, 401);
+
+const toDay = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const range = new URLSearchParams({
+  from: toDay.format(new Date(observed.createdAt)),
+  to: toDay.format(
+    new Date(
+      Math.max(
+        Date.parse(completed.occurredAt),
+        Date.parse(oldOrder.createdAt),
+      ) + 86_400_000,
+    ),
+  ),
+});
+const staffAccess = { token: staff.accessToken };
+const status = await call(admin, 'GET', '/analytics/status', staffAccess);
+assert.equal(status.status, 200);
+assert.equal(status.data.state, 'current');
+assert.equal(
+  observed.lines[0].quantity,
+  process.env.MEC_COMMERCE_FIXTURE_QUANTITY === '2' ? 2 : 1,
+);
+const publication = status.data.publication;
+assert.equal(typeof publication.version, 'string');
+assert(Date.now() - Date.parse(publication.cutoffAt) < 30 * 60 * 1000);
+assert(Date.now() - Date.parse(publication.lastSuccessAt) < 30 * 60 * 1000);
+assert.equal(
+  (
+    await call(admin, 'GET', '/analytics/status', {
+      token: customer.accessToken,
+    })
+  ).status,
+  403,
+);
+assert.equal((await call(admin, 'GET', '/analytics/status')).status, 401);
+
+const syntheticAnalyst = {
+  email: 'm5-analyst-' + randomBytes(8).toString('hex') + '@example.test',
+  password: randomBytes(20).toString('hex'),
+};
+const analystAccount = await call(shop, 'POST', '/auth/register', {
+  body: { ...syntheticAnalyst, displayName: 'Synthetic analyst' },
+});
+assert.equal(analystAccount.status, 201);
+const roleUrl = '/admin/accounts/' + analystAccount.data.profile.id + '/roles';
+assert.equal(
+  (
+    await call(admin, 'POST', roleUrl, {
+      ...staffAccess,
+      body: { roles: ['Analyst'], reason: 'Synthetic BI proof' },
+    })
+  ).status,
+  200,
+);
+const analystLogin = await call(admin, 'POST', '/auth/login', {
+  body: syntheticAnalyst,
+});
+assert.equal(analystLogin.status, 200);
+const analyst = { token: analystLogin.data.accessToken };
+for (const route of [
+  'overview',
+  'orders',
+  'products',
+  'customers',
+  'inventory',
+]) {
+  const result = await call(
+    admin,
+    'GET',
+    '/analytics/' + route + '?' + range,
+    analyst,
+  );
+  assert.equal(result.status, 200, route);
+  assert.equal(result.data.publication.version, publication.version);
+  assert.equal(result.data.dataState, 'available', route);
+  assert(
+    !JSON.stringify(result.data.items).match(
+      /"(?:orderId|customerId|accountId|email|phone|address)"\s*:/iu,
+    ),
+  );
+  if (route === 'orders') {
+    assert.equal(
+      result.data.items.reduce(
+        (sum, row) => sum + BigInt(row.collected_vnd),
+        0n,
+      ),
+      BigInt(observed.total),
+    );
+    assert.equal(
+      result.data.items.reduce(
+        (sum, row) => sum + BigInt(row.delivered_merchandise_vnd),
+        0n,
+      ),
+      BigInt(observed.subtotal),
+    );
+  }
+}
+const csv = await fetch(
+  new URL('/api/v1/analytics/export?dataset=orders&' + range, admin),
+  {
+    headers: { authorization: 'Bearer ' + analyst.token, accept: 'text/csv' },
+    signal: AbortSignal.timeout(10000),
+  },
+);
+assert.equal(csv.status, 200);
+assert.match(csv.headers.get('content-disposition'), /analytics\.csv/u);
+const reportCsv = await csv.text();
+assert(reportCsv.includes('publication=' + publication.version));
+assert(
+  reportCsv.split('\r\n')[0].includes('"cancelledOrders","cancellationRate"'),
+);
+if (process.env.MEC_TEST_ANALYTICS_BROWSER === '1') {
+  const { chromium } = await import('playwright-core');
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+      acceptDownloads: true,
+    });
+    await page.goto(admin.href);
+    await page.getByLabel('Email').fill(syntheticAnalyst.email);
+    await page.getByLabel('Mật khẩu').fill(syntheticAnalyst.password);
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+    await page.getByRole('heading', { name: 'Phân tích kinh doanh' }).waitFor();
+    assert.equal(
+      await page.getByRole('heading', { name: 'Quản lý tài khoản' }).count(),
+      0,
+    );
+    await page.getByLabel('Từ ngày (bao gồm)').fill(range.get('from'));
+    await page.getByLabel('Đến ngày (không bao gồm)').fill(range.get('to'));
+    await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+    await page.getByText('20.000 ₫', { exact: true }).first().waitFor();
+    const csvDownload = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Xuất CSV đã lọc' }).click();
+    assert.match((await csvDownload).suggestedFilename(), /\.csv$/u);
+    console.log(
+      'PASS M5 Chromium Analyst report, exact VND and authenticated download',
+    );
+  } finally {
+    await browser.close();
+  }
+}
+assert.equal(
+  (
+    await call(admin, 'POST', roleUrl, {
+      ...staffAccess,
+      body: { roles: ['Customer'], reason: 'Synthetic revocation proof' },
+    })
+  ).status,
+  200,
+);
+const denied = await call(admin, 'GET', '/analytics/status', analyst);
+assert([401, 403].includes(denied.status));
+console.log(
+  'PASS M5 authorized BI aggregates, exact receipt/merchandise totals, selected publication CSV, and live revocation',
+);
+
+const changedOldOrder = await request(
+  'POST',
+  '/orders/' + oldOrder.id + '/cancel',
+  200,
+  {
+    expectedVersion: oldOrder.version,
+  },
+);
+assert.equal(changedOldOrder.status, 'CANCELLED');
+const rejected = await runPipeline({ broken: true });
+assert.equal(
+  rejected,
+  1,
+  'The isolated invalid dbt connection must fail the run',
+);
+
+const beforeRecovery = await call(
+  admin,
+  'GET',
+  '/analytics/orders?' + range,
+  staffAccess,
+);
+assert.equal(beforeRecovery.status, 200);
+assert.equal(beforeRecovery.data.state, 'stale');
+assert.equal(beforeRecovery.data.publication.version, publication.version);
+const cancelled = (body) =>
+  body.items.reduce((sum, row) => sum + BigInt(row.cancelledOrders), 0n);
+assert.equal(cancelled(beforeRecovery.data), 0n);
+console.log(
+  'PASS M5 queryable prior publication remains visible and stale after the failed job',
+);
+
+assert.equal(
+  await runPipeline(),
+  0,
+  'Dagster did not recover and publish the incremental snapshot',
+);
+const afterRecovery = await call(
+  admin,
+  'GET',
+  '/analytics/orders?' + range,
+  staffAccess,
+);
+assert.equal(afterRecovery.status, 200);
+assert.equal(afterRecovery.data.state, 'current');
+assert.notEqual(afterRecovery.data.publication.version, publication.version);
+assert(
+  BigInt(afterRecovery.data.publication.cutoffRevision) >
+    BigInt(publication.cutoffRevision),
+);
+assert.equal(cancelled(afterRecovery.data), 1n);
+assert.equal(
+  afterRecovery.data.items.reduce(
+    (sum, row) => sum + BigInt(row.placed_orders),
+    0n,
+  ),
+  2n,
+);
+assert.equal(
+  afterRecovery.data.items.reduce(
+    (sum, row) => sum + BigInt(row.collected_vnd),
+    0n,
+  ),
+  BigInt(observed.total),
+);
+console.log(
+  'PASS M5 old order restatement, failed publish retains the prior cutoff, and incremental recovery preserves exact totals',
+);
+
+assert.equal(await runPipeline(), 0, 'The no-change replay must succeed');
+const replay = await call(
+  admin,
+  'GET',
+  '/analytics/orders?' + range,
+  staffAccess,
+);
+assert.equal(replay.status, 200);
+assert.equal(
+  replay.data.publication.cutoffRevision,
+  afterRecovery.data.publication.cutoffRevision,
+);
+assert.deepEqual(replay.data.items, afterRecovery.data.items);
+console.log(
+  'PASS M5 no-change replay preserves same-cutoff aggregates without double counting',
+);

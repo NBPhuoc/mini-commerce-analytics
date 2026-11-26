@@ -50,6 +50,8 @@ try {
     container,
     '-e',
     'POSTGRES_PASSWORD',
+    '--tmpfs',
+    '/var/lib/postgresql/data',
     '-p',
     '127.0.0.1::5432',
     `${image.repository}:${image.tag}@${image.digest}`,

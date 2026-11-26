@@ -21,11 +21,13 @@ const suites = {
   'm4-commerce': ['tests/integration/m4-commerce/run.mjs'],
   'm4-browser': ['tests/e2e/m4/hosted.mjs'],
   'm4-exceptions': ['tests/integration/m4-live-exceptions/run.mjs'],
+  'm4-expiry': ['tests/integration/m4-live-expiry/run.mjs'],
   'm5-full': ['tests/integration/m5-live/run.mjs'],
 };
 const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
 const full = suite === 'm5-full';
+const tester = ['m4-exceptions', 'm4-expiry'].includes(suite);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const appHost = fileURLToPath(
   new URL('../../infra/apphost/apphost.mts', import.meta.url),
@@ -37,8 +39,7 @@ const env = {
   MEC_S3_VOLUME: volume,
   MEC_TEST_MEMORY_STORAGE: process.env.MEC_TEST_MEMORY_STORAGE ?? '1',
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
-  MEC_TEST_PROVIDER_SECRET:
-    suite === 'm4-exceptions' ? randomBytes(32).toString('hex') : '',
+  MEC_TEST_PROVIDER_SECRET: tester ? randomBytes(32).toString('hex') : '',
   MERCHANT_JOB_POLL_MS: '1000',
   MEC_DEMO_MOCK_SESSION_WRITER: randomBytes(32).toString('hex'),
   MEC_DEMO_MOCK_TRANSACTION_READER: randomBytes(32).toString('hex'),
@@ -85,13 +86,14 @@ if (
     'm4-commerce',
     'm4-browser',
     'm4-exceptions',
+    'm4-expiry',
     'm5-full',
   ].includes(suite)
 ) {
   services.push('object-storage');
   jobs.push('object-storage-init');
 }
-if (suite === 'm4-exceptions') services.push('merchant-worker');
+if (tester) services.push('merchant-worker');
 if (full) {
   services.push('dagster-web', 'metabase');
   jobs.push('analytics-init');
@@ -159,6 +161,8 @@ try {
     M2_STAFF_PASSWORD: env.MEC_DEMO_ADMIN_PASSWORD,
     ...(full
       ? {
+          MEC_COMMERCE_FIXTURE_QUANTITY: '2',
+          MEC_TEST_ANALYTICS_BROWSER: '1',
           DAGSTER_CODE_CONTAINER: resources.get('dagster-code').name,
           DAGSTER_BASE_URL: origin('dagster-web'),
           METABASE_BASE_URL: origin('metabase'),
@@ -166,7 +170,11 @@ try {
       : {}),
   };
   for (const script of suites[suite]) {
-    run(process.execPath, [script], { env: browserEnv, stdio: 'inherit' });
+    run(process.execPath, [script], {
+      env: browserEnv,
+      stdio: 'inherit',
+      timeout: suite === 'm4-expiry' ? 20 * 60_000 : 240_000,
+    });
   }
 } finally {
   if (launched) {

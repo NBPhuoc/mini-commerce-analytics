@@ -1,6 +1,6 @@
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 import pytest
@@ -72,12 +72,12 @@ def controls(difference=0):
     return [ControlComparison("orders", 1, 1 - difference, difference, True)]
 
 
-def publish_run(conn, run_id, cutoff, difference=0):
+def publish_run(conn, run_id, cutoff, difference=0, cutoff_at=None):
     return publish(
         conn,
         run_id=run_id,
         cutoff_revision=cutoff,
-        cutoff_at=datetime(2026, 11, 27, tzinfo=timezone.utc),
+        cutoff_at=cutoff_at or datetime(2026, 11, 27, tzinfo=timezone.utc),
         candidate_schema=f"candidate_run_{cutoff}",
         manifest={"source": "synthetic", "revision": cutoff},
         views={"orders": "orders", "summary": "summary"},
@@ -194,3 +194,18 @@ def test_bi_role_can_read_published_views_but_not_candidate_or_metadata(database
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         database.execute("SELECT * FROM candidate_run_1.orders")
     database.execute("RESET ROLE")
+
+
+def test_source_cutoff_ages_without_new_pipeline_runs(database):
+    old = datetime.now(timezone.utc) - timedelta(minutes=31)
+    published = publish_run(database, "old-cutoff", 1, cutoff_at=old)
+    assert published.version == "old-cutoff"
+    assert database.execute(
+        "SELECT stale, source_cutoff_at FROM published.status",
+    ).fetchone() == (True, old)
+
+    recent = datetime.now(timezone.utc)
+    publish_run(database, "recent-cutoff", 2, cutoff_at=recent)
+    assert database.execute(
+        "SELECT stale, source_cutoff_at FROM published.status",
+    ).fetchone() == (False, recent)

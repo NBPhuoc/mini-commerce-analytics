@@ -118,9 +118,13 @@ def ensure_publication_schema(conn: psycopg.Connection[Any]) -> None:
     conn.execute(
         """
         CREATE OR REPLACE VIEW published.status AS
-        SELECT current_version, current_cutoff_revision AS cutoff_revision,
-               last_success_at, stale, last_error
-        FROM ops.publication_state WHERE singleton
+        SELECT s.current_version, s.current_cutoff_revision AS cutoff_revision,
+               s.last_success_at,
+               s.stale OR COALESCE(r.cutoff_at < statement_timestamp() - interval '30 minutes', false) AS stale,
+               s.last_error, r.cutoff_at AS source_cutoff_at
+        FROM ops.publication_state s
+        LEFT JOIN ops.publication_runs r ON r.run_id = s.current_version
+        WHERE s.singleton
         """
     )
 

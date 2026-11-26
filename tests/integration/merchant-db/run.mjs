@@ -51,6 +51,8 @@ try {
     container,
     '-e',
     'POSTGRES_PASSWORD',
+    '--tmpfs',
+    '/var/lib/postgresql/data',
     '-p',
     '127.0.0.1::5432',
     `${pins.images.postgres.repository}:${pins.images.postgres.tag}@${pins.images.postgres.digest}`,
@@ -310,7 +312,7 @@ try {
           )
         ).rows[0].count,
       ),
-      1,
+      mockJournal.entries.length,
     );
   } finally {
     await upgradeAdmin.end();
