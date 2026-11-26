@@ -111,6 +111,7 @@ def test_full_snapshot_is_safe_stable_and_reconciled_at_one_cutoff():
     assert result.tables["customer"].select("source_id").to_series().to_list() != [
         "00000000-0000-0000-0000-000000000001"
     ]
+    order = result.tables["order"].to_dicts()[0]
     assert (order["total_vnd"], order["payment_method"], order["source_version"]) == (220000, "ONLINE_MOCK", 3)
     assert order["account_id"] != "00000000-0000-0000-0000-000000000001"
     assert result.controls["order"] == {
