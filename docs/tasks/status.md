@@ -22,3 +22,7 @@ Review was read-only and ran independently with Terra high for standards and Lun
 - Issue #4 has exclusive OMP write scopes for [object storage](sp06-storage.md), [the full graph](sp06-full.md), [Dagster](sp06-dagster.md) and [OTLP](sp06-otel.md). The lead integrated AppHost and the pnpm lock serially. [SP-06](../evidence/sp06.md) records results and remaining gates.
 - Issue #7 covers [deadline](sp01-deadline.md), [journal](sp02-journal.md) and [provider/outbox](sp03-04-provider.md). Issue #9 covers [warehouse SQL](sp05-publication.md) and the [Metabase runtime](sp05-metabase.md). Each OMP writer received one directory in a separate worktree. The integration owner completed the journal and protected Metabase probes after their OMP sessions reached their time limits.
 - The integration status, exact commands and remaining checks are in the [spike evidence](../evidence/g3-spikes.md). G3-E and M0 remain open.
+
+## M0 exit review · 26 November 2026
+
+The [current exit review](../evidence/g3-exit.md) maps SC-T01–08 and SP-01–06 to the owning issues, OMP handoffs, test evidence and remaining sign-off. Start the next handoff with that review, the relevant issue and the latest main commit. G3-E and M0 remain open.
