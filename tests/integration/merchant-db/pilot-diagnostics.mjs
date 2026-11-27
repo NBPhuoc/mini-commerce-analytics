@@ -6,6 +6,7 @@ import pg from '../../../packages/merchant-db/node_modules/pg/lib/index.js';
 import { readMigrationFiles } from '../../../packages/merchant-db/node_modules/drizzle-orm/migrator.js';
 import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 import { backupPostgres } from '../aspire-recovery/postgres.mjs';
+import { createDiagnosticsContainer } from './diagnostics-container.mjs';
 
 const secret = () => randomBytes(24).toString('hex');
 const passwords = Object.fromEntries(
@@ -19,34 +20,15 @@ const passwords = Object.fromEntries(
     'mock_runtime',
   ].map((role) => [role, secret()]),
 );
-const container = `mec-diagnostics-proof-${secret().slice(0, 12)}`;
+let container;
 const clients = [];
-const docker = (...args) => {
-  const result = spawnSync('docker', args, {
-    encoding: 'utf8',
-    env: { ...process.env, POSTGRES_PASSWORD: passwords.postgres },
-  });
-  if (result.status !== 0)
-    throw new Error(`docker ${args[0]}: ${result.stderr}`);
-  return result.stdout.trim();
-};
-let started = false;
 try {
   const image = pins.images.postgres;
-  docker(
-    'run',
-    '--pull=never',
-    '-d',
-    '--name',
-    container,
-    '-e',
-    'POSTGRES_PASSWORD',
-    '-p',
-    '127.0.0.1::5432',
-    `${image.repository}:${image.tag}@${image.digest}`,
-  );
-  started = true;
-  const port = docker('port', container, '5432/tcp').split(':').at(-1);
+  container = createDiagnosticsContainer({
+    image: `${image.repository}:${image.tag}@${image.digest}`,
+    password: passwords.postgres,
+  });
+  const port = container.port();
   const url = (role) =>
     `postgresql://${role}:${passwords[role]}@127.0.0.1:${port}/postgres`;
   let admin;
@@ -322,11 +304,11 @@ try {
   );
   await admin.query('SET session_replication_role = origin');
   const archives = await backupPostgres({
-    containers: { oltp: container, analytics: 'unused' },
+    containers: { oltp: container.id, analytics: 'unused' },
     docker: async (args) => {
       if (args.includes('printenv'))
         return 'analytics_0123456789abcdef01234567';
-      if (args[1] !== container) return Buffer.from('unused');
+      if (args[1] !== container.id) return Buffer.from('unused');
       const dump = spawnSync(
         'docker',
         args.map((arg) => (arg === 'mec' ? 'postgres' : arg)),
@@ -338,7 +320,7 @@ try {
   });
   const listing = spawnSync(
     'docker',
-    ['exec', '-i', container, 'pg_restore', '-l'],
+    ['exec', '-i', container.id, 'pg_restore', '-l'],
     {
       input: archives.oltp,
       encoding: 'utf8',
@@ -460,5 +442,5 @@ try {
   );
 } finally {
   for (const client of clients.reverse()) await client.end().catch(() => {});
-  if (started) docker('rm', '-f', '-v', container);
+  if (container) container.cleanup();
 }
