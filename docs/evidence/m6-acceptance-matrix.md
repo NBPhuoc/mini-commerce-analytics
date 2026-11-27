@@ -38,4 +38,4 @@ Audit of the integrated evidence recorded in [M6 readiness](m6.md), [status](../
 
 ## Release disposition
 
-Owner release sign-off follows S06 verification of all P0/NFR, AT-01–14, E01–06, active PG cases, restore and clean setup. The ordinary persistent graph reached exact BI, stale retention, replay and backfill; the standard persistent representative load also met NFR-03 thresholds. Coordinated physical restore and independent rollback passed. Integrated tracing, pilot retention and prerequisite-ready setup remain open.
+Owner release sign-off follows S06 verification of all P0/NFR, AT-01–14, E01–06, active PG cases, restore and clean setup. The ordinary persistent graph reached exact BI, stale retention, replay and backfill; the standard persistent representative load also met NFR-03 thresholds. Coordinated physical restore and independent rollback passed. NFR-06 remains open for dashboard/TLS, alert delivery and live-log redaction; pilot retention and prerequisite-ready setup also remain open.

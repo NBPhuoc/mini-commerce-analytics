@@ -17,7 +17,7 @@ Dependencies installed from local caches with `pnpm install --offline --frozen-l
 - In `data/`, `./.venv/Scripts/python.exe -m pytest -q elt/tests/test_tracing.py elt/tests/test_tracing_tls.py`: **3 passed**. This covers revision/link OTLP encoding, bounded test input, failure isolation and a real loopback HTTPS collector rejecting an untrusted self-signed certificate and accepting it via `SSL_CERT_FILE`. The CA is generated temporarily; no Aspire certificate or shared service is touched.
 - `node --check tests/e2e/aspire-core.mjs && node --check infra/full/register.mts`: **passed**. Syntax only, not AppHost execution.
 
-No live OTLP, application, database, Dagster, signed payment callback or dashboard was exercised in this diagnostic. NFR-06 remains open. The lead must run an isolated Full fixture after the load window and match the synthetic checkout's persisted context and journal revision to the worker parent and Dagster link, independently verify the actual signed callback trace, and inspect redaction and alerts. Do not retain callback payloads, credentials, headers or personal data as evidence.
+Historical note: at the time of this diagnostic, no live OTLP, application, database, Dagster, signed payment callback or dashboard had been exercised. The subsequent completed persistent Full connected fixture is recorded below. Dashboard/TLS export, alert delivery and live-log redaction remain open; NFR-06 is not complete. Do not retain callback payloads, credentials, headers or personal data as evidence.
 
 ## Persistent Full connected fixture · 27 November 2026
 
