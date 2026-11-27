@@ -37,42 +37,23 @@ The coordination applies to the dedicated synthetic graph. Pilot scheduling and 
 
 ## Pilot diagnostics
 
-Every isolated pilot invocation requires an absolute `--diagnostics-db` path in
-a private directory outside the worktree. On the first invocation also pass
-`--init-diagnostics` to exclusively create the SQLite store and its pilot
-binding. On restart, use the same path without `--init-diagnostics`; a missing,
-foreign or differently bound store is rejected rather than replaced. The store
-is bound to the canonical worktree, so use a separate store for each pilot.
-Do not point it at business databases or delete a store as part of a restart.
-The supervisor prints its path and starts retention before starting producers.
+Pilot diagnostics are disabled. Do not pass `--diagnostics-db` or
+`--init-diagnostics`; `scripts/pilot/run.mjs` rejects provisioning, and
+diagnostic recording and purge APIs do not create or modify files. This is
+deliberate: the current runtime path cannot prove crash-atomic ownership
+publication and crash-released cross-process cleanup without risking partial
+stores, stale sensitive recovery copies, or deletion of unknown/active files.
 
-API payment signals, worker jobs and mock-provider webhook deliveries write only
-allowlisted metadata; raw callbacks, credentials, error text and customer details
-are not stored there. The supervisor purges records strictly older than 30 days
-immediately and hourly, independently of backup success. Purge failures are
-reported to stderr and retried; monitor the supervisor. The `--once` mode purges
-once and is not a retention schedule. Keep the supervisor running while its
-diagnostic data exists. The store is separate from backups and business audit,
-receipt, event and ledger history; its purge does not delete those records.
+O-11's 30-day pilot operational-log retention is therefore open. Do not claim
+the pilot archive schedule or diagnostic retention has passed. Business audit,
+receipt, event and ledger history remains governed by the demo dataset policy.
+External API, worker, Dagster, Aspire and OTLP sinks also require their own
+redaction and retention controls; this disabled store provides no coverage.
 
-Recording is best-effort. Each process queues up to 1,024 events and writes on a
-worker thread; SQLite lock waits do not block the API or worker event loop. A
-drop emits `Pilot diagnostics event dropped` at most once per process, without
-event data or paths. Monitor stderr and storage health. Normal process exit
-waits for pending writes; a crash or forced termination can lose them. This
-store is not a durable business-event journal.
-
-On Windows, PowerShell must be available. The diagnostics parent must be owned
-by the current account and have a protected ACL granting access only to that
-account, LocalSystem and Builtin Administrators; database, owner marker and
-journal files must meet the same ownership and access requirements. Provision
-the archive parent with inheritable ACLs for those principals before starting
-the pilot. On POSIX the parent must be owned by the current user and not
-group- or world-writable; the store and sidecars must be private.
-
-This schedule does not manage Aspire, container runtime, telemetry collector,
-or operating-system log retention. Configure and monitor those external sinks
-separately, with the same redaction and 30-day policy, before pilot release.
+Re-enable only after provisioning publishes a complete, authenticated store with
+no-replace semantics; recovery artifacts remain authenticated and scoped to that
+store; cleanup serializes across processes with a crash-released lease; and
+process-death, concurrent-cleanup, active-file and foreign-file tests pass.
 
 Full O-11 coverage is not established by this store. Payment signals also go to
 API stderr, inventory invariant signals go to API stderr, and Dagster stores

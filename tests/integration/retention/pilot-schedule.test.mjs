@@ -10,15 +10,9 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import {
-  createPilotDiagnostics,
-  purgePilotDiagnostics,
-} from '../../../packages/config/dist/index.js';
 import { withDiagnosticsSupervisor } from '../../../scripts/pilot/diagnostic-schedule.mjs';
 import { readArchive, writeArchive } from '../aspire-recovery/archive.mjs';
-import { windowsAcl } from './windows-acl.mjs';
 import {
   runPilotDay,
   supervisePilot,
@@ -237,53 +231,22 @@ test('supervisor waits for UTC trigger, retries failures, and sleeps to next day
   assert.equal(captures, 2);
 });
 
-test('startup failure aborts and joins the real diagnostics purge', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'pilot-startup-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  await windowsAcl(directory);
-  const path = join(directory, 'diagnostics.sqlite');
-  const audit = join(directory, 'business-audit.txt');
-  await writeFile(audit, 'business audit sentinel');
-  createPilotDiagnostics(path);
-  const db = new DatabaseSync(path);
-  try {
-    db.prepare(
-      'INSERT INTO pilot_diagnostics (timestamp, source, event, fields) VALUES (?, ?, ?, ?)',
-    ).run(0, 'worker', 'worker.job.started', '{"job":"expiry"}');
-  } finally {
-    db.close();
-  }
-
+test('startup failure aborts and joins the diagnostics supervisor', async () => {
   const controller = new AbortController();
   let release;
   const gate = new Promise((resolve) => {
     release = resolve;
   });
-  t.after(() => release());
   let finished = false;
   const lifecycle = withDiagnosticsSupervisor(
     {
       controller,
-      purge: async () => {
-        purgePilotDiagnostics(path);
-        await gate;
-      },
+      purge: () => gate,
       onError: (error) => {
         throw error;
       },
     },
     async () => {
-      const current = new DatabaseSync(path);
-      try {
-        assert.equal(
-          current
-            .prepare('SELECT COUNT(*) AS count FROM pilot_diagnostics')
-            .get().count,
-          0,
-        );
-      } finally {
-        current.close();
-      }
       throw new Error('synthetic startup failure');
     },
   );
@@ -301,15 +264,9 @@ test('startup failure aborts and joins the real diagnostics purge', async (t) =>
   assert.equal(finished, false);
   release();
   await rejected;
-  assert.equal(await readFile(audit, 'utf8'), 'business audit sentinel');
 });
 
-test('abort during startup joins diagnostics before returning', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'pilot-stop-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  await windowsAcl(directory);
-  const path = join(directory, 'diagnostics.sqlite');
-  createPilotDiagnostics(path);
+test('abort during startup joins diagnostics supervisor before returning', async () => {
   const controller = new AbortController();
   let started;
   const startup = new Promise((resolve) => {
@@ -318,7 +275,7 @@ test('abort during startup joins diagnostics before returning', async (t) => {
   const lifecycle = withDiagnosticsSupervisor(
     {
       controller,
-      purge: () => purgePilotDiagnostics(path),
+      purge: async () => {},
       onError: (error) => {
         throw error;
       },
