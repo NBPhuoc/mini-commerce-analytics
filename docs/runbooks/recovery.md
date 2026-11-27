@@ -66,6 +66,33 @@ and missing completion heartbeats; alert delivery is not established here.
 Investigate failures and persistent backlog, including database availability,
 locks and ingest rate.
 
+The worker also exposes `GET /health/diagnostics-retention` for an independent
+operator monitor. It returns 200 only after a purge finishes with no expired rows
+observed and until two hours after that completion; disabled purge, startup,
+failure, backlog, overlapping ticks, stale completion and shutdown return 503.
+Unreachable or timed-out probes must also alert. Keep this worker endpoint on a
+trusted operator network, and configure an independent monitor and notification
+route; this repository does not provide or verify alert delivery. Do not use it
+as business readiness or restart the worker automatically on a retention alert.
+The probe does not detect dropped diagnostics from the API or worker queues,
+and a later successful run clears earlier failure state. A 200 is a recent
+snapshot, not proof of continuous retention or complete capture.
+
+After the exclusive window, run `pnpm build` then `pnpm test:pilot:diagnostics`
+in a separate worktree with an exclusively controlled disposable Docker daemon.
+The fixture creates and removes its own pinned PostgreSQL container; its
+database does not exist after the fixture exits.
+
+A separate, independently owned disposable database and migration setup for a
+live synthetic worker/probe exercise remains to be provided and verified. Do
+not point that exercise at the fixture's removed database or at the real pilot.
+Once such a setup exists, run a separate synthetic worker with purge enabled
+and an independent HTTP monitor. Verify startup, successful purge, locked
+expired-row backlog, revoked function execution or database outage, recovery,
+worker stop and unreachable probe; confirm 503 or unreachable alerts without
+logging credentials. Compare synthetic business and provider rows before and
+after. The database fixture alone does not perform this worker/probe exercise.
+
 Missed ticks are not replayed. A worker restart initiates a new bounded run
 against the available database, then resumes the hourly schedule. A stopped
 worker, disabled purge, repeated failures or sustained backlog can leave rows

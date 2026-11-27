@@ -20,6 +20,7 @@ const notificationQueueName = 'merchant-business-notifications';
 const redisCommandTimeoutMs = 2500;
 const diagnosticsPurgeIntervalMs = 60 * 60 * 1000;
 const diagnosticsPurgeBatchLimit = 100;
+const diagnosticsPurgeMaxAgeMs = 2 * diagnosticsPurgeIntervalMs;
 const redisOptions = {
   maxRetriesPerRequest: null,
   connectTimeout: 2000,
@@ -98,6 +99,17 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private readonly apiPolling = new Set<string>();
   private diagnosticsPurge: Promise<void> | undefined;
   private diagnosticsStopping = false;
+  private diagnosticsPurgeHealthyAt: number | undefined;
+
+  diagnosticsRetentionHealthy(): boolean {
+    return (
+      process.env.MEC_PILOT_DIAGNOSTICS_PURGE === '1' &&
+      !this.diagnosticsStopping &&
+      this.diagnosticsPurgeHealthyAt !== undefined &&
+      performance.now() - this.diagnosticsPurgeHealthyAt <
+        diagnosticsPurgeMaxAgeMs
+    );
+  }
 
   constructor() {
     const databaseUrl = process.env.MERCHANT_DATABASE_URL;
@@ -493,6 +505,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
 
   private startDiagnosticsPurge(): void {
     if (this.diagnosticsPurge) {
+      this.diagnosticsPurgeHealthyAt = undefined;
       this.warnDiagnosticsPurge(
         'Pilot diagnostics purge still running; tick skipped',
       );
@@ -511,6 +524,9 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
         if (this.diagnosticsStopping) return;
         const { deleted, remaining } = await purgePilotDiagnostics(url);
         if (deleted < 1000 || batch === diagnosticsPurgeBatchLimit - 1) {
+          this.diagnosticsPurgeHealthyAt = remaining
+            ? undefined
+            : performance.now();
           this.warnDiagnosticsPurge(
             remaining
               ? 'Pilot diagnostics purge completed; retention backlog remains'
@@ -520,6 +536,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
         }
       }
     } catch {
+      this.diagnosticsPurgeHealthyAt = undefined;
       this.warnDiagnosticsPurge('Pilot diagnostics purge failed');
     }
   }
@@ -534,6 +551,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
 
   async onApplicationShutdown(): Promise<void> {
     this.diagnosticsStopping = true;
+    this.diagnosticsPurgeHealthyAt = undefined;
     clearInterval(this.timer);
     for (const timer of this.apiTimers) clearInterval(timer);
     try {
