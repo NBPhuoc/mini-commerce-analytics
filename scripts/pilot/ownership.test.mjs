@@ -17,7 +17,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setPrivateFixtureAcl } from '../../tests/integration/retention/windows-private-fixture.mjs';
 import { acquireRecoveryLock } from '../../tests/integration/aspire-recovery/recovery-lock.mjs';
-import { releasePilotLock } from './lifecycle.mjs';
 import { openPilot } from './ownership.mjs';
 
 const unsupported = process.platform === 'win32';
