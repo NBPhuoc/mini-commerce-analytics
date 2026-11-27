@@ -79,6 +79,11 @@ volumes, and records private clean-stop evidence. To resume the same dataset:
 node scripts/pilot/run.mjs --isolated-pilot --pilot-directory /absolute/private/pilot --resume
 ```
 
+When started as a Node `fork` child, its parent may send the exact IPC string
+`mec-pilot-stop` to request the same clean shutdown as SIGINT or SIGTERM.
+Other IPC messages are ignored. This grants stop authority to the IPC parent;
+it does not authenticate a compromised parent or privileged local process.
+No network listener is created. A parent disconnect is not a clean-stop request.
 
 Startup uses synchronous subprocesses. A stop request received while one is
 running is queued until that call returns; it does not interrupt the subprocess
@@ -86,6 +91,7 @@ or prevent work already started within the current startup stage. The launcher
 processes queued requests at stage boundaries before proceeding. A timeout,
 forced termination, crash or uncertain graph shutdown is not a clean stop:
 preserve the pilot directory, locks and volumes for inspection.
+
 If resume is cancelled before any writable service starts, the launcher can
 restore the consumed clean evidence only after safe cleanup. Once writable
 startup is attempted, or if shutdown, detachment or seal integrity is
@@ -101,6 +107,13 @@ sealed state before verification, and it is not an audit trail. An interrupted
 initialization is not resumable. Stale ownership or worktree locks are never
 stolen; inspect the session and containers before manually removing a confirmed
 stale lock.
+
+If guard creation reports an uncertain outcome, Docker may still create the
+named guard after the immediate inspection finds nothing. Preserve both locks,
+the pilot directory and every volume; do not retry or remove a container based
+only on its name. An operator must establish that the original daemon request
+has settled and verify ownership, mounts and graph shutdown before any
+separately reviewed cleanup. A failed graph stop likewise retains the guard.
 
 The read-only volume seal scanner requires the pinned Docker image
 `python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`

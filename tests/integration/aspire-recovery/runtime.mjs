@@ -123,9 +123,9 @@ function inspect(id) {
   return JSON.parse(docker(['container', 'inspect', id]))[0];
 }
 
-function ownedContainer(name, runId) {
+function inspectOwnedContainer(name, runId, inspectContainer = inspect) {
   assert(/^[a-z0-9-]+$/u.test(name), 'expected an Aspire container resource');
-  const container = inspect(name);
+  const container = inspectContainer(name);
   assert(/^[a-f0-9]{64}$/u.test(container.Id), 'expected Docker container ID');
   assert(
     container.Config.Labels?.[ownerLabel] === runId,
@@ -373,6 +373,9 @@ export function createRun({
   const docker = commandDocker;
   const aspire = commandAspire;
   const result = commandResult;
+  const inspect = (id) => JSON.parse(docker(['container', 'inspect', id]))[0];
+  const ownedContainer = (name, runId) =>
+    inspectOwnedContainer(name, runId, inspect);
   if (pilot !== undefined) {
     assert(pilot && typeof pilot === 'object', 'invalid pilot configuration');
     assert(typeof pilot.fresh === 'boolean', 'pilot fresh must be explicit');
@@ -425,6 +428,8 @@ export function createRun({
     assert(!preexisting.has(volume), 'recovery volume already exists');
   const volumes = new Set();
   let guard;
+  let guardWritable = false;
+  let guardCreateUncertain = false;
   let verifiedSeal;
   let cleanupSucceeded = false;
   let scannerUncertain = false;
@@ -493,21 +498,43 @@ export function createRun({
   }
 
   function makePilotGuard(image) {
-    guard = docker([
-      'container',
-      'create',
-      '--pull=never',
-      '--label',
-      'com.mec.pilot-guard=' + guardToken,
-      '--mount',
-      'type=tmpfs,dst=/var/lib/postgresql/data',
-      ...Object.entries(pilotVolumes).flatMap(([role, name]) => [
+    const name = 'mec-pilot-guard-' + guardToken;
+    guardWritable = pilot.fresh && !startSucceeded;
+    guardCreateUncertain = true;
+    try {
+      guard = docker([
+        'container',
+        'create',
+        '--name',
+        name,
+        '--pull=never',
+        '--label',
+        'com.mec.pilot-guard=' + guardToken,
         '--mount',
-        `type=volume,src=${name},dst=/guard/${role},volume-nocopy${pilot.fresh && !startSucceeded ? '' : ',readonly'}`,
-      ]),
-      image,
-    ]);
-    assert(/^[a-f0-9]{64}$/u.test(guard), 'invalid pilot guard container');
+        'type=tmpfs,dst=/var/lib/postgresql/data',
+        ...Object.entries(pilotVolumes).flatMap(([role, volumeName]) => [
+          '--mount',
+          `type=volume,src=${volumeName},dst=/guard/${role},volume-nocopy${guardWritable ? '' : ',readonly'}`,
+        ]),
+        image,
+      ]);
+      assert(/^[a-f0-9]{64}$/u.test(guard), 'invalid pilot guard container');
+    } catch (cause) {
+      let observed = 'unavailable';
+      try {
+        const candidate = inspect(name);
+        observed =
+          candidate.Config.Labels?.['com.mec.pilot-guard'] === guardToken
+            ? 'owned guard observed'
+            : 'foreign guard observed';
+      } catch {
+        // Absence is not proof: the daemon may still complete the create.
+      }
+      throw new Error(
+        `Pilot guard creation uncertain (${observed}); preserve all volumes and locks for forensic recovery; guard name ${name}`,
+        { cause },
+      );
+    }
     const container = inspect(guard);
     assert.equal(container.Config.Labels?.['com.mec.pilot-guard'], guardToken);
     assert(!container.State.Running, 'pilot guard must be stopped');
@@ -518,13 +545,14 @@ export function createRun({
             mount.Type === 'volume' &&
             mount.Name === name &&
             mount.Destination === '/guard/' + role &&
-            mount.RW === (pilot.fresh && !startSucceeded),
+            mount.RW === guardWritable,
         ),
         'wrong pilot guard mount',
       );
       verifyPilotVolume(name, role);
       assertPilotGuardAttachments(attachedTo(name), guard);
     }
+    guardCreateUncertain = false;
     try {
       docker(
         pilotVolumeMarkerCommand(
@@ -550,7 +578,7 @@ export function createRun({
       guard,
       guardToken,
       pilotVolumes,
-      writable: pilot.fresh && !startSucceeded,
+      writable: guardWritable,
       inspectGuard: inspect,
       verifyVolume: verifyPilotVolume,
       attachedTo,
@@ -688,10 +716,18 @@ export function createRun({
         !scannerUncertain,
         'pilot scanner termination or detachment is uncertain; retain all guards and locks for forensic recovery',
       );
+      assert(
+        !guardCreateUncertain,
+        'pilot guard creation is uncertain; retain all guards and locks for forensic recovery',
+      );
       cleanupSucceeded = false;
       startSucceeded = false;
       assertPilotContentTrusted(pilot, 'start', [], Boolean(verifiedSeal));
-      if (pilot) preflightPilotScanner();
+      if (pilot)
+        requirePilotScannerImage(
+          (image) =>
+            execute('docker', ['image', 'inspect', image]).status === 0,
+        );
       if (pendingReplay) {
         gate = await createGate();
         env.MEC_RECOVERY_GATE_ORIGIN = gate.origin;
@@ -790,14 +826,6 @@ export function createRun({
         docker(
           pilotVolumeMarkerCommand(pilotVolumes, id, image, false, 'write'),
         );
-      }
-      if (guard) {
-        assert.equal(
-          inspect(guard).Config.Labels?.['com.mec.pilot-guard'],
-          guardToken,
-        );
-        docker(['container', 'rm', guard]);
-        guard = undefined;
       }
       const urls = {
         storefront: urlFor(resources, 'storefront'),
@@ -1149,6 +1177,10 @@ export function createRun({
         !scannerUncertain,
         'pilot scanner termination or detachment is uncertain; retain all guards and locks for forensic recovery',
       );
+      assert(
+        !guardCreateUncertain,
+        'pilot guard creation is uncertain; retain all guards and locks for forensic recovery',
+      );
       assert(key === pilot.customerHmacKey, 'invalid pilot seal key');
       assertVolumeSeal(manifest);
       preflightPilotScanner();
@@ -1240,7 +1272,8 @@ export function createRun({
           onScannerUncertain,
         });
       } finally {
-        if (guard && !scannerUncertain) removePilotGuard();
+        if (guard && !scannerUncertain && !guardCreateUncertain)
+          removePilotGuard();
       }
     },
     async destroyPilot(confirmation) {
@@ -1251,6 +1284,7 @@ export function createRun({
       assert(
         !launched &&
           !guard &&
+          !guardCreateUncertain &&
           sessions().length === 0 &&
           ownedIds().length === 0,
         'pilot graph must be stopped before destruction',
@@ -1293,6 +1327,10 @@ export function createRun({
         assert(
           !scannerUncertain,
           'pilot scanner termination or detachment is uncertain; retain all guards and locks for forensic recovery',
+        );
+        assert(
+          !guardCreateUncertain,
+          'pilot guard creation is uncertain; retain all guards and locks for forensic recovery',
         );
         if (launchUncertain) reconcileLaunch();
         if (launched) {
