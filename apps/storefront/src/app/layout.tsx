@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import './catalog/catalog.css';
 import './cart/cart.css';
 import './checkout/checkout.css';
 

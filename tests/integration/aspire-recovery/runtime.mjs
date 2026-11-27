@@ -363,6 +363,7 @@ export function createRun({
   customerHmacKey,
   pendingReplay = false,
   adminPassword = randomBytes(32).toString('hex'),
+  diagnostics,
   pilot,
   commandExecute = execute,
   commandDocker = docker,
@@ -413,6 +414,7 @@ export function createRun({
     MEC_DEMO_MOCK_TRANSACTION_READER:
       pilot?.mockReader ?? randomBytes(32).toString('hex'),
     MEC_RECOVERY_RUN_ID: id,
+    ...(diagnostics ? { MEC_PILOT_DIAGNOSTICS_ENABLED: '1' } : {}),
     MEC_PILOT_OWNER: pilot?.owner,
     MEC_PILOT_RESUME: pilot ? (pilot.fresh ? '0' : '1') : undefined,
     MEC_PILOT_SECRET: pilot?.appSecret,

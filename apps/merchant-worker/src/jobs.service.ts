@@ -1,4 +1,10 @@
 import {
+  closePilotDiagnostics,
+  purgePilotDiagnostics,
+  recordPilotDiagnostic,
+  startPilotDiagnostics,
+} from '@mec/config';
+import {
   Injectable,
   OnApplicationShutdown,
   OnModuleInit,
@@ -12,6 +18,8 @@ import { propagation, ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api';
 
 const notificationQueueName = 'merchant-business-notifications';
 const redisCommandTimeoutMs = 2500;
+const diagnosticsPurgeIntervalMs = 60 * 60 * 1000;
+const diagnosticsPurgeBatchLimit = 100;
 const redisOptions = {
   maxRetriesPerRequest: null,
   connectTimeout: 2000,
@@ -25,6 +33,7 @@ type Delivery = {
   order_id: string;
   occurred_at: Date;
   lease_id: string;
+  attempt_count: number;
   traceparent: string | null;
 };
 type NotificationData = {
@@ -87,6 +96,8 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private readonly apiTimers: NodeJS.Timeout[] = [];
   private polling = false;
   private readonly apiPolling = new Set<string>();
+  private diagnosticsPurge: Promise<void> | undefined;
+  private diagnosticsStopping = false;
 
   constructor() {
     const databaseUrl = process.env.MERCHANT_DATABASE_URL;
@@ -126,6 +137,16 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   }
 
   onModuleInit(): void {
+    startPilotDiagnostics();
+    if (process.env.MEC_PILOT_DIAGNOSTICS_PURGE === '1') {
+      this.startDiagnosticsPurge();
+      this.apiTimers.push(
+        setInterval(
+          () => this.startDiagnosticsPurge(),
+          diagnosticsPurgeIntervalMs,
+        ).unref(),
+      );
+    }
     if (this.pool) {
       this.timer = setInterval(() => void this.pollOutbox(), this.pollingMs);
       this.timer.unref();
@@ -207,7 +228,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
           attempt_count = d.attempt_count + 1, updated_at = statement_timestamp()
       FROM candidate c, merchant.business_events e
       WHERE d.event_id = c.event_id AND e.id = d.event_id
-      RETURNING e.id AS event_id, e.event_type, e.order_id, e.occurred_at, d.lease_id, e.traceparent`,
+      RETURNING e.id AS event_id, e.event_type, e.order_id, e.occurred_at, d.lease_id, e.traceparent, d.attempt_count`,
       [eventId],
     );
     const event = claimed.rows[0];
@@ -243,6 +264,18 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
 
   private async processClaimedNotification(event: Delivery): Promise<void> {
     if (!this.pool) return;
+    const started = performance.now();
+    try {
+      recordPilotDiagnostic({
+        source: 'worker',
+        event: 'worker.job.started',
+        job: 'notification',
+        eventId: event.event_id,
+        attempt: event.attempt_count,
+      });
+    } catch {
+      // Diagnostics must not affect delivery.
+    }
     try {
       const complete = await this.processNotification(event);
       if (complete) {
@@ -253,10 +286,46 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
            WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2`,
           [event.event_id, event.lease_id],
         );
+        try {
+          recordPilotDiagnostic({
+            source: 'worker',
+            event: 'worker.job.completed',
+            job: 'notification',
+            eventId: event.event_id,
+            attempt: event.attempt_count,
+            durationMs: Math.round(performance.now() - started),
+          });
+        } catch {
+          // Diagnostics must not affect delivery.
+        }
       } else {
+        try {
+          recordPilotDiagnostic({
+            source: 'worker',
+            event: 'worker.job.failed',
+            job: 'notification',
+            eventId: event.event_id,
+            attempt: event.attempt_count,
+            durationMs: Math.round(performance.now() - started),
+          });
+        } catch {
+          // Diagnostics must not affect delivery.
+        }
         await this.retryDelivery(event);
       }
     } catch {
+      try {
+        recordPilotDiagnostic({
+          source: 'worker',
+          event: 'worker.job.failed',
+          job: 'notification',
+          eventId: event.event_id,
+          attempt: event.attempt_count,
+          durationMs: Math.round(performance.now() - started),
+        });
+      } catch {
+        // Diagnostics must not affect delivery.
+      }
       await this.retryDelivery(event);
     }
   }
@@ -370,6 +439,18 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private async pollApiJob(path: string): Promise<void> {
     if (this.apiPolling.has(path)) return;
     this.apiPolling.add(path);
+    const job =
+      path === '/internal/v1/orders/jobs/expiry' ? 'expiry' : 'reconciliation';
+    const started = performance.now();
+    try {
+      recordPilotDiagnostic({
+        source: 'worker',
+        event: 'worker.job.started',
+        job,
+      });
+    } catch {
+      // Diagnostics must not affect the job.
+    }
     try {
       const response = await fetch(new URL(path, this.apiBase), {
         method: 'POST',
@@ -382,14 +463,77 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
         redirect: 'error',
       });
       await response.body?.cancel();
+      try {
+        recordPilotDiagnostic({
+          source: 'worker',
+          event: response.ok ? 'worker.job.completed' : 'worker.job.failed',
+          job,
+          durationMs: Math.round(performance.now() - started),
+          ...(!response.ok ? { statusCode: response.status } : {}),
+        });
+      } catch {
+        // Diagnostics must not affect the job.
+      }
     } catch {
+      try {
+        recordPilotDiagnostic({
+          source: 'worker',
+          event: 'worker.job.failed',
+          job,
+          durationMs: Math.round(performance.now() - started),
+        });
+      } catch {
+        // Diagnostics must not affect the job.
+      }
       // The next poll resumes from the database.
     } finally {
       this.apiPolling.delete(path);
     }
   }
 
+  private startDiagnosticsPurge(): void {
+    if (this.diagnosticsPurge) {
+      this.warnDiagnosticsPurge(
+        'Pilot diagnostics purge still running; tick skipped',
+      );
+      return;
+    }
+    this.diagnosticsPurge = this.runDiagnosticsPurge().finally(() => {
+      this.diagnosticsPurge = undefined;
+    });
+  }
+
+  private async runDiagnosticsPurge(): Promise<void> {
+    try {
+      const url = process.env.MERCHANT_DATABASE_URL;
+      if (!url) throw new Error('Missing database URL');
+      for (let batch = 0; batch < diagnosticsPurgeBatchLimit; batch++) {
+        if (this.diagnosticsStopping) return;
+        const { deleted, remaining } = await purgePilotDiagnostics(url);
+        if (deleted < 1000 || batch === diagnosticsPurgeBatchLimit - 1) {
+          this.warnDiagnosticsPurge(
+            remaining
+              ? 'Pilot diagnostics purge completed; retention backlog remains'
+              : 'Pilot diagnostics purge completed; no expired rows observed',
+          );
+          return;
+        }
+      }
+    } catch {
+      this.warnDiagnosticsPurge('Pilot diagnostics purge failed');
+    }
+  }
+
+  private warnDiagnosticsPurge(message: string): void {
+    try {
+      console.warn(message);
+    } catch {
+      // Reporting must not affect worker operations.
+    }
+  }
+
   async onApplicationShutdown(): Promise<void> {
+    this.diagnosticsStopping = true;
     clearInterval(this.timer);
     for (const timer of this.apiTimers) clearInterval(timer);
     try {
@@ -401,7 +545,12 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
       try {
         await this.businessQueue?.close();
       } finally {
-        await this.pool?.end();
+        try {
+          await this.pool?.end();
+        } finally {
+          await this.diagnosticsPurge;
+          await closePilotDiagnostics();
+        }
       }
     }
   }
