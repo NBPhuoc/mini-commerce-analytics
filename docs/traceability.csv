@@ -21,9 +21,9 @@ FR-02,FR-02.D,S12,ADR-02,T03,M1,integration,,planned,,
 FR-02,FR-02.D,S12,ADR-02,T43,M1,integration,,planned,,
 FR-02,FR-02.D,S12,ADR-02,T57,M1,integration,,planned,,
 FR-03,FR-03.A,S12,ADR-03,T30,M2,integration,tests/integration/m2-skus/run.mjs,pass,docs/evidence/m2.md,
-FR-03,FR-03.A,S12,ADR-03,T56,M2,integration,,planned,,
+FR-03,FR-03.A,S12,ADR-03,T56,M2,integration,tests/integration/m2-skus/run.mjs,passed,docs/evidence/m6.md,Validated canonical code and normalized attribute duplicates with unchanged rejected state.
 FR-03,FR-03.B,S12,ADR-03,T04,M2,integration,,planned,,
-FR-03,FR-03.B,S12,ADR-03,T56,M2,integration,,planned,,
+FR-03,FR-03.B,S12,ADR-03,T56,M2,integration,tests/integration/m2-products/run.mjs,passed,docs/evidence/m6.md,Verified inactive category and missing media or active SKU block activation.
 FR-03,FR-03.C,S12,ADR-03,T30,M2,integration,,planned,,
 FR-03,FR-03.C,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-03,FR-03.D,S12,ADR-03,T03,M2,integration,,planned,,
@@ -186,7 +186,7 @@ FR-13,FR-13.C,S12,ADR-08,T40,M5,integration,tests/integration/m5-live/run.mjs,pa
 FR-13,FR-13.C,S12,ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
 FR-13,FR-13.D,S12,ADR-08,T38,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 FR-13,FR-13.D,S12,ADR-08,T62,M5,integration,,planned,,
-FR-13,FR-13.D,S12,ADR-08,AX-06,M5,integration,,planned,,
+FR-13,FR-13.D,S12,ADR-08,AX-06,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Real Dagster extraction could not reach the synthetic source and preserved the prior stale cutoff and amounts.
 FR-13,FR-13.E,S12,ADR-08,T38,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 FR-13,FR-13.E,S12,ADR-08,T62,M5,integration,,planned,,
 FR-13,FR-13.F,S12,ADR-08,T39,M5,integration,,planned,,
@@ -203,7 +203,7 @@ FR-14,FR-14.A,S12,ADR-08,T41,M5,integration,data/dbt/tests/integration/s05_fixtu
 FR-14,FR-14.A,S12,ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
 FR-14,FR-14.B,S12,ADR-08,T38,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 FR-14,FR-14.B,S12,ADR-08,T61,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.
-FR-14,FR-14.B,S12,ADR-08,AX-06,M5,integration,,planned,,
+FR-14,FR-14.B,S12,ADR-08,AX-06,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Previous version and cutoff stayed visible after a source outage. Independent CSV observations each matched one version.
 FR-14,FR-14.C,S12,ADR-08,T43,M5,integration,,planned,,
 FR-14,FR-14.C,S12,ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
 FR-14,FR-14.D,S12,ADR-08,T42,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
@@ -478,7 +478,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06/S12,,T53,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 ,,S06/S12,,T54,M1–6,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Concurrent approval and retry kept one active attempt. Authenticated recovery and repeated confirmation produced one full refund and definitive failure alone permitted retry.
 ,,S06/S12,,T55,M1–6,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
-,,S06/S12,,T56,M1–6,integration,,planned,,
+,,S06/S12,,T56,M1–6,integration,tests/integration/m2-skus/run.mjs,planned,docs/evidence/m6.md,All three catalog boundary runners and positive-fee checkout passed. Other S10 field groups remain separately scoped.
 ,,S06/S12,,T57,M1–6,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Pinned PostgreSQL role union expiry and inaccessible cancellation with separate foreign address and cart reset revoked sessions last Admin and scenario token cases.
 ,,S06/S12,,T58,M1–6,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 ,,S06/S12,,T59,M1–6,integration,,planned,,
@@ -528,7 +528,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,A07,,AX-03,M1–6,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,An order committed while Redis was down. PostgreSQL fallback and real BullMQ recovery shared one notification and left order audit and stock unchanged.
 ,,A07,,AX-04,M1–6,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Real refresh race produced one rotation and reuse revoked the family. Concurrent demotion retained one Admin and immediate lock and reset revoked access.
 ,,A07,,AX-05,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Actual source revision committed in a candidate before process exit and did not advance the served BI. Overlap blocked. SP-02 verified equal timestamps and concurrent revision order.
-,,A07,,AX-06,M1–6,integration,,planned,,
+,,A07,,AX-06,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Atomic PostgreSQL multi-view switch and exact CSV pin. Persistent Full retained stale version during unavailable source and rejected SKU filters for Orders JSON and CSV.
 ,,A07,,AX-07,M1–6,integration,tests/integration/m4-provider-dispatch/run.mjs,passed,docs/evidence/m6.md,Verifier covered key rotation and skew. Mounted callback and live jobs covered lost response scoped identities and outage without a separate gateway.
 ,,A07,,AX-08,M1–6,integration,tests/integration/aspire-recovery/run.mjs,passed,docs/evidence/m6.md,Isolated Full restored signed pending delivery with physical database/object storage and published exact cash; independent rollback matched.
 ,,A07,,AX-09,M1–6,integration,tests/integration/merchant-db/run.mjs,planned,docs/evidence/m6-retention.md,Migration and fixture retention verified. Pilot retention and privacy enforcement open.

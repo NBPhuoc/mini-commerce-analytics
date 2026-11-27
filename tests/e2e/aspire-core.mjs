@@ -34,7 +34,12 @@ assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
 const scheduled = suite === 'm5-scheduled';
 const load = suite === 'm6-load';
 const pg26 = suite === 'm6-pg26';
-const full = suite === 'm5-full' || scheduled || load || pg26;
+const full =
+  suite === 'm5-full' ||
+  scheduled ||
+  load ||
+  pg26 ||
+  (suite === 'm4-returns' && process.argv[3] === '--full');
 const tester = ['m4-exceptions', 'm4-expiry', 'm6-pg26'].includes(suite);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const appHost = fileURLToPath(
