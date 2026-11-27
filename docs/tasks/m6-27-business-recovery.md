@@ -49,6 +49,58 @@ business-digest and authorization coverage, O-11 and seven-day retention
 acceptance remain open, including the currently disabled Windows purge. This
 implementation does not close the production or release acceptance gates above.
 
+### Issue #27 · Windows archive-pruning assessment
+
+Pruning remains disabled on Windows in `scripts/pilot/schedule.mjs`: both
+temporary hard-link cleanup and aged-entry deletion are gated on
+`process.platform !== 'win32'`. This is intentional, not a missing date filter.
+`scripts/pilot/durability.mjs::syncDirectory` only checks that the target is a
+directory on Windows; it does not flush directory-entry changes. The recovery
+runbook therefore prohibits automatic pruning until a supported namespace
+durability barrier or alternative publication protocol is established and
+verified on the actual filesystem and failure model.
+
+The current inventory gives a useful starting boundary but not permission to
+delete:
+
+- `scripts/pilot/schedule.mjs::owned` requires an absolute canonical private
+  directory and the exact `.pilot-owner`; `inventory` accepts only daily
+  archive, attempt and journaled temporary names, rejects unknown/future and
+  symlink entries, validates archive checksums and owner markers, and checks
+  temporary hard-link identity against its daily archive. The Windows ACL
+  verifier rejects symbolic links and permits only the current user and
+  SYSTEM. These checks do not prove junction/reparse behavior against every
+  Windows filesystem or a concurrent privileged actor.
+- The seven-day policy is UTC day-based: retain today and the preceding six
+  dates; only dates strictly before `today - 6 * DAY` are candidates. Current
+  Windows code does not prune those candidates. The virtual retention fixture
+  and scheduler tests do not establish seven real days of backups or Windows
+  power-loss durability.
+- The held `.pilot-lock` serializes cooperating scheduler instances. In the
+  aged-entry deletion path, the code checks the lock and re-runs a path-based
+  regular-file/privacy check before `unlink`, but does not bind that unlink
+  atomically to the previously validated file identity. Temporary hard-link
+  cleanup in `inventory` does not repeat the lock or identity check immediately
+  before its `unlink`. Both operations are disabled on Windows; neither path
+  excludes a same-user or privileged replacement race by itself.
+- Archive parsing/checksums and marker equality establish structural integrity,
+  not successful restore viability. The inventory does not retain a known-good
+  restore receipt or prove that another viable recovery archive remains after
+  deletion.
+
+Do not enable Windows pruning from a platform switch or the synthetic
+seven-day test. A separately reviewed implementation needs all of these gates:
+prove publication and deletion namespace durability for the target Windows
+filesystem/failure model; select only exact owned archive/attempt names after
+full inventory validation with handle-based no-follow checks that reject
+junctions/reparse points; establish stable file identity through deletion or
+otherwise fail closed on replacement; verify archive freshness and UTC boundary;
+and preserve at least one independently restore-verified recovery point (with
+restore evidence durable before any older candidate is removed). If any gate
+cannot be proved, keep pruning disabled, preserve archives, hard links, locks
+and volumes, and alert/monitor free space. This assessment does not authorize
+manual deletion and does not close seven-day retention acceptance.
+
 ### IPC stop review · 27 November 2026
 
 At merge `1c6d88d`, the uncommitted IPC listener was reviewed but not
