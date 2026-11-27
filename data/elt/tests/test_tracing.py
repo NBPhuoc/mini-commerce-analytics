@@ -19,6 +19,7 @@ class Capture(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+
 class Reject(BaseHTTPRequestHandler):
     def do_POST(self):
         self.rfile.read(int(self.headers["Content-Length"]))

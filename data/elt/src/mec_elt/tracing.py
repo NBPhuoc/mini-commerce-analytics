@@ -62,9 +62,7 @@ def emit_snapshot_span(snapshot, dagster_run_id: str | None) -> None:
                     (snapshot.since_revision or 0, snapshot.cutoff_revision, 100),
                 ).fetchall()
                 links = [
-                    link
-                    for revision, value in rows
-                    if (link := _link(value, revision)) is not None
+                    link for revision, value in rows if (link := _link(value, revision)) is not None
                 ]
         except Exception:
             pass
@@ -92,11 +90,12 @@ def emit_snapshot_span(snapshot, dagster_run_id: str | None) -> None:
                 )
             )
         )
-        exporter_logger = logging.getLogger(
-            "opentelemetry.exporter.otlp.proto.http.trace_exporter"
-        )
+        exporter_logger = logging.getLogger("opentelemetry.exporter.otlp.proto.http.trace_exporter")
         thread_id = get_ident()
-        suppress_current_thread = lambda record: record.thread != thread_id
+
+        def suppress_current_thread(record):
+            return record.thread != thread_id
+
         exporter_logger.addFilter(suppress_current_thread)
         try:
             try:

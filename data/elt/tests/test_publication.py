@@ -67,7 +67,6 @@ def database():
         conn.execute("DROP ROLE analytics_publisher")
 
 
-
 def controls(difference=0):
     return [ControlComparison("orders", 1, 1 - difference, difference, True)]
 
@@ -101,9 +100,7 @@ def test_atomic_publication_and_failed_quality_preserve_last_good(database):
             comparisons=controls(),
         )
     assert database.execute("SELECT marker FROM published.orders").fetchone() == ("first",)
-    assert database.execute(
-        "SELECT current_version FROM published.status"
-    ).fetchone() == ("run-1",)
+    assert database.execute("SELECT current_version FROM published.status").fetchone() == ("run-1",)
 
     second = publish_run(database, "run-2", 2)
     assert second.version == "run-2"
@@ -113,7 +110,9 @@ def test_atomic_publication_and_failed_quality_preserve_last_good(database):
         publish_run(database, "run-3", 3, difference=1)
 
     assert database.execute("SELECT marker FROM published.orders").fetchone() == ("second",)
-    state = database.execute("SELECT current_version, stale, last_error FROM published.status").fetchone()
+    state = database.execute(
+        "SELECT current_version, stale, last_error FROM published.status"
+    ).fetchone()
     assert state == ("run-2", True, "critical_control_mismatch")
 
 
@@ -169,7 +168,9 @@ def test_same_revision_new_snapshot_advances_freshness(database):
         comparisons=controls(),
     )
     assert later.version == "new-snapshot"
-    assert database.execute("SELECT current_version FROM published.status").fetchone() == ("new-snapshot",)
+    assert database.execute("SELECT current_version FROM published.status").fetchone() == (
+        "new-snapshot",
+    )
 
 
 def test_advisory_lease_allows_only_one_active_publisher(database):
