@@ -23,6 +23,7 @@ import {
 } from './ownership.mjs';
 import { failureDiagnostic } from './diagnostics.mjs';
 import { paymentDiagnostic } from './payment-diagnostic.mjs';
+import { inventoryDiagnostic } from './inventory-diagnostic.mjs';
 import {
   deliveryBaselines,
   pipelineDiagnostic,
@@ -451,10 +452,12 @@ try {
     );
     const deadline = Date.now() + 30000;
     let matched = false;
+    let lastLogs;
     do {
       stage = 'inventory alert log inspection';
+      lastLogs = logs('merchant-api');
       matched = inspectLogs(
-        logs('merchant-api'),
+        lastLogs,
         {
           event: 'inventory.invariant_violation',
           sku_id: sku.id,
@@ -464,6 +467,14 @@ try {
       );
       if (!matched) await wait(500);
     } while (!matched && Date.now() < deadline);
+    if (!matched && !cancellation.signal.aborted)
+      emit(
+        inventoryDiagnostic(lastLogs, sku.id, correlation, [
+          canary,
+          staff.accessToken,
+          ctx.adminPassword,
+        ]),
+      );
     stage = 'inventory alert deadline';
     assert(matched, 'Missing correlated inventory invariant resource log');
     stage = 'inventory rollback';

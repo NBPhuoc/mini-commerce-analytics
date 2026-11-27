@@ -164,6 +164,19 @@ export function safeOutput(event) {
     })}`;
   }
   if (
+    hasKeys(event, ['type', 'event', 'sku', 'correlation']) &&
+    event.type === 'inventory' &&
+    [event.event, event.sku, event.correlation].every((value) =>
+      ['observed', 'not-observed', 'unavailable'].includes(value),
+    )
+  ) {
+    return `M6_ALERT_INVENTORY_DIAGNOSTIC ${JSON.stringify({
+      event: event.event,
+      sku: event.sku,
+      correlation: event.correlation,
+    })}`;
+  }
+  if (
     hasKeys(event, ['type', 'safe']) &&
     event.type === 'cleanup' &&
     typeof event.safe === 'boolean'

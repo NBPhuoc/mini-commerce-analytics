@@ -14,6 +14,16 @@ assertions. The inventory invariant stage covers fault injection; restoration
 errors may retain the preceding stage. A stage does not establish the cause.
 No response values, identifiers, logs or assertion details are emitted.
 
+At the inventory alert deadline, a fixed-schema diagnostic checks the final
+bounded merchant-api log tail for the inventory event, that event with the
+fixture SKU, and that event with the fixture correlation ID. Each check uses
+the existing structured matcher and redaction validation. Old unrelated events,
+different records, unrecognized envelopes, and rolling tails limit these
+observations: `not-observed` is not proof of absence, and partial matches do not
+prove the injected request produced an alert. Invalid JSON or secret-bearing logs
+fail at inspection before the deadline diagnostic. No identifiers, raw logs or
+errors are emitted; the existing exact-match pass criterion is unchanged.
+
 At the pipeline alert deadline the wrapper also reports a fixed-schema snapshot:
 the exact injected run's persisted status, failure-delivery sensor state and
 latest tick relative to injection, and independently observed correlated alerts
