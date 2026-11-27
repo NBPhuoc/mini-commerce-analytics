@@ -15,7 +15,7 @@ FR-02,FR-02.A,S12,ADR-02,T02,M1,integration,,planned,,
 FR-02,FR-02.A,S12,ADR-02,T30,M1,integration,,planned,,
 FR-02,FR-02.A,S12,ADR-02,T56,M1,integration,,planned,,
 FR-02,FR-02.B,S12,ADR-02,T03,M1,integration,,planned,,
-FR-02,FR-02.C,S12,ADR-02,T48,M1,integration,,planned,,
+FR-02,FR-02.C,S12,ADR-02,T48,M1,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-02,FR-02.C,S12,ADR-02,T56,M1,integration,,planned,,
 FR-02,FR-02.D,S12,ADR-02,T03,M1,integration,,planned,,
 FR-02,FR-02.D,S12,ADR-02,T43,M1,integration,,planned,,
@@ -25,35 +25,35 @@ FR-03,FR-03.A,S12,ADR-03,T56,M2,integration,,planned,,
 FR-03,FR-03.B,S12,ADR-03,T04,M2,integration,,planned,,
 FR-03,FR-03.B,S12,ADR-03,T56,M2,integration,,planned,,
 FR-03,FR-03.C,S12,ADR-03,T30,M2,integration,,planned,,
-FR-03,FR-03.C,S12,ADR-03,T58,M2,integration,,planned,,
+FR-03,FR-03.C,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-03,FR-03.D,S12,ADR-03,T03,M2,integration,,planned,,
 FR-03,FR-03.D,S12,ADR-03,T43,M2,integration,,planned,,
 FR-03,FR-03.E,S12,ADR-03,T05,M2,integration,,planned,,
 FR-03,FR-03.E,S12,ADR-03,T21,M2,integration,,planned,,
-FR-03,FR-03.E,S12,ADR-03,T58,M2,integration,,planned,,
+FR-03,FR-03.E,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-04,FR-04.A,S12,ADR-03,T05,M2,integration,tests/integration/m2-discovery/run.mjs,pass,docs/evidence/m2.md,
-FR-04,FR-04.A,S12,ADR-03,T58,M2,integration,,planned,,
+FR-04,FR-04.A,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-04,FR-04.B,S12,ADR-03,T04,M2,integration,,planned,,
-FR-04,FR-04.B,S12,ADR-03,T58,M2,integration,,planned,,
+FR-04,FR-04.B,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-04,FR-04.C,S12,ADR-03,T04,M2,integration,,planned,,
 FR-04,FR-04.C,S12,ADR-03,T56,M2,integration,,planned,,
 FR-04,FR-04.D,S12,ADR-03,T05,M2,integration,,planned,,
-FR-04,FR-04.D,S12,ADR-03,T58,M2,integration,,planned,,
+FR-04,FR-04.D,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-05,FR-05.A,S12,ADR-04,T06,M3,integration,,planned,,
-FR-05,FR-05.A,S12,ADR-04,T47,M3,integration,,planned,,
+FR-05,FR-05.A,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
 FR-05,FR-05.B,S12,ADR-04,T06,M3,integration,tests/e2e/m3/cart.mjs,pass,docs/evidence/m3.md,
-FR-05,FR-05.B,S12,ADR-04,T47,M3,integration,,planned,,
+FR-05,FR-05.B,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
 FR-05,FR-05.C,S12,ADR-04,T04,M3,integration,,planned,,
 FR-05,FR-05.C,S12,ADR-04,T07,M3,integration,,planned,,
-FR-05,FR-05.C,S12,ADR-04,T47,M3,integration,,planned,,
+FR-05,FR-05.C,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
 FR-05,FR-05.D,S12,ADR-04,T07,M3,integration,,planned,,
 FR-05,FR-05.D,S12,ADR-04,T08,M3,integration,,planned,,
 FR-05,FR-05.D,S12,ADR-04,T09,M3,integration,,planned,,
-FR-05,FR-05.D,S12,ADR-04,T48,M3,integration,,planned,,
+FR-05,FR-05.D,S12,ADR-04,T48,M3,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-06,FR-06.A,S12,ADR-04,T07,M3–4,integration,,planned,,
 FR-06,FR-06.A,S12,ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 FR-06,FR-06.B,S12,ADR-04,T07,M3–4,integration,,planned,,
-FR-06,FR-06.B,S12,ADR-04,T48,M3–4,integration,,planned,,
+FR-06,FR-06.B,S12,ADR-04,T48,M3–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-06,FR-06.C,S12,ADR-04,T03,M3–4,integration,,planned,,
 FR-06,FR-06.C,S12,ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 FR-06,FR-06.D,S12,ADR-04,T10,M3–4,integration,tests/integration/m3-live/cart-quote.mjs,pass,docs/evidence/m3.md,
@@ -165,7 +165,7 @@ FR-11,FR-11.C,S12,ADR-09,T27,M1–5,integration,,planned,,
 FR-11,FR-11.C,S12,ADR-09,T29,M1–5,integration,,planned,,
 FR-11,FR-11.C,S12,ADR-09,T53,M1–5,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-11,FR-11.D,S12,ADR-09,T24,M1–5,integration,,planned,,
-FR-11,FR-11.D,S12,ADR-09,T48,M1–5,integration,,planned,,
+FR-11,FR-11.D,S12,ADR-09,T48,M1–5,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-12,FR-12.A,S12,ADR-09,T26,M1–4,integration,,planned,,
 FR-12,FR-12.A,S12,ADR-09,T59,M1–4,integration,,planned,,
 FR-12,FR-12.A,S12,ADR-09,AX-10,M1–4,integration,tests/integration/m3-order-placement/notification.mjs,passed,docs/evidence/m6.md,Actual worker under restricted role records one UNKNOWN after lost SMTP acknowledgement and duplicate outbox delivery.
@@ -194,8 +194,8 @@ FR-13,FR-13.F,S12,ADR-08,T62,M5,integration,,planned,,
 FR-13,FR-13.G,S12,ADR-08,T37,M5,integration,,planned,,
 FR-13,FR-13.G,S12,ADR-08,T40,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 FR-13,FR-13.G,S12,ADR-08,T61,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.
-FR-13,FR-13.H,S12,ADR-08,T46,M5,integration,,planned,,
-FR-13,FR-13.H,S12,ADR-08,AX-03,M5,integration,,planned,,
+FR-13,FR-13.H,S12,ADR-08,T46,M5,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
+FR-13,FR-13.H,S12,ADR-08,AX-03,M5,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Separate Redis and real BI outages preserved checkout and exact durable business state.
 FR-13,FR-13.I,S12,ADR-08,T41,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
 FR-13,FR-13.I,S12,ADR-08,T60,M5,integration,,planned,,
 FR-13,FR-13.I,S12,ADR-08,T62,M5,integration,,planned,,
@@ -224,30 +224,30 @@ FR-01,,"S06/SPEC-01,10,29,30",ADR-02,T59,M1,integration,,planned,,
 FR-01,,"S06/SPEC-01,10,29,30",ADR-02,AX-04,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Real refresh race produced one rotation and reuse revoked the family. Concurrent demotion retained one Admin and immediate lock and reset revoked access.
 FR-02,,"S06/SPEC-01,14,29",ADR-02,T02,M1,integration,,planned,,
 FR-02,,"S06/SPEC-01,14,29",ADR-02,T03,M1,integration,,planned,,
-FR-02,,"S06/SPEC-01,14,29",ADR-02,T48,M1,integration,,planned,,
+FR-02,,"S06/SPEC-01,14,29",ADR-02,T48,M1,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-02,,"S06/SPEC-01,14,29",ADR-02,T56,M1,integration,,planned,,
 FR-02,,"S06/SPEC-01,14,29",ADR-02,T57,M1,integration,,planned,,
 FR-03,,"S06/SPEC-02,14,29",ADR-03,T03,M2,integration,,planned,,
 FR-03,,"S06/SPEC-02,14,29",ADR-03,T04,M2,integration,,planned,,
 FR-03,,"S06/SPEC-02,14,29",ADR-03,T30,M2,integration,,planned,,
 FR-03,,"S06/SPEC-02,14,29",ADR-03,T56,M2,integration,,planned,,
-FR-03,,"S06/SPEC-02,14,29",ADR-03,T58,M2,integration,,planned,,
+FR-03,,"S06/SPEC-02,14,29",ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-04,,"S06/SPEC-02,05,29",ADR-03,T04,M2,integration,,planned,,
 FR-04,,"S06/SPEC-02,05,29",ADR-03,T05,M2,integration,,planned,,
 FR-04,,"S06/SPEC-02,05,29",ADR-03,T56,M2,integration,,planned,,
-FR-04,,"S06/SPEC-02,05,29",ADR-03,T58,M2,integration,,planned,,
+FR-04,,"S06/SPEC-02,05,29",ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-05,,"S06/SPEC-03,29",ADR-04,T06,M3,integration,,planned,,
 FR-05,,"S06/SPEC-03,29",ADR-04,T07,M3,integration,,planned,,
-FR-05,,"S06/SPEC-03,29",ADR-04,T47,M3,integration,,planned,,
-FR-05,,"S06/SPEC-03,29",ADR-04,T48,M3,integration,,planned,,
+FR-05,,"S06/SPEC-03,29",ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
+FR-05,,"S06/SPEC-03,29",ADR-04,T48,M3,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T07,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T08,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T09,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T10,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T31,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T32,M3–4,integration,,planned,,
-FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T47,M3–4,integration,,planned,,
-FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T48,M3–4,integration,,planned,,
+FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T47,M3–4,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
+FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T48,M3–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,PG-24,M3–4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,PG-27,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
@@ -320,7 +320,7 @@ FR-11,,"S06/SPEC-11,30",ADR-09,T22,M1–5,integration,,planned,,
 FR-11,,"S06/SPEC-11,30",ADR-09,T24,M1–5,integration,,planned,,
 FR-11,,"S06/SPEC-11,30",ADR-09,T27,M1–5,integration,,planned,,
 FR-11,,"S06/SPEC-11,30",ADR-09,T29,M1–5,integration,,planned,,
-FR-11,,"S06/SPEC-11,30",ADR-09,T48,M1–5,integration,,planned,,
+FR-11,,"S06/SPEC-11,30",ADR-09,T48,M1–5,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-11,,"S06/SPEC-11,30",ADR-09,T53,M1–5,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-11,,"S06/SPEC-11,30",ADR-09,T57,M1–5,integration,,planned,,
 FR-12,,"S06/SPEC-12,13,30",ADR-09,T25,M1–4,integration,,planned,,
@@ -334,7 +334,7 @@ FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T37,M5,integration,,planned,,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T38,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T39,M5,integration,,planned,,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T40,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
-FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T46,M5,integration,,planned,,
+FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T46,M5,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T60,M5,integration,,planned,,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T61,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T62,M5,integration,,planned,,
@@ -412,11 +412,11 @@ AT-11,,S06,,T37,M5,integration,,planned,,
 AT-11,,S06,,T38,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 AT-11,,S06,,T39,M5,integration,,planned,,
 AT-11,,S06,,T40,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
-AT-11,,S06,,T46,M5,integration,,planned,,
+AT-11,,S06,,T46,M5,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
 AT-11,,S06,,PG-26,M5,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
 AT-12,,S06,,T26,M4–5,integration,,planned,,
 AT-12,,S06,,T38,M4–5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
-AT-12,,S06,,T46,M4–5,integration,,planned,,
+AT-12,,S06,,T46,M4–5,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
 AT-12,,S06,,PG-23,M4–5,integration,tests/e2e/m6-pg23/run.mjs,passed,docs/evidence/m6.md,Webhook-only 503 preserved independent commerce. Native shared API restart kept the persisted event and ordinary retry settled once.
 AT-13,,S06,,NFR-04,M6,manual,,planned,,
 AT-13,,S06,,NFR-08,M6,manual,,planned,,
@@ -468,9 +468,9 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06/S12,,T43,M1–6,integration,,planned,,
 ,,S06/S12,,T44,M1–6,integration,,planned,,
 ,,S06/S12,,T45,M1–6,integration,,planned,,
-,,S06/S12,,T46,M1–6,integration,,planned,,
-,,S06/S12,,T47,M1–6,integration,,planned,,
-,,S06/S12,,T48,M1–6,integration,,planned,,
+,,S06/S12,,T46,M1–6,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
+,,S06/S12,,T47,M1–6,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
+,,S06/S12,,T48,M1–6,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 ,,S06/S12,,T49,M1–6,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 ,,S06/S12,,T50,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
 ,,S06/S12,,T51,M1–6,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,A pending request blocked handover. Rejection enabled a new request. Replayed approval kept one release one full refund obligation and zero consumption.
@@ -480,7 +480,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06/S12,,T55,M1–6,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
 ,,S06/S12,,T56,M1–6,integration,,planned,,
 ,,S06/S12,,T57,M1–6,integration,,planned,,
-,,S06/S12,,T58,M1–6,integration,,planned,,
+,,S06/S12,,T58,M1–6,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 ,,S06/S12,,T59,M1–6,integration,,planned,,
 ,,S06/S12,,T60,M1–6,integration,,planned,,
 ,,S06/S12,,T61,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.

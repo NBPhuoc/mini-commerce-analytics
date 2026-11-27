@@ -262,3 +262,9 @@ The baseline AX-04 session race and last-Admin guards and AX-07 key rotation and
 BullMQ initially accumulated jobs after a long consumer idle period. The fix at `d24a10f` preserves the enqueue budget and removes it from blocking consumption. Focused Redis and Aspire Full diagnostic `cc4c3c2` both passed again with one notification. [Callback regression](../evidence/m6.md#webhook-and-return-ordering)
 
 GPT-6.1 Terra (high) delivered AX-01's retry at `2dfb1f7`. The lead added a real ordered two-SKU deadlock and kept the independent 40001 rollback guard at `3352f76`. PostgreSQL observed both failed attempts and one authoritative order outcome with exact ledger, audit and outbox. The separate paid cancellation runner reconfirmed T51. [Checkout locks](../evidence/m6.md#ordered-sku-locks-and-checkout-rollback) · [Cancellation](../evidence/m6.md#paid-cancellation-and-receipt-conflict)
+
+GPT-6.1 Terra (medium) delivered T58 at `199630c`. The lead integrated the focused PostgreSQL and live Aspire checks at `56352b6`. Wrong-signature, oversized and ninth-position attempts left every allowed image and public byte unchanged. Both price directions kept stable pagination. [Catalog proof](../evidence/m6.md#catalog-image-and-pagination-boundaries)
+
+GPT-6 Luna (high) delivered T47/T48 at `a0baa4d`. At `fc605af` the actual PostgreSQL fixtures passed correct merge replay and durable quantities, and serialized checkout and a stale cart write without losing the explicitly retried quantity. [Cart proof](../evidence/m6.md#cart-merge-and-checkout-contention)
+
+The T46 BI pause fixture exposed a first-publication no-data gap and a hung existing connection. Fixes `7068c10` and `b34778e` passed Aspire Full diagnostic `ee7c10a`. Reports distinguished no initial data from outage and returned current after publishing. Catalog, checkout, payment and fulfillment stayed available during the outage. [BI outage proof](../evidence/m6.md#checkout-while-bi-is-unavailable)
