@@ -1,13 +1,14 @@
 # M4 #15 signed provider outbox dispatcher
 
-Focused test (run after the Merchant API build):
+Focused tests (run after the Merchant API build):
 
 ```sh
 pnpm --filter @mec/merchant-api build
 node --test tests/integration/m4-provider-dispatch/run.mjs
+node tests/integration/m4-provider-dispatch/tracing.mjs
 ```
 
-The test uses synthetic payloads and a loopback HTTP receiver. It checks exact raw-byte signing/verification, active and retiring receiver keys, freshness and size limits, a real HTTP POST, and the lease-token compare-and-set completion query. It does not claim to exercise PostgreSQL locking or migration/role grants; those remain real-PostgreSQL integration checks.
+The tracing fixture starts and removes its own pinned PostgreSQL container, uses generated credentials, and exercises a real authorized hosted outcome, durable event, signed retry and HTTP receiver using the API tracing middleware. It checks legacy events as well as exact body bytes and span ancestry. It does not exercise merchant settlement or prove provider lookup, ELT or notification tracing.
 
 ## Runtime configuration and lifecycle
 

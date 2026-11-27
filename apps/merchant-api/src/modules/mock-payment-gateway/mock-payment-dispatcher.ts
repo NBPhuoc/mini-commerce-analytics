@@ -5,6 +5,7 @@ import {
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
+import { ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api';
 import type { Pool } from 'pg';
 import { MockPaymentGatewayDatabase } from './mock-payment-gateway.database.js';
 import { createWebhookSignature } from './mock-payment-signature.js';
@@ -22,6 +23,7 @@ type Delivery = {
   payload: string;
   lease_token: string;
   attempts: number;
+  traceparent: string | null;
 };
 
 type DispatcherConfig = {
@@ -136,7 +138,7 @@ export class MockPaymentDispatcher
          FROM candidate c
          JOIN mock_payment.events e ON e.id = c.event_id
          WHERE d.event_id = c.event_id
-         RETURNING d.event_id, e.payload, d.lease_token, d.attempts`,
+         RETURNING d.event_id, e.payload, e.traceparent, d.lease_token, d.attempts`,
         [randomUUID(), LEASE_MS],
       );
       await client.query('COMMIT');
@@ -154,27 +156,58 @@ export class MockPaymentDispatcher
     const body = Buffer.from(delivery.payload, 'utf8');
     if (body.byteLength < 2 || body.byteLength > 65_536) return 400;
     const timestamp = Math.floor(Date.now() / 1000).toString();
-    try {
-      const response = await fetch(config.url, {
-        method: 'POST',
-        redirect: 'manual',
-        headers: {
-          'content-type': 'application/json',
-          'x-mock-key-id': config.keyId,
-          'x-mock-timestamp': timestamp,
-          'x-mock-signature': createWebhookSignature(
-            body,
-            timestamp,
-            config.secret,
-          ),
+    const match = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u.exec(
+      delivery.traceparent ?? '',
+    );
+    const parent = match
+      ? {
+          traceId: match[1]!,
+          spanId: match[2]!,
+          traceFlags: parseInt(match[3]!, 16),
+          isRemote: true,
+        }
+      : null;
+    const parentContext =
+      parent && trace.isSpanContextValid(parent)
+        ? trace.setSpanContext(ROOT_CONTEXT, parent)
+        : ROOT_CONTEXT;
+    return trace
+      .getTracer('merchant-api')
+      .startActiveSpan(
+        'mock-payment.webhook.dispatch',
+        { kind: SpanKind.PRODUCER },
+        parentContext,
+        async (span) => {
+          try {
+            const current = span.spanContext();
+            const traceparent = trace.isSpanContextValid(current)
+              ? `00-${current.traceId}-${current.spanId}-${(current.traceFlags & 0xff).toString(16).padStart(2, '0')}`
+              : null;
+            const response = await fetch(config.url, {
+              method: 'POST',
+              redirect: 'manual',
+              headers: {
+                'content-type': 'application/json',
+                'x-mock-key-id': config.keyId,
+                'x-mock-timestamp': timestamp,
+                'x-mock-signature': createWebhookSignature(
+                  body,
+                  timestamp,
+                  config.secret,
+                ),
+                ...(traceparent ? { traceparent } : {}),
+              },
+              body,
+              signal: AbortSignal.timeout(5_000),
+            });
+            return response.status;
+          } catch {
+            return null;
+          } finally {
+            span.end();
+          }
         },
-        body,
-        signal: AbortSignal.timeout(5_000),
-      });
-      return response.status;
-    } catch {
-      return null;
-    }
+      );
   }
 
   private async finish(

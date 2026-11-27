@@ -1,6 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { Pool, PoolClient } from 'pg';
+import { activeTraceparent } from '../../telemetry.js';
 import { MockPaymentGatewayDatabase } from './mock-payment-gateway.database.js';
 import { ConflictError } from './mock-payment-gateway.service.js';
 
@@ -285,8 +286,8 @@ export class ProviderRefundService {
       version,
     };
     await client.query(
-      'INSERT INTO mock_payment.events (id,transaction_id,payload) VALUES ($1,$2,$3)',
-      [eventId, row.transaction_id, JSON.stringify(event)],
+      'INSERT INTO mock_payment.events (id,transaction_id,payload,traceparent) VALUES ($1,$2,$3,$4)',
+      [eventId, row.transaction_id, JSON.stringify(event), activeTraceparent()],
     );
     await client.query(
       'INSERT INTO mock_payment.deliveries (event_id) VALUES ($1)',

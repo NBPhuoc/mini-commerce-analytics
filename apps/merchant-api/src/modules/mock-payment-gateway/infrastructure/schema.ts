@@ -140,6 +140,7 @@ export const events = mockPayment.table(
     transactionId: id('transaction_id').references(() => transactions.id),
     // Exact UTF-8 JSON to sign on every delivery; never store a capability or PII.
     payload: id('payload'),
+    traceparent: text('traceparent'),
     createdAt: time('created_at').notNull().defaultNow(),
   },
   (t) => [

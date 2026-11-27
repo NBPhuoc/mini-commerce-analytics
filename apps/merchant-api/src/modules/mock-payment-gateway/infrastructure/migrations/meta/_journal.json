@@ -15,6 +15,13 @@
       "when": 1764201600000,
       "tag": "0001_m4_provider",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795753105007,
+      "tag": "0002_provider_traceparent",
+      "breakpoints": true
     }
   ]
 }

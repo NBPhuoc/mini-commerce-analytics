@@ -1,0 +1,1 @@
+ALTER TABLE "mock_payment"."events" ADD COLUMN "traceparent" text;

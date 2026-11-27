@@ -6,6 +6,7 @@ import {
 } from 'node:crypto';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { Pool } from 'pg';
+import { activeTraceparent } from '../../telemetry.js';
 import { MockPaymentGatewayDatabase } from './mock-payment-gateway.database.js';
 
 export type CreateSessionRequest = {
@@ -335,8 +336,8 @@ export class MockPaymentGatewayService {
       };
       const exactBytes = Buffer.from(JSON.stringify(event), 'utf8');
       await client.query(
-        'INSERT INTO mock_payment.events (id, transaction_id, payload) VALUES ($1,$2,$3)',
-        [eventId, tx.id, exactBytes.toString('utf8')],
+        'INSERT INTO mock_payment.events (id, transaction_id, payload, traceparent) VALUES ($1,$2,$3,$4)',
+        [eventId, tx.id, exactBytes.toString('utf8'), activeTraceparent()],
       );
       await client.query(
         'INSERT INTO mock_payment.deliveries (event_id) VALUES ($1)',

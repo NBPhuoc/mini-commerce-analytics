@@ -114,6 +114,10 @@ test('dispatcher posts exact stored payload bytes with a fresh signed timestamp 
               event_id: `evt-${claimCount}`,
               payload,
               lease_token: params[0],
+              traceparent:
+                claimCount === 1
+                  ? '00-00000000000000000000000000000000-2222222222222222-01'
+                  : null,
               attempts: claimCount,
             },
           ],
@@ -142,6 +146,9 @@ test('dispatcher posts exact stored payload bytes with a fresh signed timestamp 
     assert.equal(received.length, 3);
     for (const request of received) {
       assert.deepEqual(request.body, rawBody);
+      assert.equal(request.headers.traceparent, undefined);
+      assert.equal(request.headers.tracestate, undefined);
+      assert.equal(request.headers.baggage, undefined);
       const timestamp = request.headers['x-mock-timestamp'];
       assert.equal(request.headers['x-mock-key-id'], 'test-key');
       assert.equal(
