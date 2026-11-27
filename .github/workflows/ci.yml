@@ -44,7 +44,7 @@ jobs:
         working-directory: data
       - run: uv audit --locked
         working-directory: data
-      - run: uv run --locked --package mec-elt --group dev ruff check elt && uv run --locked --package mec-elt --group dev ruff format --check elt && uv run --locked --package mec-elt --group dev pytest elt/tests
+      - run: uv run --locked --package mec-elt --group dev ruff check --config elt/pyproject.toml elt ../tests/integration/retention/test_dagster_ticks.py && uv run --locked --package mec-elt --group dev ruff format --check --config elt/pyproject.toml elt ../tests/integration/retention/test_dagster_ticks.py && uv run --locked --package mec-elt --group dev pytest -c elt/pyproject.toml elt/tests ../tests/integration/retention/test_dagster_ticks.py
         working-directory: data
       - run: uv run --locked --package mec-elt dagster definitions validate -d elt/src -m mec_elt.definitions
         working-directory: data
