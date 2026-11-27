@@ -34,3 +34,39 @@ During restore the target's Dagster processes and Metabase are stopped. After th
 The source capture stops the fixture's merchant worker and API, Dagster daemon, web and code containers, and Metabase. It checks the owned Aspire session and container identities, waits for database clients to drain, captures the business snapshot, database dumps and private objects, then checks the stopped resources and database clients again. PostgreSQL and RustFS stay available. It resumes the attempted resources and requires the graph to become ready; a failed capture or resume fails the drill. The relay remains held for the pending signed event.
 
 The coordination applies to the dedicated synthetic graph. Pilot scheduling and retention require separate evidence. Fixture RPO is the conservative interval from before capture to the simulated incident. RTO runs from the incident to verified target readiness. Independent rollback and cleanup follow the measurement.
+
+## Isolated pilot archive and independent restore
+
+This is a synthetic fixture, not a production backup service. Use a dedicated
+worktree, the pinned tools, Docker Linux containers, sufficient disk space and
+no active AppHost in that worktree. Install with `pnpm install --offline
+--frozen-lockfile`, restore the AppHost and build as above. Create a new private
+absolute archive-parent directory outside the repository. Generate a 32-byte
+random value as lowercase hex in the process environment as
+`MEC_PILOT_ADMIN_PASSWORD`; do not print, commit or persist it. Then run:
+
+```sh
+node scripts/pilot/run.mjs --isolated-pilot --archive-parent <absolute-new-directory> --once
+node scripts/pilot/verify-restore.mjs --isolated-fixture --archive <absolute-daily-archive>
+```
+
+The first command creates an owned child directory, seeds a synthetic Full
+graph, captures all catalog image objects with the database and metadata dumps
+after quiescing its writers, verifies the archive, resumes and cleans up its
+own graph. The second validates checksums before starting a fresh owned graph,
+restores into it, checks role/marker isolation, service metadata and every
+catalog image through private storage and the Storefront, then cleans up its
+own graph. It does not verify a business snapshot, pending callback replay,
+analytics reconciliation or a Metabase login. Keep the archive restricted;
+checksums detect corruption, not malicious substitution.
+
+Without `--once`, the process supervises a UTC daily schedule and reports
+failures to stderr; monitor it and alert on failure. Each invocation creates a
+new child and a fresh synthetic graph. Restart does **not** resume the prior
+graph or archive directory, so this launcher does not establish continuous
+seven-day retention across process restarts. It is not an OS scheduled task.
+Inspect an owned `.pilot-lock` and partial archive before any manual recovery;
+never remove locks or resources belonging to another run. A supervisor exit
+cleans up its fixture; preserve the archive separately. See
+[pilot evidence](../evidence/m6-retention.md#isolated-persistent-pilot) for the
+executed scope and remaining acceptance gaps.
