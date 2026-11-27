@@ -199,7 +199,12 @@ await withJourneyDiagnostics(async (stage) => {
       'Expired protected request',
     );
     assert.equal((await expiredRefresh).status(), 401, 'Expired refresh');
-    await expiryShopper.getByRole('status').waitFor();
+    await expiryShopper
+      .getByRole('status')
+      .filter({
+        hasText: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+      })
+      .waitFor();
     await expiryShopper
       .getByRole('heading', { name: 'Đăng nhập', exact: true })
       .waitFor();

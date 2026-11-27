@@ -5,6 +5,7 @@ import { relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { startupDiagnostics } from './m1/startup-diagnostics.mjs';
+import { parseM1Owner } from './m1-owner.mjs';
 
 const suites = {
   m1: ['tests/e2e/m1/live.mjs'],
@@ -53,9 +54,8 @@ const env = {
   ...process.env,
   APP_PROFILE: full ? 'full' : 'core',
   MEC_S3_VOLUME: volume,
-  MEC_TEST_MEMORY_STORAGE: pg26
-    ? '1'
-    : (process.env.MEC_TEST_MEMORY_STORAGE ?? '1'),
+  MEC_TEST_MEMORY_STORAGE:
+    pg26 || suite === 'm1' ? '1' : (process.env.MEC_TEST_MEMORY_STORAGE ?? '1'),
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
   MEC_PROXY_TEST_JWT_KEY:
     suite === 'm6-proxy' ? randomBytes(32).toString('hex') : '',
@@ -236,6 +236,20 @@ try {
     assert(['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname));
     return address.origin;
   };
+  let m1Postgres;
+  if (suite === 'm1') {
+    const name = resources.get('oltp-postgres')?.name;
+    assert(typeof name === 'string' && /^[a-z0-9][a-z0-9_.-]+$/iu.test(name));
+    m1Postgres = parseM1Owner(
+      run('docker', [
+        'inspect',
+        '--format',
+        '{{.Id}} {{.State.Running}} {{index .Config.Labels "com.mec.m1-run"}}',
+        name,
+      ]),
+      volume.slice(-24),
+    );
+  }
   const browserEnv = {
     ...env,
     STOREFRONT_BASE_URL: origin('storefront'),
@@ -244,6 +258,9 @@ try {
     MAILPIT_BASE_URL: origin('mailpit'),
     M2_STAFF_EMAIL: 'admin@example.test',
     M2_STAFF_PASSWORD: env.MEC_DEMO_ADMIN_PASSWORD,
+    ...(m1Postgres
+      ? { MEC_M1_POSTGRES_ID: m1Postgres, MEC_M1_RUN_ID: volume.slice(-24) }
+      : {}),
     ...(['m4-browser', 'm4-returns'].includes(suite)
       ? { MEC_COMMERCE_FIXTURE_QUANTITY: '2' }
       : {}),

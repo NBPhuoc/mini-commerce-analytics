@@ -92,6 +92,11 @@ if (
 const pg26RunId = /^mec-rustfs-m6-pg26-([0-9a-f]{24})$/u.exec(
   process.env.MEC_S3_VOLUME ?? '',
 )?.[1];
+const m1RunId = /^mec-rustfs-m1-([0-9a-f]{24})$/u.exec(
+  process.env.MEC_S3_VOLUME ?? '',
+)?.[1];
+if (m1RunId && (profile !== 'core' || !inMemoryTestStorage))
+  throw new Error('M1 tester requires isolated Core profile');
 const testerSecret = process.env.MEC_TEST_PROVIDER_SECRET;
 if (
   testerSecret &&
@@ -133,7 +138,9 @@ const fixtureLabel = loadRunId
   ? 'com.mec.load-run=' + loadRunId
   : pg26RunId
     ? 'com.mec.pg26-run=' + pg26RunId
-    : undefined;
+    : m1RunId
+      ? 'com.mec.m1-run=' + m1RunId
+      : undefined;
 const postgres = await image(
   'oltp-postgres',
   lock.images.postgres,
