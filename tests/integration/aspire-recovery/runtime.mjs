@@ -194,8 +194,8 @@ export function pilotVolumeMarkerCommand(
       ...roles.map((role) => `test ! -e /guard/${role}/.mec-pilot-ready`),
     );
   const writes = fresh
-    // RustFS 1.0.7's pinned image owns its /data directory as 10001:10001, mode 750.
-    ? roles.flatMap((role) => [
+    ? // RustFS 1.0.7's pinned image owns its /data directory as 10001:10001, mode 750.
+      roles.flatMap((role) => [
         `printf '%s:%s\\n' "$1" '${role}' > /guard/${role}/.mec-pilot-owner`,
         ...(role === 'storage'
           ? ['chown 10001:10001 /guard/storage', 'chmod 750 /guard/storage']
