@@ -52,7 +52,6 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version-file: .node-version
-          cache: pnpm
       - name: Create dedicated pilot test worktree
         run: git worktree add --detach "${{ runner.temp }}/pilot-test" HEAD
       - name: Windows pilot ownership, scheduler, and ACL tests
