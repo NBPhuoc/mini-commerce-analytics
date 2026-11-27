@@ -112,6 +112,83 @@ retained in this evidence. This closes only the observed dashboard/TLS trace
 path for this synthetic graph. Independent alert delivery and comprehensive
 live-log redaction remain unverified; **NFR-06 remains open**.
 
+## Reproduction and comparison boundaries
+
+The runnable connected-trace assertion uses a scoped test collector; it is not
+an Aspire dashboard check. To rerun that assertion on a disposable Full graph:
+
+```powershell
+$env:APP_PROFILE = 'full'
+$env:MEC_TEST_MEMORY_STORAGE = '0'
+pnpm test:m5:acceptance
+```
+
+`tests/e2e/aspire-core.mjs` sets `APP_PROFILE=full` for the launched AppHost
+(the runner sets it itself; the shell assignment makes the requested profile
+explicit), creates the isolated graph and credentials, and tears the graph down
+afterward. It forks `tests/integration/m6-load/full-trace-fixture.mjs` with
+Node IPC. That fixture runs the existing M5 journey and sends its order ID only
+over IPC; it does not print or persist the ID. The parent uses that ID to select
+the persisted `OrderPlaced` event joined to its order journal row, requires
+exactly one `traceparent`/revision candidate, and compares the collector spans
+with `connectedTrace`. This verifies the application path, not dashboard export
+or dashboard TLS. The above test was not run for this documentation change.
+
+The dashboard/TLS section above records a separate manual observation, not a
+check performed by `pnpm test:m5:acceptance`. In that observed run the graph
+used `APP_PROFILE=full`, `MEC_TEST_MEMORY_STORAGE=0`, ordinary Aspire OTLP
+exporters, and no test collector. The fixture was forked with IPC on that same
+graph; the parent used the received order ID to query the durable event and
+matching journal revision. The observed Aspire CLI was **17.0.0** while the
+AppHost SDK was **13.6.5**; this mixed-version result does not establish
+equivalent behavior with the pinned CLI 13.6.5.
+
+For a repeat, use an isolated graph and private temporary directory; do not use
+a shared running graph. While that graph is running, capture the CLI query and
+actual Aspire export to files under the private directory (not the terminal or
+repository):
+
+```powershell
+$private = Join-Path $env:TEMP ("mec-otel-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $private | Out-Null
+aspire otel spans --apphost infra/apphost/apphost.mts --format Json `
+  *> (Join-Path $private 'spans.json')
+aspire export --apphost infra/apphost/apphost.mts `
+  --output (Join-Path $private 'dashboard-export.zip') `
+  *> (Join-Path $private 'export-command.txt')
+```
+
+Keep all CLI output, the export archive, the fixture IPC message, and database
+query results private. Compare in memory; do not paste, print, or commit their
+contents. Use the single persisted event/journal candidate selected by the
+fixture's IPC order ID. In the dashboard export, match the checkout API span
+to that candidate's trace ID and span ID; check the worker notification's
+parent IDs; then follow the payment-attempt link, hosted-outcome link, callback
+dispatch parent, and authenticated callback-receive parent. Check that each
+of the two Dagster extraction spans links to the same checkout trace/span and
+to that exact journal revision. The recorded dashboard run found two payment
+attempt spans and two Dagster extraction spans.
+
+For OTLP link comparison, compare `traceId` and `spanId` as the link identity.
+The journal revision is a custom link attribute, not part of the OpenTelemetry
+link identity; normalize its value to a string and accept the OTLP JSON
+`stringValue` representation (the observed export used `stringValue`, not
+`intValue`). A link is correlation, not a parent-child edge: verify parent
+relationships using the span's trace ID and `parentSpanId`. OpenTelemetry
+allows a link to target a span in the same or a different trace
+([Tracing API: specifying links](https://opentelemetry.io/docs/specs/otel/trace/api/#specifying-links)).
+
+After comparison, stop only the isolated graph and remove its private artifacts:
+
+```powershell
+aspire stop --apphost infra/apphost/apphost.mts --non-interactive --nologo
+Remove-Item -Recurse -Force $private
+```
+
+CLI output and exports can contain identifiers and other resource data. Do not
+retain them as evidence. The manual dashboard observation above is historical;
+no Aspire Full graph or export was run for this issue update.
+
 ## Persistent Full signal repeat · 27 November 2026
 
 At `6c04076`, the pinned Aspire CLI 13.6.5 reported `[]` from
