@@ -267,3 +267,25 @@ the real pinned RustFS startup and readiness check on a new marked volume.
 The three original interrupted-pilot volumes and private directory remain
 preserved and must not be adopted or resumed. No Full graph, backup, resume or
 seven-day retention was exercised in this diagnosis.
+
+### Normal-stop/resume preflight after RustFS fix
+
+At source `18bacc41d4acf162009fc95ad090d7fa664f9305`, the Windows
+preflight observed Node 24.22.3, pnpm 10.27.0, Aspire CLI 13.6.5 and Docker
+client/server 29.8.2. The `desktop-linux` daemon ID was
+`f9419990-ea89-4fb9-b8e7-5c5d9caa5138`. The exact pinned scanner reference
+inspected as `sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`.
+`docker ps` showed no running containers, the process inventory showed no
+`docker.exe` or `aspire.exe`, and `aspire ps --format Json --non-interactive
+--nologo` returned `[]`. These checks do not prove future exclusivity.
+
+An exited RustFS diagnostic container remained attached to a prior pilot-named
+volume; it was not touched. The operator did not establish a controlled Windows
+console signal procedure for stopping the supervised launcher after a
+post-backup write without terminating it abruptly. The retry therefore stopped
+before creating a new directory or starting a graph. No new volumes, backup,
+business write, seal or resume were created, and no resource was removed.
+The first failed Full graph's RustFS exit cause remains unconfirmed despite the
+separate ownership reproduction. Live continuity, authorization, catalog
+bytes, archive inventory, seven-day retention and power-loss durability remain
+unverified by this attempt.
