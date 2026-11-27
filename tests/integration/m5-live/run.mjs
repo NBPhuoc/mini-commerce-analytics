@@ -3,7 +3,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { setTimeout as wait } from 'node:timers/promises';
-import { observed } from '../m4-commerce/run.mjs';
 import { verifyMetabase } from './metabase.mjs';
 import {
   admin,
@@ -15,6 +14,10 @@ import {
   staff,
 } from '../m3-live/cart-quote.mjs';
 
+const acceptance = process.env.MEC_TEST_ELT_CRASH === '1';
+const { observed } = acceptance
+  ? await import('../../e2e/m4/hosted.mjs')
+  : await import('../m4-commerce/run.mjs');
 const codeContainer = process.env.DAGSTER_CODE_CONTAINER;
 assert(/^[a-z0-9][a-z0-9_.-]+$/iu.test(codeContainer ?? ''));
 const dagster = new URL(process.env.DAGSTER_BASE_URL);
@@ -73,15 +76,31 @@ function runPipeline({ brokenDependency, fullRefresh = false } = {}) {
     });
     if (inline) {
       job.stdin.on('error', reject);
-      job.stdin.end(`import sys
+      job.stdin.end(`import json, sys
 from dagster import DagsterInstance
 from mec_elt.definitions import operational_pipeline_job
 
+instance = DagsterInstance.get()
 result = operational_pipeline_job.execute_in_process(
-    instance=DagsterInstance.get(),
+    instance=instance,
     run_config={"ops": {"operational_pipeline": {"config": {"full_refresh": sys.argv[1] == "full"}}}},
     raise_on_error=False,
 )
+if not result.success:
+    print("Dagster failed events:", ",".join(event.event_type_value for event in result.all_events), flush=True)
+    for entry in instance.all_logs(result.run_id):
+        if '127.0.0.1:1/fixture' in entry.user_message:
+            print('Fixture connection exposed in persisted event', flush=True)
+        try:
+            diagnostic = json.loads(entry.user_message)
+        except (TypeError, ValueError):
+            continue
+        if diagnostic == {
+            "event": "pipeline_failure", "severity": "error",
+            "job": "operational_pipeline_job", "run_id": result.run_id,
+            "action": "inspect_pipeline_run",
+        }:
+            print("Verified persisted pipeline_failure signal", flush=True)
 raise SystemExit(0 if result.success else 1)`);
     }
     let stdout = '';
@@ -101,10 +120,11 @@ raise SystemExit(0 if result.success else 1)`);
       clearTimeout(timeout);
       const diagnostics = stdout + '\n' + stderr;
       const failureSignal = /\bpipeline_failure\b/u.test(diagnostics);
-      const fixtureLeaked = diagnostics.includes('127.0.0.1:1/fixture');
+      const fixtureLeaked =
+        /127\.0\.0\.1:1\/fixture|Fixture connection exposed/u.test(diagnostics);
       if (broken && (!failureSignal || fixtureLeaked)) {
         const stages = diagnostics.match(
-          /\b(?:STEP_START|STEP_FAILURE|RUN_FAILURE|SyntaxError|ModuleNotFoundError|DagsterInvalidConfigError|OperationalError|ConnectionError|PermissionError)\b/gu,
+          /\b(?:STEP_START|STEP_FAILURE|RUN_FAILURE|PIPELINE_FAILURE|RESOURCE_INIT_FAILURE|SyntaxError|ModuleNotFoundError|DagsterInvalidConfigError|OperationalError|ConnectionError|PermissionError)\b/gu,
         );
         reject(
           new Error(
@@ -290,7 +310,7 @@ assert.equal(
   process.env.MEC_COMMERCE_FIXTURE_QUANTITY === '2' ? 2 : 1,
 );
 const publication = status.data.publication;
-if (process.env.MEC_TEST_ELT_CRASH === '1') {
+if (acceptance) {
   const at = Date.parse(publication.cutoffAt);
   const date = (days) => toDay.format(new Date(at + days * 86_400_000));
   const readInventory = async (from, to) => {
@@ -702,7 +722,7 @@ await until(
 );
 await history?.move();
 
-if (process.env.MEC_TEST_ELT_CRASH === '1') {
+if (acceptance) {
   const readPrior = async () => {
     const response = await call(
       admin,

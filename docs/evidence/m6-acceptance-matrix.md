@@ -38,4 +38,4 @@ Audit of the integrated evidence recorded in [M6 readiness](m6.md), [status](../
 
 ## Release disposition
 
-Owner release sign-off follows S06 verification of all P0/NFR, AT-01–14, E01–06, active PG cases, restore and clean setup. The diagnostics exercised memory-backed Full and physical PostgreSQL/RustFS with the locked Dagster dependency cache. The standard Dagster OCI export succeeded. Loading the image and running standard Full acceptance remain open, including the post-index representative workload and prerequisite-ready setup.
+Owner release sign-off follows S06 verification of all P0/NFR, AT-01–14, E01–06, active PG cases, restore and clean setup. The stock Dagster OCI image loaded and the ordinary persistent graph reached exact initial BI and AX-05. The remaining persistent fault/replay and recovery, post-index representative workload and prerequisite-ready setup still require evidence.

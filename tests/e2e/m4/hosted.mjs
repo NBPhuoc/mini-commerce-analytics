@@ -217,3 +217,16 @@ try {
 } finally {
   await browser.close();
 }
+
+const response = await call(shop, 'GET', order.pathname, {
+  token: customer.accessToken,
+});
+assert.equal(response.status, 200);
+const observed = response.data;
+assert.equal(observed.status, 'COMPLETED');
+for (const type of ['PaymentSettled', 'OrderCompleted'])
+  assert.equal(
+    observed.timeline.filter((event) => event.type === type).length,
+    1,
+  );
+export { observed };
