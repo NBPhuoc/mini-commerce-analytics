@@ -37,21 +37,23 @@ The coordination applies to the dedicated synthetic graph. Pilot scheduling and 
 
 ## Pilot diagnostics
 
-The isolated pilot creates a separate, owned SQLite diagnostics store next to
-its archive directory and prints its absolute path. API payment signals, worker
-jobs and mock-provider webhook deliveries write only allowlisted metadata; raw
-callbacks, credentials, error text and customer details are not stored there.
-The pilot supervisor purges records strictly older than 30 days immediately
-and hourly, independently of backup success. Purge failures are reported to
-stderr and retried; monitor the supervisor. The `--once` mode purges once and
-is not a retention schedule.
+Every isolated pilot invocation requires an absolute `--diagnostics-db` path in
+a private directory outside the worktree. On the first invocation also pass
+`--init-diagnostics` to exclusively create the SQLite store and its pilot
+binding. On restart, use the same path without `--init-diagnostics`; a missing,
+foreign or differently bound store is rejected rather than replaced. The store
+is bound to the canonical worktree, so use a separate store for each pilot.
+Do not point it at business databases or delete a store as part of a restart.
+The supervisor prints its path and starts retention before starting producers.
 
-To continue retention after restarting the pilot, pass the printed path with
-`--diagnostics-db <absolute-path>`. Only a previously provisioned store is
-accepted; do not point it at business databases. Keep the pilot supervisor
-running while its diagnostic data exists, including after a restart. The
-diagnostics store is separate from backups and business audit, receipt, event
-and ledger history; its purge does not delete those records.
+API payment signals, worker jobs and mock-provider webhook deliveries write only
+allowlisted metadata; raw callbacks, credentials, error text and customer details
+are not stored there. The supervisor purges records strictly older than 30 days
+immediately and hourly, independently of backup success. Purge failures are
+reported to stderr and retried; monitor the supervisor. The `--once` mode purges
+once and is not a retention schedule. Keep the supervisor running while its
+diagnostic data exists. The store is separate from backups and business audit,
+receipt, event and ledger history; its purge does not delete those records.
 
 Recording is best-effort. Each process queues up to 1,024 events and writes on a
 worker thread; SQLite lock waits do not block the API or worker event loop. A
@@ -78,3 +80,7 @@ pipeline logs separately. Aspire, container and OS logs, Dagster storage, and
 OTLP destinations need independently verified redaction, access controls and
 30-day retention. The SQLite purge does not inspect or purge those sinks. Keep
 business audit, receipt, event and ledger history for the demo dataset lifetime.
+
+Live Aspire Full proof of pilot startup, restart, producers and scheduled purge
+remains open. Unit and isolated integration tests do not establish full O-11
+compliance or release acceptance.

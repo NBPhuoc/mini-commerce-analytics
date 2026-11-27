@@ -11,11 +11,7 @@ import {
 import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import {
-  createPilotDiagnostics,
-  openPilotDiagnostics,
-  purgePilotDiagnostics,
-} from '../../packages/config/dist/index.js';
+import { purgePilotDiagnostics } from '../../packages/config/dist/index.js';
 import {
   catalogProductMedia,
   seedBusiness,
@@ -33,16 +29,22 @@ import {
 } from '../../tests/integration/aspire-recovery/storage.mjs';
 import { runPilotDay, supervisePilot } from './schedule.mjs';
 import { withDiagnosticsSupervisor } from './diagnostic-schedule.mjs';
+import { preparePilotDiagnostics } from './diagnostics-store.mjs';
 
 const { values } = parseArgs({
   options: {
     'isolated-pilot': { type: 'boolean' },
     'diagnostics-db': { type: 'string' },
+    'init-diagnostics': { type: 'boolean' },
     'archive-parent': { type: 'string' },
     once: { type: 'boolean' },
   },
 });
 assert(values['isolated-pilot'], 'explicit --isolated-pilot required');
+assert(
+  values['diagnostics-db'] && isAbsolute(values['diagnostics-db']),
+  'absolute --diagnostics-db required',
+);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 assert(
   (await lstat(join(root, '.git'))).isFile(),
@@ -81,27 +83,17 @@ process.once('SIGINT', requestStop);
 process.once('SIGTERM', requestStop);
 let run;
 try {
+  const diagnostics = await preparePilotDiagnostics(
+    values['diagnostics-db'],
+    root,
+    values['init-diagnostics'],
+  );
   const directory = await realpath(await mkdtemp(join(parent, 'mec-pilot-')));
   const owner = randomBytes(16).toString('hex');
   await writeFile(join(directory, '.pilot-owner'), `${owner}\n`, {
     flag: 'wx',
     mode: 0o600,
   });
-  let diagnostics;
-  if (values['diagnostics-db']) {
-    assert(
-      isAbsolute(values['diagnostics-db']),
-      'absolute --diagnostics-db required',
-    );
-    diagnostics = values['diagnostics-db'];
-    openPilotDiagnostics(diagnostics);
-  } else {
-    const diagnosticsDirectory = await realpath(
-      await mkdtemp(join(parent, 'mec-pilot-diagnostics-')),
-    );
-    diagnostics = join(diagnosticsDirectory, 'diagnostics.sqlite');
-    createPilotDiagnostics(diagnostics);
-  }
   console.log(`Pilot diagnostics ${diagnostics}`);
   await withDiagnosticsSupervisor(
     {
