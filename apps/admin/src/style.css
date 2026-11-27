@@ -34,6 +34,12 @@ body {
   outline: 3px solid #14532d;
   outline-offset: 2px;
 }
+.app-content .ant-input:focus-visible,
+.app-content .ant-btn:focus-visible {
+  outline: 3px solid #14532d;
+  outline-offset: 2px;
+  transition: none;
+}
 @media (max-width: 600px) {
   .app-content {
     padding: 16px 12px;

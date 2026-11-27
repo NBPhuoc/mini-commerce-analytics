@@ -6,6 +6,7 @@ import {
   closeJourneyBrowser,
   withJourneyDiagnostics,
 } from './journey-diagnostics.mjs';
+import { adminKeyboardLogin } from './admin-keyboard-login.mjs';
 
 function sandboxOrigin(name) {
   const value = new URL(process.env[name]);
@@ -366,31 +367,15 @@ await withJourneyDiagnostics(async (stage) => {
     await staff.goto(admin);
     const staffEmail = staff.getByLabel('Email');
     await staffEmail.waitFor();
-    stage('admin-keyboard-login');
-    await tabTo(staff, staffEmail);
-    await staff.keyboard.type('admin@example.test');
-    await staff.keyboard.press('Tab');
-    assert.equal(
-      await staff
-        .getByLabel('Mật khẩu')
-        .evaluate((element) => element === document.activeElement),
-      true,
-      'Tab reaches Admin password',
-    );
-    await staff.keyboard.type(adminPassword);
-    const staffLogin = responseTo(staff, '/auth/login', 'POST');
-    const staffLoginButton = staff.getByRole('button', {
-      name: 'Đăng nhập',
-      exact: true,
+    const staffSession = await adminKeyboardLogin({
+      staff,
+      staffEmail,
+      adminPassword,
+      tabTo,
+      responseTo,
+      expectResponse,
+      stage,
     });
-    await tabTo(staff, staffLoginButton);
-    await staff.keyboard.press('Enter');
-    const staffSession = await expectResponse(
-      await staffLogin,
-      200,
-      'Admin sign-in',
-    );
-    await staff.getByRole('heading', { name: 'Quản lý tài khoản' }).waitFor();
     stage('admin-account-lock');
     await staff.getByLabel('Lý do thay đổi').fill('Kiểm tra quyền trong demo');
     const row = staff.getByRole('row').filter({ hasText: email });
