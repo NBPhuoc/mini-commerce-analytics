@@ -7,7 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createGate } from './gate.mjs';
 import { withQuiescedSource } from './quiescence.mjs';
-import { assertMatchingVolumeSeal, assertVolumeSeal, captureVolumeSeal, requirePilotScannerImage } from './volume-seal.mjs';
+import {
+  assertMatchingVolumeSeal,
+  assertVolumeSeal,
+  captureVolumeSeal,
+  requirePilotScannerImage,
+} from './volume-seal.mjs';
 import lock from '../../../infra/versions.lock.json' with { type: 'json' };
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -59,13 +64,18 @@ function execute(
 }
 
 export function preflightPilotScanner() {
-  requirePilotScannerImage((image) => execute('docker', ['image', 'inspect', image]).status === 0);
+  requirePilotScannerImage(
+    (image) => execute('docker', ['image', 'inspect', image]).status === 0,
+  );
 }
 
 export function preflightPilotResume() {
-  const image = lock.images.postgres.repository + '@' + lock.images.postgres.digest;
-  assert(execute('docker', ['image', 'inspect', image]).status === 0,
-    'Pinned PostgreSQL image must be present locally before pilot resume; retained state has not been changed');
+  const image =
+    lock.images.postgres.repository + '@' + lock.images.postgres.digest;
+  assert(
+    execute('docker', ['image', 'inspect', image]).status === 0,
+    'Pinned PostgreSQL image must be present locally before pilot resume; retained state has not been changed',
+  );
 }
 
 function result(bin, args, options) {
@@ -152,7 +162,11 @@ export function assertPilotGuardAttachments(attached, guard) {
 
 export function assertPilotVolumesDetached(pilotVolumes, attachedTo) {
   for (const name of Object.values(pilotVolumes))
-    assert.equal(attachedTo(name).length, 0, 'pilot volume remains attached after cleanup');
+    assert.equal(
+      attachedTo(name).length,
+      0,
+      'pilot volume remains attached after cleanup',
+    );
 }
 
 export function pilotVolumeMarkerCommand(
@@ -232,7 +246,12 @@ export function destroyPresentPilotVolumes(
     remove(name);
   }
 }
-export function assertPilotContentTrusted(pilot, action, present = [], verified = false) {
+export function assertPilotContentTrusted(
+  pilot,
+  action,
+  present = [],
+  verified = false,
+) {
   if (action === 'start' && pilot?.fresh === false && !verified)
     throw new Error(
       'Pilot resume disabled: retained volume contents cannot be authenticated safely; preserve the volumes for forensic recovery',
@@ -244,7 +263,10 @@ export function assertPilotContentTrusted(pilot, action, present = [], verified 
 }
 
 export function assertPilotCleanupSafe(pilot, graceful) {
-  assert(!pilot || graceful, 'pilot graph did not stop gracefully; preserve the volumes and retain the pilot lock for recovery');
+  assert(
+    !pilot || graceful,
+    'pilot graph did not stop gracefully; preserve the volumes and retain the pilot lock for recovery',
+  );
 }
 
 export function assertReconciledPilotSession(current, owned, described) {
@@ -342,6 +364,10 @@ export function createRun({
   let guard;
   let verifiedSeal;
   let cleanupSucceeded = false;
+  let scannerUncertain = false;
+  const onScannerUncertain = () => {
+    scannerUncertain = true;
+  };
   let startSucceeded = false;
   const guardToken = token();
   function verifyPilotVolume(name, role) {
@@ -366,7 +392,10 @@ export function createRun({
     const image =
       lock.images.postgres.repository + '@' + lock.images.postgres.digest;
     if (execute('docker', ['image', 'inspect', image]).status !== 0) {
-      if (!pilot.fresh) throw new Error('Pinned PostgreSQL image must be present locally for pilot resume');
+      if (!pilot.fresh)
+        throw new Error(
+          'Pinned PostgreSQL image must be present locally for pilot resume',
+        );
       docker(['pull', image], { timeout: 240000 });
     }
     for (const [role, name] of Object.entries(pilotVolumes)) {
@@ -577,6 +606,10 @@ export function createRun({
   return {
     id,
     async start() {
+      assert(
+        !scannerUncertain,
+        'pilot scanner termination or detachment is uncertain; retain all guards and locks for forensic recovery',
+      );
       cleanupSucceeded = false;
       startSucceeded = false;
       assertPilotContentTrusted(pilot, 'start', [], Boolean(verifiedSeal));
@@ -603,10 +636,18 @@ export function createRun({
       );
       if (!guard) preparePilotVolumes();
       if (pilot && !pilot.fresh) {
-        assertMatchingVolumeSeal(verifiedSeal, await captureVolumeSeal({
-          volumes: pilotVolumes, verifyIdentity: verifyPilotVolume, attachedTo, guard,
-          key: pilot.customerHmacKey,
-        }));
+        assertMatchingVolumeSeal(
+          verifiedSeal,
+          await captureVolumeSeal({
+            volumes: pilotVolumes,
+            verifyIdentity: verifyPilotVolume,
+            attachedTo,
+            guard,
+            key: pilot.customerHmacKey,
+            owner: id,
+            onScannerUncertain,
+          }),
+        );
       }
       launched = true;
       launchUncertain = true;
@@ -1017,41 +1058,95 @@ export function createRun({
       };
     },
     async verifyPilotSeal(manifest, key) {
-      assert(pilot && !pilot.fresh && !launched && !launchUncertain, 'seal verification requires a stopped pilot resume');
+      assert(
+        pilot && !pilot.fresh && !launched && !launchUncertain,
+        'seal verification requires a stopped pilot resume',
+      );
+      assert(
+        !scannerUncertain,
+        'pilot scanner termination or detachment is uncertain; retain all guards and locks for forensic recovery',
+      );
       assert(key === pilot.customerHmacKey, 'invalid pilot seal key');
       assertVolumeSeal(manifest);
       preflightPilotScanner();
-      assert.equal(sessions().length, 0, 'pilot graph must be stopped before verification');
-      assert.equal(ownedIds().length, 0, 'pilot containers remain before verification');
+      assert.equal(
+        sessions().length,
+        0,
+        'pilot graph must be stopped before verification',
+      );
+      assert.equal(
+        ownedIds().length,
+        0,
+        'pilot containers remain before verification',
+      );
       verifiedSeal = undefined;
       if (!guard) preparePilotVolumes();
       const actual = await captureVolumeSeal({
-        volumes: pilotVolumes, verifyIdentity: verifyPilotVolume, attachedTo, guard, key,
+        volumes: pilotVolumes,
+        verifyIdentity: verifyPilotVolume,
+        attachedTo,
+        guard,
+        key,
+        owner: id,
+        onScannerUncertain,
       });
       assertMatchingVolumeSeal(manifest, actual);
       verifiedSeal = actual;
     },
     async sealPilotVolumes(key) {
-      assert(pilot && startSucceeded && cleanupSucceeded && !launched && !launchUncertain && !guard,
-        'pilot graph must be successfully cleaned up before sealing');
+      assert(
+        pilot &&
+          startSucceeded &&
+          cleanupSucceeded &&
+          !launched &&
+          !launchUncertain &&
+          !guard,
+        'pilot graph must be successfully cleaned up before sealing',
+      );
+      assert(
+        !scannerUncertain,
+        'pilot scanner termination or detachment is uncertain; retain all guards and locks for forensic recovery',
+      );
       assert(key === pilot.customerHmacKey, 'invalid pilot seal key');
       preflightPilotScanner();
-      assert.equal(sessions().length, 0, 'pilot graph must be stopped before sealing');
-      assert.equal(ownedIds().length, 0, 'pilot containers remain before sealing');
+      assert.equal(
+        sessions().length,
+        0,
+        'pilot graph must be stopped before sealing',
+      );
+      assert.equal(
+        ownedIds().length,
+        0,
+        'pilot containers remain before sealing',
+      );
       for (const [role, name] of Object.entries(pilotVolumes)) {
         verifyPilotVolume(name, role);
         assert.equal(attachedTo(name).length, 0, 'pilot volume is attached');
       }
-      const image = lock.images.postgres.repository + '@' + lock.images.postgres.digest;
-      assert.equal(execute('docker', ['image', 'inspect', image]).status, 0, 'Pinned PostgreSQL image must be present locally for pilot sealing');
+      const image =
+        lock.images.postgres.repository + '@' + lock.images.postgres.digest;
+      assert.equal(
+        execute('docker', ['image', 'inspect', image]).status,
+        0,
+        'Pinned PostgreSQL image must be present locally for pilot sealing',
+      );
       try {
         makePilotGuard(image);
         return await captureVolumeSeal({
-          volumes: pilotVolumes, verifyIdentity: verifyPilotVolume, attachedTo, guard, key,
+          volumes: pilotVolumes,
+          verifyIdentity: verifyPilotVolume,
+          attachedTo,
+          guard,
+          key,
+          owner: id,
+          onScannerUncertain,
         });
       } finally {
-        if (guard) {
-          assert.equal(inspect(guard).Config.Labels?.['com.mec.pilot-guard'], guardToken);
+        if (guard && !scannerUncertain) {
+          assert.equal(
+            inspect(guard).Config.Labels?.['com.mec.pilot-guard'],
+            guardToken,
+          );
           docker(['container', 'rm', guard]);
           guard = undefined;
         }
@@ -1104,6 +1199,10 @@ export function createRun({
     async cleanup() {
       try {
         cleanupSucceeded = false;
+        assert(
+          !scannerUncertain,
+          'pilot scanner termination or detachment is uncertain; retain all guards and locks for forensic recovery',
+        );
         if (launchUncertain) reconcileLaunch();
         if (guard) {
           assert.equal(
@@ -1189,8 +1288,16 @@ export function createRun({
           );
         }
         if (pilot) {
-          assert.equal(sessions().length, 0, 'pilot graph remains after cleanup');
-          assert.equal(ownedIds().length, 0, 'owned containers remain after cleanup');
+          assert.equal(
+            sessions().length,
+            0,
+            'pilot graph remains after cleanup',
+          );
+          assert.equal(
+            ownedIds().length,
+            0,
+            'owned containers remain after cleanup',
+          );
           assertPilotVolumesDetached(pilotVolumes, attachedTo);
         }
         cleanupSucceeded = true;

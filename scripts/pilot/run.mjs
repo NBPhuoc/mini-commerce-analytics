@@ -181,7 +181,9 @@ try {
     async () => {
       await run?.cleanup();
       if (completedNormally) {
-        const manifest = await run.sealPilotVolumes(pilot.config.customerHmacKey);
+        const manifest = await run.sealPilotVolumes(
+          pilot.config.customerHmacKey,
+        );
         await pilot.markClean(manifest);
       }
       await pilot?.release();

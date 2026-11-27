@@ -44,7 +44,10 @@ test('retained pilot content cannot be started or destroyed based on root marker
 
 test('pilot cleanup refuses missing sessions and force removal while recovery fixtures retain their existing fallback', () => {
   assert.doesNotThrow(() => assertPilotCleanupSafe(pilot, true));
-  assert.throws(() => assertPilotCleanupSafe(pilot, false), /retain the pilot lock/u);
+  assert.throws(
+    () => assertPilotCleanupSafe(pilot, false),
+    /retain the pilot lock/u,
+  );
   assert.doesNotThrow(() => assertPilotCleanupSafe(undefined, false));
 });
 
@@ -53,7 +56,10 @@ test('cleanup rejects every remaining pilot volume attachment, even before launc
   assert.doesNotThrow(() => assertPilotVolumesDetached(volumes, () => []));
   for (const attached of Object.values(volumes))
     assert.throws(
-      () => assertPilotVolumesDetached(volumes, (name) => name === attached ? ['scanner'] : []),
+      () =>
+        assertPilotVolumesDetached(volumes, (name) =>
+          name === attached ? ['scanner'] : [],
+        ),
       /remains attached/u,
     );
 });

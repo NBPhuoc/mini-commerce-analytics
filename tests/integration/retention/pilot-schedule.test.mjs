@@ -359,60 +359,75 @@ durableTest(
   },
 );
 
-durableTest('supervisor retains unresolved error when stopped before a successful retry', async (t) => {
-  const directory = await fixture(t);
-  const controller = new AbortController();
-  const outcome = await supervisePilot({
-    directory,
-    owner,
-    signal: controller.signal,
-    clock: clock('2026-11-10T12:00:00Z'),
-    capture: async () => { throw new Error('offline'); },
-    onError: () => controller.abort(),
-  });
-  assert.deepEqual(outcome, { unresolvedError: true });
-});
-
-durableTest('waiting and exhausted attempts do not clear an unresolved backup failure', async (t) => {
-  const directory = await fixture(t);
-  const controller = new AbortController();
-  let now = Date.parse('2026-11-10T12:00:00Z');
-  let sleeps = 0;
-  const outcome = await supervisePilot({
-    directory,
-    owner,
-    signal: controller.signal,
-    triggerUtcMinute: 120,
-    clock: () => now,
-    capture: async () => { throw new Error('offline'); },
-    onError: () => {},
-    sleep: async () => {
-      if (++sleeps === 1) now = Date.parse('2026-11-11T01:00:00Z');
-      else controller.abort();
-    },
-  });
-  assert.deepEqual(outcome, { unresolvedError: true });
-
-  const exhaustedController = new AbortController();
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await assert.rejects(runPilotDay({
+durableTest(
+  'supervisor retains unresolved error when stopped before a successful retry',
+  async (t) => {
+    const directory = await fixture(t);
+    const controller = new AbortController();
+    const outcome = await supervisePilot({
       directory,
       owner,
+      signal: controller.signal,
+      clock: clock('2026-11-10T12:00:00Z'),
+      capture: async () => {
+        throw new Error('offline');
+      },
+      onError: () => controller.abort(),
+    });
+    assert.deepEqual(outcome, { unresolvedError: true });
+  },
+);
+
+durableTest(
+  'waiting and exhausted attempts do not clear an unresolved backup failure',
+  async (t) => {
+    const directory = await fixture(t);
+    const controller = new AbortController();
+    let now = Date.parse('2026-11-10T12:00:00Z');
+    let sleeps = 0;
+    const outcome = await supervisePilot({
+      directory,
+      owner,
+      signal: controller.signal,
+      triggerUtcMinute: 120,
+      clock: () => now,
+      capture: async () => {
+        throw new Error('offline');
+      },
+      onError: () => {},
+      sleep: async () => {
+        if (++sleeps === 1) now = Date.parse('2026-11-11T01:00:00Z');
+        else controller.abort();
+      },
+    });
+    assert.deepEqual(outcome, { unresolvedError: true });
+
+    const exhaustedController = new AbortController();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await assert.rejects(
+        runPilotDay({
+          directory,
+          owner,
+          clock: clock('2026-11-11T12:00:00Z'),
+          capture: async () => {
+            throw new Error('offline');
+          },
+        }),
+        /offline/,
+      );
+    }
+    const exhausted = await supervisePilot({
+      directory,
+      owner,
+      signal: exhaustedController.signal,
       clock: clock('2026-11-11T12:00:00Z'),
-      capture: async () => { throw new Error('offline'); },
-    }), /offline/);
-  }
-  const exhausted = await supervisePilot({
-    directory,
-    owner,
-    signal: exhaustedController.signal,
-    clock: clock('2026-11-11T12:00:00Z'),
-    capture: async () => input(),
-    onError: () => {},
-    sleep: async () => exhaustedController.abort(),
-  });
-  assert.deepEqual(exhausted, { unresolvedError: true });
-});
+      capture: async () => input(),
+      onError: () => {},
+      sleep: async () => exhaustedController.abort(),
+    });
+    assert.deepEqual(exhausted, { unresolvedError: true });
+  },
+);
 
 durableTest(
   'interrupted process leaves a lock and preserves an ambiguous partial archive',

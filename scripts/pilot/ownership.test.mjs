@@ -92,7 +92,9 @@ test(
     await initial.release();
     const destroying = await openPilot({ directory, mode: 'destroy' });
     await assert.rejects(
-      destroying.destroyVolumes(async () => { throw new Error('refused'); }),
+      destroying.destroyVolumes(async () => {
+        throw new Error('refused');
+      }),
       /refused/i,
     );
     assert.ok(await readFile(join(directory, '.pilot-clean.json'), 'utf8'));
@@ -395,10 +397,7 @@ test(
       /stale lock/i,
     );
     await unlink(lockPath);
-    await assert.rejects(
-      openPilot({ directory, mode: 'resume' }),
-      /clean/i,
-    );
+    await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
     const retained = await openPilot({ directory, mode: 'destroy' });
     assert.deepEqual(retained.config, JSON.parse(config));
     assert.deepEqual(retained.serviceEvidence, evidence(retained.config.owner));
@@ -415,23 +414,28 @@ test(
   },
 );
 
-test(
-  'clean state is private, single-use, and survives a separate process restart',
-  async (t) => {
-    const directory = await privateDirectory(t);
-    if (process.platform === 'win32') {
-      const sid = execFileSync(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command',
-          '[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value'],
-        { encoding: 'utf8' },
-      ).trim();
-      execFileSync('icacls.exe', [
-        directory, '/inheritance:r', '/grant:r',
-        `*${sid}:(OI)(CI)F`, '*S-1-5-18:(OI)(CI)F',
-      ]);
-    }
-    const script = `
+test('clean state is private, single-use, and survives a separate process restart', async (t) => {
+  const directory = await privateDirectory(t);
+  if (process.platform === 'win32') {
+    const sid = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
+      ],
+      { encoding: 'utf8' },
+    ).trim();
+    execFileSync('icacls.exe', [
+      directory,
+      '/inheritance:r',
+      '/grant:r',
+      `*${sid}:(OI)(CI)F`,
+      '*S-1-5-18:(OI)(CI)F',
+    ]);
+  }
+  const script = `
       import { openPilot } from './scripts/pilot/ownership.mjs';
       const pilot = await openPilot({ directory: process.argv[1], mode: 'init' });
       await pilot.markReady({
@@ -442,20 +446,29 @@ test(
       await pilot.markClean({ version: 1, digest: 'sealed' });
       await pilot.release();
     `;
-    execFileSync(process.execPath, ['--input-type=module', '-e', script, directory]);
-    const resumeAndCrash = `
+  execFileSync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    script,
+    directory,
+  ]);
+  const resumeAndCrash = `
       import assert from 'node:assert/strict';
       import { openPilot } from './scripts/pilot/ownership.mjs';
       const pilot = await openPilot({ directory: process.argv[1], mode: 'resume' });
       assert.deepEqual(pilot.volumeManifest, { version: 1, digest: 'sealed' });
       process.exit(0);
     `;
-    execFileSync(process.execPath, ['--input-type=module', '-e', resumeAndCrash, directory]);
-    await assert.rejects(openPilot({ directory, mode: 'resume' }), /lock/i);
-    await unlink(join(directory, '.pilot-ownership.lock'));
-    await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
-  },
-);
+  execFileSync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    resumeAndCrash,
+    directory,
+  ]);
+  await assert.rejects(openPilot({ directory, mode: 'resume' }), /lock/i);
+  await unlink(join(directory, '.pilot-ownership.lock'));
+  await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
+});
 
 test(
   'clean state is refused when missing, malformed, foreign, or linked',
@@ -472,7 +485,10 @@ test(
     const contents = await readFile(clean, 'utf8');
     await writeFile(clean, '{bad');
     await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
-    await writeFile(clean, JSON.stringify({ owner: '0'.repeat(32), manifest: {} }));
+    await writeFile(
+      clean,
+      JSON.stringify({ owner: '0'.repeat(32), manifest: {} }),
+    );
     await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
     await unlink(clean);
     const other = join(pilot.archiveDirectory, 'linked-clean');

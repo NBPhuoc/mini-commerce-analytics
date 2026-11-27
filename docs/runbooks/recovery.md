@@ -47,11 +47,25 @@ inheritance and grant access only to the current user and SYSTEM, with the
 current user's allow entry inheritable by files and directories. The launcher
 checks ACLs without changing them. On Windows, file contents are flushed, but
 directory-entry durability after sudden power loss has not been established.
-Until directory-entry durability is established on Windows, automatic pruning
-is disabled and completed temporary hard links are retained. This preserves
-older backups but can grow disk usage beyond seven days; monitor free space and
-arrange separately reviewed backup and retention procedures. Neither retention
-of the links nor a successful restart proves survival of sudden power loss.
+Automatic pruning is disabled: daily archives and attempt records accumulate
+indefinitely, and completed temporary hard links are retained. Each temporary
+hard link refers to the same file as its daily archive, not a second archive
+copy; nevertheless, retained daily archives can exhaust disk space and prevent
+future backups. Monitor and alert on free space and arrange separately reviewed
+backup and retention procedures before space runs low. Do not manually remove
+links or archives as a substitute for an approved procedure. O-11 and
+seven-day retention acceptance remain open. Neither retained links nor a
+successful restart proves survival of sudden power loss.
+
+The [Windows file flush API](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-flushfilebuffers)
+documents flushing file buffers, and an administrative volume flush for open
+files; it does not establish durability of this scheduler's hard-link
+publication and directory updates. A
+[directory handle](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
+or a [hard link](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createhardlinkw)
+alone is not a demonstrated namespace durability barrier. Do not enable pruning
+until a supported barrier or alternative publication protocol is established
+and verified for the actual filesystem and failure model.
 
 ```sh
 node scripts/pilot/run.mjs --isolated-pilot --pilot-directory /absolute/private/pilot --init
@@ -65,12 +79,15 @@ volumes, and records private clean-stop evidence. To resume the same dataset:
 node scripts/pilot/run.mjs --isolated-pilot --pilot-directory /absolute/private/pilot --resume
 ```
 
-Resume consumes that evidence before startup and verifies the retained volume
-contents offline before any writable services start. Missing, changed, or
-unverifiable evidence is refused; preserve the directory, credentials and
-volumes. An interrupted initialization is not resumable. Stale ownership or
-worktree locks are never stolen; inspect the session and containers before
-manually removing a confirmed stale lock.
+Resume consumes that evidence before startup and compares the final retained
+volume state against the seal offline before any writable services start.
+Missing evidence or a final state that differs from the seal or cannot be
+verified is refused; preserve the directory, credentials and volumes. This
+comparison does not detect intermediate modifications that are restored to the
+sealed state before verification, and it is not an audit trail. An interrupted
+initialization is not resumable. Stale ownership or worktree locks are never
+stolen; inspect the session and containers before manually removing a confirmed
+stale lock.
 
 The read-only volume seal scanner requires the pinned Docker image
 `python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`
@@ -90,9 +107,9 @@ record prevents automatic resume; manually removing a stale lock does not
 recreate it. Never steal a lock from a live process. Preserve the directory,
 credentials and all volumes while investigating; do not rerun initialization
 over them. File and directory operations do not establish durability through
-sudden power loss, particularly on Windows where directory-entry flushing is
-unavailable. Storage, filesystem and Docker volume power-loss recovery remain
-unverified.
+sudden power loss, particularly on Windows where this implementation does not
+flush directory entries. Storage, filesystem and Docker volume power-loss
+recovery remain unverified.
 
 If startup reports a missing volume ownership marker, including a crash between
 volume creation and marker creation, stop. Preserve the private directory and

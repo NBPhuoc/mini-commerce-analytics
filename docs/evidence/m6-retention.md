@@ -1,6 +1,6 @@
 # M6 #27 · Synthetic archive-retention evidence
 
-This isolated exercise covers the O-11 / ADR-12 / SC05 daily-backup and seven-day purge behavior and the retention portion of AX-09. It runs without Docker and writes only into a newly created, explicitly marked temporary fixture. The payloads are synthetic; virtual UTC dates advance without changing the host clock. Each daily archive uses the existing checksummed, exclusive `writeArchive` / validated `readArchive` helpers.
+This historical isolated exercise covers fixture behavior for the O-11 / ADR-12 / SC05 daily-backup and seven-day purge policy and the retention portion of AX-09; it is not acceptance of the current persistent pilot. It runs without Docker and writes only into a newly created, explicitly marked temporary fixture. The payloads are synthetic; virtual UTC dates advance without changing the host clock. Each daily archive uses the existing checksummed, exclusive `writeArchive` / validated `readArchive` helpers.
 
 The exercise validates every existing entry before creating a daily archive, writes and validates the new archive before pruning, and prunes only archives strictly older than the UTC day six days before the run. A seven-day run including today is retained; the exact seven-day-old boundary is pruned. Unknown names, invalid dates, future archives, corrupt or foreign-marker archives, and symlinks stop the run before pruning. Fixture cleanup is confined to the temporary directory created by the exercise; it does not discover or clean existing backup directories.
 
@@ -14,6 +14,15 @@ node tests/integration/retention/daily-retention.mjs
 The integration run completed ten virtual daily runs and retained seven archives (`2026-11-04` through `2026-11-10`). Both tests passed. They cover the exact age boundary, duplicate daily-run rejection, corrupt/foreign/symlink/unowned-entry refusal, and an independent protected file remaining unchanged. Each fixture uses a process-scoped ownership marker and removes its own files without recursive deletion.
 
 The virtual exercise did not establish pilot scheduling, coordinated writers or 30-day diagnostic retention. The [separate recovery run](m6.md#measured-business-recovery) covers actual database and object archives, migration upgrade/restore and protected roles.
+
+Current Windows pilot behavior differs from this virtual fixture: automatic
+pruning is disabled because directory-entry durability is unproven. Daily
+archives and attempt records accumulate indefinitely, risking disk exhaustion
+and missed backups. Completed temporary hard links remain, but share the
+corresponding archive's data rather than duplicating it. Monitor free space and
+follow the [runbook](../runbooks/recovery.md#isolated-pilot-dataset); do not
+infer seven-day purge from this fixture. O-11 and seven-day retention acceptance
+remain open.
 
 ## Isolated persistent pilot
 
@@ -118,5 +127,5 @@ readiness, measured pilot RPO/RTO, pending provider replay, post-restore BI
 reconciliation, Metabase login or owner sign-off was established here. The
 tested launchers created a new directory and fresh graph on every process
 start; those runs did not demonstrate restart continuity.
-Seven-day operation across real restarts, 30-day diagnostic purge and NFR-04 /
-AX-08 acceptance remain open.
+Seven-day operation across real restarts, O-11 and seven-day retention
+acceptance, 30-day diagnostic purge and NFR-04 / AX-08 acceptance remain open.

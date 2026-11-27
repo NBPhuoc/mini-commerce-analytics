@@ -260,12 +260,19 @@ export async function openPilot({ directory, mode }) {
     async function markClean(manifest) {
       if (released || mode === 'destroy' || !marked || cleanPublished)
         throw new Error('Pilot clean state cannot be marked');
-      if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest))
+      if (
+        manifest === null ||
+        typeof manifest !== 'object' ||
+        Array.isArray(manifest)
+      )
         throw new Error('Invalid pilot volume manifest');
       const contents = `${JSON.stringify({ owner: state.config.owner, manifest })}\n`;
       if (Buffer.byteLength(contents, 'utf8') > 8192)
         throw new Error('Pilot volume manifest is too large');
-      const temporary = join(directory, `.pilot-clean-tmp-${randomBytes(16).toString('hex')}`);
+      const temporary = join(
+        directory,
+        `.pilot-clean-tmp-${randomBytes(16).toString('hex')}`,
+      );
       await writeNew(temporary, contents);
       await assertPrivateAccess(temporary, { kind: 'file' });
       await link(temporary, join(directory, CLEAN));
@@ -286,8 +293,14 @@ export async function openPilot({ directory, mode }) {
       }
     }
     return {
-      directory, archiveDirectory, ...state, volumeManifest,
-      markReady, markClean, destroyVolumes, release,
+      directory,
+      archiveDirectory,
+      ...state,
+      volumeManifest,
+      markReady,
+      markClean,
+      destroyVolumes,
+      release,
     };
   } catch (error) {
     await release();

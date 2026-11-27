@@ -33,13 +33,17 @@ The 2026-11-27 coordinated physical run at source commit `5b73cedc83a8ca025fb66f
 The launcher creates a private owner directory, isolated volumes, credentials
 and archive inventory. After a successful normal stop and cleanup, it seals the
 retained volumes and records private clean-stop evidence. Resume consumes that
-evidence and verifies the retained contents offline before writable startup.
-Interrupted provisioning, missing or consumed clean evidence, and unverifiable
-contents fail closed. Automatic destruction still refuses retained volumes;
-preserve the directory and volumes and follow the
+evidence and compares the final retained state against the seal offline before
+writable startup; it cannot detect an intermediate modification reverted before
+verification. Interrupted provisioning, missing or consumed clean evidence,
+and unverifiable contents fail closed. Automatic destruction still refuses
+retained volumes; preserve the directory and volumes and follow the
 [runbook](../runbooks/recovery.md#isolated-pilot-dataset). Windows directory
-entry durability after sudden power loss remains unproven.
+entry durability after sudden power loss remains unproven. Windows pruning is
+disabled, so daily archives and attempt records accumulate indefinitely and
+can exhaust disk space; retained temporary hard links share archive data.
 
 Actual live restart, post-backup write preservation, authorization and
-seven-day retention proof remain unexecuted. This implementation does not close
-the production or release acceptance gates above.
+seven-day retention proof remain unexecuted. O-11 and seven-day retention
+acceptance remain open, including the currently disabled Windows purge. This
+implementation does not close the production or release acceptance gates above.
