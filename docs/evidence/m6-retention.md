@@ -235,3 +235,35 @@ write, clean seal, resume, authorization or object-byte comparison was
 performed. The `--once` attempt also would not by itself demonstrate a write
 after the backup. Live continuity, O-11, seven-day retention and sudden
 power-loss durability remain unverified.
+
+### Isolated RustFS startup diagnosis
+
+On 27 November 2026, a separate synthetic local volume used the pilot storage
+labels and the actual fresh-marker command, then started the pinned RustFS
+1.0.7 image with the Full resource's `/data`, environment and random synthetic
+credentials. The first trial exited 1 within ten seconds; its redacted error
+was `Server runtime failed: File access denied`, with no OOM kill. The
+synthetic failed container and volume were retained for inspection.
+
+Two fresh isolated controls changed only whether the owner marker was written
+before container creation. After five seconds, the unmarked container was
+running and its volume root was `10001:10001` mode `750`; the marked container
+had exited 1 and its volume root was `0:0` mode `755`. Docker populates an
+empty volume from the image, but the marker makes the volume nonempty before
+RustFS mounts it. The pinned image runs as `rustfs`, so it cannot write that
+root-owned directory. This reproduces the reported symptom but the original
+failed graph's container logs were unavailable; its exact exit reason remains
+unconfirmed.
+
+Fresh storage marker preparation now sets the root owner and mode to match the
+pinned RustFS image. The service can replace the marker because it owns the
+directory; marker identity alone is not trusted to authenticate retained
+contents. Revalidate the numeric owner and mode if the image pin changes. This
+does not alter PostgreSQL volumes or retained volumes.
+
+`node --test tests/integration/aspire-recovery/pilot-rustfs.test.mjs
+tests/integration/aspire-recovery/runtime.test.mjs` passed 16 tests, including
+the real pinned RustFS startup and readiness check on a new marked volume.
+The three original interrupted-pilot volumes and private directory remain
+preserved and must not be adopted or resumed. No Full graph, backup, resume or
+seven-day retention was exercised in this diagnosis.
