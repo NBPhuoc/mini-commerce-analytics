@@ -664,9 +664,17 @@ try {
         cleanup: () => run?.cleanup(),
         close: () => lock.close(),
         remove: () => rm(lockPath, { force: true }),
-        launchAttempted: run?.launchAttempted ?? false,
+        restore: async () => {
+          try {
+            const retainedLock = await open(lockPath, 'wx');
+            await retainedLock.close();
+          } catch (error) {
+            if (error?.code !== 'EEXIST') throw error;
+          }
+        },
         launchCompleted,
-        retainLock: () => !restorationSafe || cancellation.uncertain,
+        launchAttempted: run?.launchAttempted ?? false,
+        retainLock: () => !restorationSafe || cancellation.signal.aborted,
       });
     }
   } catch (error) {

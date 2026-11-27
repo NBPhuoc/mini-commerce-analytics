@@ -264,3 +264,40 @@ test('partial startup and cleanup or close failures never remove lock', async ()
     assert.deepEqual(calls, ['cleanup', 'close']);
   }
 });
+test('cancellation during lock removal restores the lock after completed graph cleanup', async () => {
+  const source = new EventEmitter();
+  const cancellation = createCancellation(source);
+  const calls = [];
+  let finishRemoval;
+  let removalStarted;
+  const started = new Promise((resolve) => {
+    removalStarted = resolve;
+  });
+  const removal = new Promise((resolve) => {
+    finishRemoval = resolve;
+  });
+  try {
+    const release = releaseAfterCleanup({
+      cleanup: () => calls.push('cleanup'),
+      close: () => calls.push('close'),
+      remove: () => {
+        calls.push('remove');
+        removalStarted();
+        return removal;
+      },
+      restore: () => calls.push('restore'),
+      launchAttempted: true,
+      launchCompleted: true,
+      retainLock: () => cancellation.signal.aborted,
+    });
+    await started;
+    source.emit('message', { type: 'cancel', signal: 'SIGTERM' });
+    finishRemoval();
+    assert.equal(await release, false);
+    assert.deepEqual(calls, ['cleanup', 'close', 'remove', 'restore']);
+    assert.equal(cancellation.signal.aborted, true);
+    assert.equal(cancellation.uncertain, false);
+  } finally {
+    cancellation.dispose();
+  }
+});

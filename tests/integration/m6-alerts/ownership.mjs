@@ -130,6 +130,7 @@ export async function releaseAfterCleanup({
   cleanup,
   close,
   remove,
+  restore,
   launchAttempted,
   launchCompleted,
   retainLock = () => false,
@@ -140,8 +141,15 @@ export async function releaseAfterCleanup({
     await close();
   }
   const safe = (!launchAttempted || launchCompleted) && !retainLock();
-  if (safe) await remove();
-  return safe;
+  if (!safe) return false;
+
+  await remove();
+  if (retainLock()) {
+    assert.equal(typeof restore, 'function', 'Lock restoration is required');
+    await restore();
+    return false;
+  }
+  return true;
 }
 
 export function freshSensorFailure(state, injectedAt) {
