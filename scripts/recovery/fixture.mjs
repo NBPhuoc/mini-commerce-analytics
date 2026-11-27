@@ -19,7 +19,7 @@ const names = new Set();
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 const image = (name) =>
   `${pins.images[name].repository}@${pins.images[name].digest}`;
-function docker(args, input) {
+function docker(args, input, stage) {
   const r = spawnSync('docker', args, {
     env,
     input,
@@ -27,11 +27,23 @@ function docker(args, input) {
     maxBuffer: 16 * 1024 * 1024,
     windowsHide: true,
   });
-  if (r.error || r.status !== 0)
-    throw new Error(`docker ${args[0]} failed: ${r.error?.code ?? r.status}`);
+  if (r.error || r.status !== 0) {
+    const classification = r.error
+      ? r.error.code === 'ETIMEDOUT'
+        ? 'timeout'
+        : 'spawn error'
+      : r.signal
+        ? 'terminated by signal'
+        : Number.isInteger(r.status)
+          ? `exit status ${r.status}`
+          : 'unknown exit';
+    throw new Error(
+      `${stage ?? `docker ${args[0]}`} failed: ${classification}`,
+    );
+  }
   return r.stdout;
 }
-function start(kind) {
+function start(kind, stage) {
   const name = `mec-g3-recovery-${runId}-${names.size + 1}`;
   names.add(name);
   const args = ['run', '-d', '--platform', pins.images[kind].platform];
@@ -57,7 +69,7 @@ function start(kind) {
       '-e',
       'RUSTFS_CONSOLE_ENABLE',
     );
-  const id = docker([...args, image(kind)])
+  const id = docker([...args, image(kind)], undefined, stage)
     .toString()
     .trim();
   assert.match(id, /^[a-f0-9]{64}$/);
@@ -89,28 +101,32 @@ function remove(name) {
   }
   names.delete(name);
 }
-function sql(id, db, statement) {
-  return docker([
-    'exec',
-    '-i',
-    id,
-    'psql',
-    '-X',
-    '-v',
-    'ON_ERROR_STOP=1',
-    '-U',
-    'postgres',
-    '-d',
-    db,
-    '-At',
-    '-c',
-    statement,
-  ])
+function sql(id, db, statement, stage) {
+  return docker(
+    [
+      'exec',
+      '-i',
+      id,
+      'psql',
+      '-X',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      'postgres',
+      '-d',
+      db,
+      '-At',
+      '-c',
+      statement,
+    ],
+    undefined,
+    stage,
+  )
     .toString()
     .trim();
 }
-function createDb(id, db) {
-  docker(['exec', id, 'createdb', '-U', 'postgres', db]);
+function createDb(id, db, stage) {
+  docker(['exec', id, 'createdb', '-U', 'postgres', db], undefined, stage);
 }
 async function postgresReady(id) {
   for (let n = 0; n < 80; n++) {
@@ -416,16 +432,26 @@ export async function resetFixture({ env, target, confirm }) {
       'refusing reset: explicit test synthetic target and matching confirmation required',
     );
   }
-  const id = start('postgres');
+  const id = start('postgres', 'reset start postgres');
   await postgresReady(id);
-  createDb(id, databases.oltp);
-  sql(id, databases.oltp, 'CREATE TABLE fixture_before_reset (id int)');
-  docker(['exec', id, 'dropdb', '-U', 'postgres', databases.oltp]);
+  createDb(id, databases.oltp, 'reset create database');
+  sql(
+    id,
+    databases.oltp,
+    'CREATE TABLE fixture_before_reset (id int)',
+    'reset create table',
+  );
+  docker(
+    ['exec', id, 'dropdb', '-U', 'postgres', databases.oltp],
+    undefined,
+    'reset drop database',
+  );
   assert.equal(
     sql(
       id,
       'postgres',
       "SELECT count(*) FROM pg_database WHERE datname = 'fixture_oltp'",
+      'reset verify database removal',
     ),
     '0',
   );
