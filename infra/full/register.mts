@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  CertificateTrustScope,
   EndpointProperty,
   OtlpProtocol,
   refExpr,
@@ -172,6 +173,8 @@ export async function registerFull(
   if (traceConnection)
     await code
       .withEnvironment('MEC_ELT_TRACING_DSN', traceConnection)
+      .withDeveloperCertificateTrust(true)
+      .withCertificateTrustScope(CertificateTrustScope.System)
       .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });
   const codeEndpoint = code.getEndpoint('grpc');
   const codeHost = await codeEndpoint.property(EndpointProperty.Host);

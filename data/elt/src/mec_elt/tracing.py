@@ -70,7 +70,15 @@ def emit_snapshot_span(snapshot, dagster_run_id: str | None) -> None:
         provider = TracerProvider(resource=Resource({"service.name": "dagster-elt"}))
         provider.add_span_processor(
             SimpleSpanProcessor(
-                OTLPSpanExporter(endpoint=endpoint.rstrip("/") + "/v1/traces", timeout=2)
+                OTLPSpanExporter(
+                    endpoint=endpoint.rstrip("/") + "/v1/traces",
+                    certificate_file=(
+                        os.getenv("OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE")
+                        or os.getenv("OTEL_EXPORTER_OTLP_CERTIFICATE")
+                        or os.getenv("SSL_CERT_FILE")
+                    ),
+                    timeout=2,
+                )
             )
         )
         exporter_logger = logging.getLogger(

@@ -261,6 +261,7 @@ if (loadOtlpOrigin && loadOtlpToken) {
 }
 const merchantWorker = await merchant('merchant-worker')
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
+  .withEnvironment('NODE_USE_SYSTEM_CA', '1')
   .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf })
   .waitFor(redis);
 
