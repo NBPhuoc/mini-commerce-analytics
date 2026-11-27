@@ -8,6 +8,48 @@ import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 import { backupPostgres } from '../aspire-recovery/postgres.mjs';
 import { createDiagnosticsContainer } from './diagnostics-container.mjs';
 
+const operationTimeout = 30000;
+const childTimeout = 5000;
+const children = new Set();
+const bounded = async (promise, name, timeout = operationTimeout) => {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`${name} timed out`)),
+          timeout,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+const trackChild = (child) => {
+  const exit = new Promise((resolve) => {
+    child.once('error', (error) => resolve({ error }));
+    child.once('exit', (code, signal) => resolve({ code, signal }));
+  });
+  children.add(child);
+  return exit;
+};
+const stopChild = async (child, exit) => {
+  if (child.exitCode === null && child.signalCode === null)
+    child.kill('SIGKILL');
+  const result = await bounded(
+    exit,
+    'diagnostics child termination',
+    childTimeout,
+  );
+  if (child.exitCode === null && child.signalCode === null)
+    throw new Error('diagnostics child termination was not confirmed', {
+      cause: result.error,
+    });
+  children.delete(child);
+};
+
 const secret = () => randomBytes(24).toString('hex');
 const passwords = Object.fromEntries(
   [
@@ -33,12 +75,16 @@ try {
     `postgresql://${role}:${passwords[role]}@127.0.0.1:${port}/postgres`;
   let admin;
   for (let i = 0; i < 60; i++) {
-    admin = new pg.Client({ connectionString: url('postgres') });
+    admin = new pg.Client({
+      connectionString: url('postgres'),
+      connectionTimeoutMillis: operationTimeout,
+      query_timeout: operationTimeout,
+    });
     try {
       await admin.connect();
       break;
     } catch (error) {
-      await admin.end().catch(() => {});
+      await bounded(admin.end(), 'admin shutdown');
       if (i === 59) throw error;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
@@ -49,6 +95,8 @@ try {
     ['infra/postgres/oltp/bootstrap.mjs'],
     {
       encoding: 'utf8',
+      timeout: operationTimeout,
+      killSignal: 'SIGKILL',
       env: {
         ...process.env,
         APP_ENV: 'test',
@@ -62,11 +110,15 @@ try {
       },
     },
   );
-  assert.equal(bootstrap.status, 0, bootstrap.stderr);
+  assert.equal(bootstrap.status, 0, 'bootstrap failed or timed out');
   const connect = async (role) => {
-    const client = new pg.Client({ connectionString: url(role) });
-    await client.connect();
+    const client = new pg.Client({
+      connectionString: url(role),
+      connectionTimeoutMillis: operationTimeout,
+      query_timeout: operationTimeout,
+    });
     clients.push(client);
+    await client.connect();
     return client;
   };
   const migrator = await connect('merchant_migrator');
@@ -99,7 +151,7 @@ try {
       [fields],
     );
   await insert(runtime, { job: 'expiry', attempt: 1 });
-  await runtime.end();
+  await bounded(runtime.end(), 'runtime shutdown');
   clients.splice(clients.indexOf(runtime), 1);
   runtime = await connect('merchant_runtime');
   assert.equal(
@@ -122,14 +174,7 @@ try {
       },
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     });
-    const exit = new Promise((resolve, reject) => {
-      child.once('error', reject);
-      child.once('exit', (code) =>
-        code === 0
-          ? resolve()
-          : reject(new Error(`diagnostics child exited ${code}`)),
-      );
-    });
+    const exit = trackChild(child);
     try {
       let rows = [];
       for (let attempt = 0; attempt < 100; attempt++) {
@@ -144,9 +189,14 @@ try {
       assert.equal(rows.length, expected, 'sink did not persist event');
       assert.deepEqual(rows[0].fields, { job: 'expiry', attempt: 2 });
       child.send('stop');
-      await exit;
+      const result = await bounded(
+        exit,
+        'diagnostics child exit',
+        childTimeout,
+      );
+      assert.equal(result.code, 0, 'diagnostics child failed');
     } finally {
-      if (child.exitCode === null) child.kill();
+      await stopChild(child, exit);
     }
   }
   assert.equal(
@@ -167,14 +217,7 @@ try {
     },
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   });
-  const correlationExit = new Promise((resolve, reject) => {
-    correlationChild.once('error', reject);
-    correlationChild.once('exit', (code) =>
-      code === 0
-        ? resolve()
-        : reject(new Error(`diagnostics child exited ${code}`)),
-    );
-  });
+  const correlationExit = trackChild(correlationChild);
   try {
     let rows = [];
     for (let attempt = 0; attempt < 100; attempt++) {
@@ -197,9 +240,14 @@ try {
       assert.equal(row.source, index % 2 === 0 ? 'worker' : 'provider');
     }
     correlationChild.send('stop');
-    await correlationExit;
+    const result = await bounded(
+      correlationExit,
+      'diagnostics child exit',
+      childTimeout,
+    );
+    assert.equal(result.code, 0, 'diagnostics child failed');
   } finally {
-    if (correlationChild.exitCode === null) correlationChild.kill();
+    await stopChild(correlationChild, correlationExit);
   }
   for (const source of ['worker', 'provider', 'application']) {
     const event =
@@ -244,8 +292,11 @@ try {
     }
     assert.equal(remaining, 0, 'worker did not purge at startup');
   } finally {
-    await worker.onApplicationShutdown();
-    process.env = previousEnv;
+    try {
+      await bounded(worker.onApplicationShutdown(), 'worker shutdown');
+    } finally {
+      process.env = previousEnv;
+    }
   }
   for (const statement of [
     'SELECT * FROM merchant.pilot_diagnostics',
@@ -312,9 +363,9 @@ try {
       const dump = spawnSync(
         'docker',
         args.map((arg) => (arg === 'mec' ? 'postgres' : arg)),
-        { encoding: null },
+        { encoding: null, timeout: operationTimeout, killSignal: 'SIGKILL' },
       );
-      assert.equal(dump.status, 0, dump.stderr?.toString());
+      assert.equal(dump.status, 0, 'database dump failed or timed out');
       return dump.stdout;
     },
   });
@@ -324,9 +375,11 @@ try {
     {
       input: archives.oltp,
       encoding: 'utf8',
+      timeout: operationTimeout,
+      killSignal: 'SIGKILL',
     },
   );
-  assert.equal(listing.status, 0, listing.stderr);
+  assert.equal(listing.status, 0, 'restore listing failed or timed out');
   assert.match(listing.stdout, /TABLE DATA merchant business_events/u);
   assert.doesNotMatch(listing.stdout, /TABLE DATA merchant pilot_diagnostics/u);
   const protectedRows = async () => {
@@ -441,6 +494,27 @@ try {
     'PostgreSQL diagnostics persistence, retention, concurrency and grants passed',
   );
 } finally {
-  for (const client of clients.reverse()) await client.end().catch(() => {});
-  if (container) container.cleanup();
+  const errors = [];
+  for (const client of clients.reverse()) {
+    try {
+      await bounded(client.end(), 'client shutdown');
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (container && children.size === 0) {
+    try {
+      container.cleanup();
+    } catch (error) {
+      errors.push(error);
+    }
+  } else if (container) {
+    errors.push(
+      new Error(
+        'child termination unconfirmed; preserve diagnostics container',
+      ),
+    );
+  }
+  if (errors.length)
+    throw new AggregateError(errors, 'diagnostics cleanup failed');
 }

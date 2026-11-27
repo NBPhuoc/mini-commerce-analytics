@@ -4,7 +4,11 @@ import { randomBytes } from 'node:crypto';
 
 const label = 'com.mec.diagnostics-run';
 
-export function createDiagnosticsContainer({ image, password, runDocker = spawnSync }) {
+export function createDiagnosticsContainer({
+  image,
+  password,
+  runDocker = spawnSync,
+}) {
   const runId = randomBytes(16).toString('hex');
   const name = `mec-diagnostics-proof-${randomBytes(16).toString('hex')}`;
   const options = {
@@ -20,25 +24,55 @@ export function createDiagnosticsContainer({ image, password, runDocker = spawnS
   };
   const inspect = (id) => {
     const containers = JSON.parse(execute(['container', 'inspect', id]));
-    assert(Array.isArray(containers) && containers.length === 1, 'invalid container inspection');
+    assert(
+      Array.isArray(containers) && containers.length === 1,
+      'invalid container inspection',
+    );
     const container = containers[0];
     assert.equal(container.Id, id, 'container ID changed');
     assert.equal(container.Name, `/${name}`, 'container name changed');
-    assert.equal(container.Config?.Labels?.[label], runId, 'container ownership changed');
+    assert.equal(
+      container.Config?.Labels?.[label],
+      runId,
+      'container ownership changed',
+    );
   };
-  const existing = execute(['container', 'ls', '-a', '--no-trunc', '--filter', `name=^/${name}$`, '--format', '{{.ID}}']);
+  const existing = execute([
+    'container',
+    'ls',
+    '-a',
+    '--no-trunc',
+    '--filter',
+    `name=^/${name}$`,
+    '--format',
+    '{{.ID}}',
+  ]);
   assert.equal(existing, '', 'diagnostics container name collision');
   let id;
   try {
     id = execute([
-      'run', '--pull=never', '-d', '--name', name, '--label', `${label}=${runId}`,
-      '--tmpfs', '/var/lib/postgresql/data', '-e', 'POSTGRES_PASSWORD',
-      '-p', '127.0.0.1::5432', image,
+      'run',
+      '--pull=never',
+      '-d',
+      '--name',
+      name,
+      '--label',
+      `${label}=${runId}`,
+      '--tmpfs',
+      '/var/lib/postgresql/data',
+      '-e',
+      'POSTGRES_PASSWORD',
+      '-p',
+      '127.0.0.1::5432',
+      image,
     ]);
     assert(/^[a-f0-9]{64}$/u.test(id), 'invalid container ID');
     inspect(id);
   } catch (cause) {
-    throw new Error(`diagnostics launch uncertain; preserve resources and investigate ${name}`, { cause });
+    throw new Error(
+      `diagnostics launch uncertain; preserve resources and investigate ${name}`,
+      { cause },
+    );
   }
   return {
     id,
