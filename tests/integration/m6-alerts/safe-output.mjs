@@ -109,6 +109,21 @@ export function safeOutput(event) {
     })}`;
   }
   if (
+    hasKeys(event, ['type', 'run', 'sensor', 'tick', 'codeAlert', 'daemonAlert', 'codeDelivery', 'daemonDelivery']) &&
+    event.type === 'pipeline' &&
+    new Set(['failed', 'other-status', 'mismatch', 'not-found', 'unavailable']).has(event.run) &&
+    new Set(['RUNNING', 'STOPPED', 'unknown', 'unavailable']).has(event.sensor) &&
+    new Set(['STARTED', 'SKIPPED', 'SUCCESS', 'FAILURE', 'none', 'before-injection', 'unknown', 'unavailable']).has(event.tick) &&
+    [event.codeAlert, event.daemonAlert].every((value) => ['matched', 'not-observed', 'unavailable'].includes(value)) &&
+    [event.codeDelivery, event.daemonDelivery].every((value) => ['observed', 'not-observed', 'unavailable'].includes(value))
+  ) {
+    return `M6_ALERT_PIPELINE_DIAGNOSTIC ${JSON.stringify({
+      run: event.run, sensor: event.sensor, tick: event.tick,
+      codeAlert: event.codeAlert, daemonAlert: event.daemonAlert,
+      codeDelivery: event.codeDelivery, daemonDelivery: event.daemonDelivery,
+    })}`;
+  }
+  if (
     hasKeys(event, ['type', 'safe']) &&
     event.type === 'cleanup' &&
     typeof event.safe === 'boolean'

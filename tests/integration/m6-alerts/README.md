@@ -7,6 +7,16 @@ resource-log inspection, and the missing-alert deadline. Log inspection includes
 both redaction and format assertions; no raw output or assertion values are
 reported. These stages localize a future failure but do not establish its cause.
 
+At the pipeline alert deadline the wrapper also reports a fixed-schema snapshot:
+the exact injected run's persisted status, failure-delivery sensor state and
+latest tick relative to injection, and independently observed correlated alerts
+and new delivery-check-failed signals in `dagster-code` and `dagster-daemon`.
+The delivery-check signal has no run ID and is not attributable to the injected
+run. Both log checks use bounded Aspire tails; `not-observed` is not proof of
+absence. `unavailable` includes failed queries, malformed logs and redaction
+failures. No run IDs, log records, cursor, exception text or tokens are emitted.
+The snapshot is diagnostic only and does not change the existing pass criterion.
+
 On a catchable SIGINT or SIGTERM, the wrapper requests cancellation over IPC and waits for the fixture to finish cleanup; it never force-kills it. Windows console and process-manager termination behavior varies: a forced termination, closing a console, or an uncatchable termination may prevent the wrapper or fixture from handling cancellation. Do not assume that Windows termination is graceful. If cancellation cannot complete, the wrapper may wait indefinitely; do not start another run or remove its lock without independently inspecting the owned graph and lock state.
 
 `M6_ALERT_CLEANUP unsafe`, a missing cleanup report, a forced termination, or loss of the wrapper is not proof of cleanup. Treat the graph and lock as potentially still owned, inspect them using the established ownership procedure, and preserve unrelated resources. The wrapper never retries automatically. Safe cleanup alone does not mean the fixture passed: inspect its exit status and diagnostics.

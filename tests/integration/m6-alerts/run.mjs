@@ -23,6 +23,7 @@ import {
 } from './ownership.mjs';
 import { failureDiagnostic } from './diagnostics.mjs';
 import { paymentDiagnostic } from './payment-diagnostic.mjs';
+import { deliveryBaselines, pipelineDiagnostic } from './pipeline-diagnostic.mjs';
 import { withProviderRestore } from './provider-restore.mjs';
 import {
   setCommerceCancellation,
@@ -346,6 +347,8 @@ try {
   }
   const pipelineCanary = 'm6-pipeline-' + randomBytes(16).toString('hex');
   authorize();
+  const pipelineBaselines = deliveryBaselines(logs);
+  const pipelineInjectedAt = Date.now();
   await checkpoint();
   const pipelineRunId = await failPipeline(pipelineCanary);
   const pipelineDeadline = Date.now() + 60000;
@@ -360,6 +363,27 @@ try {
     if (!pipelineAlert) await wait(500);
   } while (!pipelineAlert && Date.now() < pipelineDeadline);
   stage = 'pipeline alert deadline';
+  if (!pipelineAlert && !cancellation.signal.aborted) {
+    emit(await pipelineDiagnostic({
+      runId: pipelineRunId,
+      injectedAt: pipelineInjectedAt,
+      baselines: pipelineBaselines,
+      logs,
+      secrets: [pipelineCanary, staff.accessToken, ctx.adminPassword],
+      signal: cancellation.signal,
+      request: async (query, variables) => {
+        authorize();
+        const response = await fetch(new URL('/graphql', ctx.urls.dagster), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query, variables }),
+          signal: AbortSignal.any([cancellation.signal, AbortSignal.timeout(12000)]),
+        });
+        if (!response.ok) throw new Error('Diagnostic query unavailable');
+        return response.json();
+      },
+    }));
+  }
   assert(
     pipelineAlert,
     'Missing pipeline failure alert correlated to injected run',
