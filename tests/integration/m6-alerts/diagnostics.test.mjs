@@ -62,6 +62,15 @@ test('reports only allowlisted transport causes and never their details', () => 
       JSON.parse(diagnostic.slice('M6_ALERT_FAILURE '.length)).category,
       category,
     );
+    assert.equal(
+      JSON.parse(diagnostic.slice('M6_ALERT_FAILURE '.length)).causeCode,
+      code === 'ECONNREFUSED' ||
+        code === 'ECONNRESET' ||
+        code === 'UND_ERR_SOCKET' ||
+        code === 'UND_ERR_CONNECT_TIMEOUT'
+        ? code
+        : undefined,
+    );
     assert(!diagnostic.includes(secret));
   }
   const unrelated = new Error(secret, { cause: { code: 'ECONNRESET' } });

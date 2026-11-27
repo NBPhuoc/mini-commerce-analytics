@@ -53,5 +53,15 @@ export function failureDiagnostic(stage, error) {
     }
     return [];
   });
-  return `M6_ALERT_FAILURE ${JSON.stringify({ stage, category, frames })}`;
+  const codes = new Set([
+    'ECONNREFUSED',
+    'ECONNRESET',
+    'UND_ERR_SOCKET',
+    'UND_ERR_CONNECT_TIMEOUT',
+  ]);
+  const causeCode =
+    error instanceof TypeError && codes.has(error.cause?.code)
+      ? error.cause.code
+      : undefined;
+  return `M6_ALERT_FAILURE ${JSON.stringify({ stage, category, frames, ...(causeCode ? { causeCode } : {}) })}`;
 }

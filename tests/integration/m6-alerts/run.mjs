@@ -19,6 +19,7 @@ import {
   verifyOwnedSession,
 } from './ownership.mjs';
 import { failureDiagnostic } from './diagnostics.mjs';
+import { paymentDiagnostic } from './payment-diagnostic.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const apphost = resolve(root, 'infra/apphost/apphost.mts');
@@ -153,6 +154,7 @@ try {
     'Mock provider must be enabled before payment injection',
   );
   let providerDisabled = false;
+  const paymentKey = randomUUID();
   try {
     providerDisabled = true;
     stage = 'payment provider disable';
@@ -167,7 +169,7 @@ try {
       {
         token: customer.accessToken,
         body: { expectedVersion: paymentOrderVersion },
-        key: randomUUID(),
+        key: paymentKey,
       },
     );
     stage = 'payment attempt response';
@@ -204,6 +206,26 @@ try {
       'PASS mock-provider outage produced a correlated payment alert',
     );
   } catch (error) {
+    if (stage === 'payment attempt request') {
+      console.error(
+        await paymentDiagnostic({
+          shop,
+          api: ctx.urls.api,
+          orderId: placed.id,
+          key: paymentKey,
+          sql,
+          logs,
+          secrets: [
+            cookie,
+            guestCartToken,
+            credentials.password,
+            customer.accessToken,
+            staff.accessToken,
+            ctx.adminPassword,
+          ],
+        }),
+      );
+    }
     console.error(failureDiagnostic(stage, error));
     throw error;
   } finally {

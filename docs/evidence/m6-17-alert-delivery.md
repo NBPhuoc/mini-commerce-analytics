@@ -439,3 +439,37 @@ lifetimes were not established. Resource names and IDs do not prove volume
 contents or the state of other worktree locks. No manual cleanup or broad
 prune ran. This failure proves neither alert delivery nor comprehensive log
 redaction; NFR-06 and the other release gates remain open.
+
+## Payment transport investigation and diagnostic preparation
+
+The retained `facbc9e` record identifies `ECONNRESET`, not its origin. The
+fixture's graph was cleaned; no persisted attempt or raw service evidence is
+available in the recorded artifact. M3 success predates the initial Dagster
+publication and does not prove either HTTP process survived until payment.
+
+The shared helper waits 12 seconds for headers and JSON body; the browser
+proxy buffers the request, waits up to 15 seconds for API headers, maps fetch
+failures to 502, then streams the upstream body. A reset before headers or
+during that stream can surface at the client. Disabling `mock_runtime`
+terminates its existing database connections; provider access uses a separate
+pool with a 3-second connection timeout, not a total request deadline. The
+merchant commits the attempt and operation key before provider lookup. Provider
+errors normally transition the attempt to VERIFYING and emit the alert after
+commit, but failures in that transition or a process exit can prevent the
+response or signal. A reset alone cannot distinguish these cases or prove
+whether the attempt committed.
+
+On a future failed payment request the fixture makes bounded read-only
+Storefront and API liveness requests, then queries the synthetic order and
+original operation key for a committed attempt. If found, it checks the
+authenticated resource log for the exact `payment.outcome_unknown` order and
+attempt identity. It emits only fixed states and validated synthetic UUIDs;
+no key, raw logs, body, URL, token, payload or error detail is emitted. An
+absent row or alert is only a snapshot: the original request may still commit
+or log afterward. The diagnostic does not repeat the payment or establish
+end-to-end availability. No source fix is justified by the retained evidence.
+Any output capture must retain the new `M6_ALERT_PAYMENT_DIAGNOSTIC` record
+and the optional allowlisted `causeCode` field without forwarding other output.
+No Full run or alert acceptance is claimed by this preparation.
+
+No-Docker verification: `node --test tests/integration/m6-alerts/diagnostics.test.mjs tests/integration/m6-alerts/payment-diagnostic.test.mjs tests/integration/m6-alerts/signals.test.mjs` passed 20 tests. Scoped ESLint and Prettier checks passed on the changed fixture files and this evidence.
