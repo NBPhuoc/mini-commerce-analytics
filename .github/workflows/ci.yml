@@ -57,11 +57,7 @@ jobs:
         run: git worktree add --detach "${{ runner.temp }}/pilot-test" HEAD
       - name: Windows pilot ownership, scheduler, and ACL tests
         working-directory: ${{ runner.temp }}/pilot-test
-        run: >-
-          node --test
-          scripts/pilot/ownership.test.mjs
-          tests/integration/retention/pilot-schedule.test.mjs
-          tests/integration/retention/private-access.test.mjs
+        run: ./tests/integration/retention/windows-pilot-tests.ps1
   data:
     runs-on: ubuntu-24.04
     steps:
