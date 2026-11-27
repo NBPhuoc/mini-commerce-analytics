@@ -289,3 +289,31 @@ The first failed Full graph's RustFS exit cause remains unconfirmed despite the
 separate ownership reproduction. Live continuity, authorization, catalog
 bytes, archive inventory, seven-day retention and power-loss durability remain
 unverified by this attempt.
+
+### Normal-stop/resume preflight at `daa11fb`
+
+On 27 November 2026, the dedicated issue worktree was clean at
+`daa11fb877be36bf0de1d5759c3991715930d2d3`. Node was 24.22.3, pnpm
+10.27.0, Docker client/server 29.8.2, and the separately located Aspire CLI
+was 13.6.5. Docker context `desktop-linux` reported daemon ID
+`f9419990-ea89-4fb9-b8e7-5c5d9caa5138`; `docker ps` listed no running
+containers and `aspire ps --format Json --non-interactive --nologo` returned
+`[]`. A point-in-time process inventory found no `docker.exe` or
+`aspire.exe`. Other OMP processes existed; exclusive control of the shared
+daemon for the duration of the drill was not established.
+
+The runbook's exact scanner reference,
+`python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`,
+failed `docker image inspect` with `No such image`. The tag alone inspected
+successfully and reported image ID
+`sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`;
+that does not establish that the required tag-plus-digest reference is
+available. The cause of the failed exact lookup was not established.
+
+The preflight stopped without pulling an image or creating a pilot directory,
+credentials, graph, archive or volumes. Existing resources were not removed
+or adopted. Initialization, backup, post-backup business write, clean seal,
+resume, authorization, image-byte and archive-inventory checks were not run.
+Establish an exclusive operator window and provision and inspect the exact
+scanner reference before retrying. Live continuity, seven-day retention,
+O-11 and Windows sudden-power-loss durability remain unverified.
