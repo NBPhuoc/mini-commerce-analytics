@@ -552,3 +552,19 @@ a worktree-local lock do not exclude another daemon client or prove ownership
 of the shared window. The Full fixture was not launched, no private IPC
 results were produced, and no payment was attempted. Existing locks, stopped
 containers and volumes were not removed or adopted. NFR-06 remains open.
+
+## Repeat preflight · 28 November 2026
+
+At `570db593ce4f89e764fc49683b04b7de5f332dab` (documentation-only
+successor to `4f9b298`), `pnpm install --frozen-lockfile` and `pnpm build`
+passed, including the merchant API build. The build reported Ant Design
+directive and bundle-size warnings. Node 24.22.3, pnpm 10.27.0, Docker server
+29.8.2 and the pinned Aspire executable 13.6.5 matched the toolchain pins.
+Aspire reported no sessions, Docker reported no running containers, and a
+process snapshot found no Aspire, Docker CLI or dotnet process. The alert lock
+was absent; ten pilot-named volumes and four stopped containers were listed.
+
+No coordinator-provided exclusive window was established. These snapshots do
+not exclude other Docker clients. The Full fixture was not launched and no
+payment, alert-delivery or cleanup result was produced. Existing resources and
+locks were not removed or adopted. NFR-06 remains open.
