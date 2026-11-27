@@ -62,3 +62,46 @@ established. Payment process warnings retain validated correlation identifiers
 even when the selected database sink is disabled or drops records. The stderr
 sink's retention is unbounded and unverified. Live scheduled purge, full
 30-day retention, and redaction and retention of external sinks remain open.
+
+## Detached pilot restart attempt · 27 November 2026
+
+Source `4e0c5e0c540a13455f4aeb0bd92282a4f16ec2eb` was checked out
+detached in `D:\dev\mini-commerce-analytics-worktrees\issue-27-diagnostics-execution`;
+the issue branch remained authoritative. `pnpm install --frozen-lockfile`,
+`aspire restore --apphost infra/apphost/apphost.mts --non-interactive --nologo`,
+and `pnpm build` passed. Node was 24.22.3, pnpm 10.27.0, Aspire CLI
+13.6.5 and Docker client/server 29.8.2. The Windows PATH used `;` to prepend
+the pinned Aspire directory. The pinned scanner and PostgreSQL digest-only
+images were present. No Gitleaks scan ran.
+
+Before launch, Docker had no running containers and Aspire reported `[]`.
+The other identified issue #17 review process explicitly excluded Docker; the
+snapshot and coordinated-window assumption cannot enforce exclusivity against
+other Docker clients. A fresh
+`%TEMP%\mec-issue27-diag-cfea0bbb1ba0498180395988f66a37d7` directory was
+created with a protected current-user/SYSTEM ACL and passed
+`assertPrivateAccess`. No earlier pilot directory or lock was intentionally
+modified.
+
+- `--init` reached readiness, then received the normal IPC stop request and
+  exited 0 after launcher cleanup and sealing. Aspire subsequently reported `[]`
+  and no Docker container was running.
+- A `--resume` reached readiness on the retained pilot. An owned-container
+  check required the recovery owner label and exact OLTP volume mount. A query
+  found 42 worker notification diagnostic rows joined to business events.
+  The operator inserted one synthetic 31-day-old diagnostic and one current
+  diagnostic, recorded a digest of order, business-event and receipt IDs, then
+  requested normal IPC stop. The launcher exited 0 after cleanup and sealing.
+- The next `--resume` failed before startup with `Foreign entry in pilot
+  directory`: the operator had mistakenly written the digest file into the
+  pilot root, which the launcher correctly rejects. This is an operator error,
+  not evidence of a purge implementation failure. The attempt stopped; the
+  directory, volumes, execution checkout and any locks are preserved. No
+  foreign entry was removed and no further resume was attempted.
+
+The second resume's startup purge, current-row survival, business digest
+comparison and hourly purge were not observed. The 42 correlated rows were
+observed after the first clean restart, but their pre-stop identities were not
+recorded, so this does not prove that particular diagnostic rows survived that
+restart. The aged timestamps were synthetic; no actual 30-day observation,
+external-sink retention or O-11 acceptance is claimed.
