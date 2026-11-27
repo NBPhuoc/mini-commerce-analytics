@@ -24,6 +24,31 @@ OrderPlaced stores the active API traceparent and the worker uses it as the cons
 
 The Full acceptance dashboard check only detects candidate spans and a nonzero link count; it does not match the specific order, revision, provider event, or callback. It cannot establish end-to-end correlation. The development-CA changes in `f2756b7` have not been proven against Aspire Full; the Python exporter needs the system CA bundle explicitly because its default is certifi.
 
+## Pilot retention inventory (issue #27)
+
+O-11 requires 30-day application/worker operational logs and webhook diagnostics without secrets or PII; durable business receipts, events and audit are not diagnostic logs and must remain for the demo dataset. Do not use blanket database, Docker, OS, volume or directory deletion to enforce it.
+
+| Sink | Repository evidence and status |
+| --- | --- |
+| API and worker stdout/stderr | `infra/apphost/apphost.mts` starts local executables; Nest and selected explicit console messages flow to the process streams. Their capture, redaction, persistence and expiry by Aspire, the OS or any external collector have not been verified. |
+| Selected application signals | PR #37 independently owns the SQLite diagnostic store and its producers. It does not establish retention of all process streams or other sinks. |
+| Dagster schedule/sensor ticks | `infra/full/dagster-start.py` configures shared PostgreSQL storage. The startup configuration sets 30 days for finished schedule and sensor ticks; started ticks remain untouched. Dagster purges per active instigator on evaluation, so a stopped daemon or disabled instigator can leave expired ticks. Tick records are not the same as run event logs or compute logs, and may contain diagnostic error details. |
+| Dagster run events and compute logs | PostgreSQL instance storage and container-local `DAGSTER_HOME` are configured in `infra/full/register.mts`; exact persistence, redaction and purge of every run event and compute log are unverified. Do not delete Dagster runs or rows by age: run metadata may be needed for investigation and its deletion effects have not been established. |
+| Containers and dashboard | Docker logging driver, rotation and its underlying storage; Aspire dashboard logs and traces; and OS journals have not been inspected on the pilot host. Container and dashboard retention must be independently inventoried and verified; no 30-day or redaction claim is made. |
+| Webhook delivery | Provider delivery payload is used for dispatch; business event/delivery records and receipt identities must not be treated as disposable raw diagnostics. The complete runtime inventory of transient/raw callback diagnostics and any copies remains open. |
+
+The tick policy is a narrow configuration, not a complete O-11 solution. Dagster can include exception details in tick and framework logs. Do not assume the application's safe pipeline signals sanitize framework errors. Restrict operator access and use synthetic data only. A secure pilot still needs sink-specific redaction, owned storage, restart and age-boundary purge verification, and monitoring of purge failures for each actual sink. Review retention of backups and external copies separately before any deletion.
+
+An isolated local tick-storage exercise is available with Python 3.12 and Dagster 1.13.31 installed:
+
+```sh
+python tests/integration/retention/dagster-ticks.test.py
+```
+
+It uses a temporary SQLite instance, restarts it and explicitly invokes Dagster's purge API. It does not start Aspire, test the daemon, PostgreSQL or the Full runtime, validate redaction, or prove wall-clock scheduled purge.
+
+On 27 November 2026 the exercise passed one test on Windows with Python 3.12.16 and Dagster 1.13.31 installed in a temporary virtual environment; transitive dependencies were not installed from the workspace lock. It verified the configured finished-status windows, preservation of started ticks and another selector, and explicit purge after reopening SQLite. This is not Full-pilot evidence.
+
 ## Evidence and limitations
 
 Local dashboard proof, real alert delivery, end-to-end order/attempt/job/run tracing, log redaction inspection on a running graph, and failure/stale simulations remain release checks. Do not mark NFR-06 passed on unit or source evidence alone. After the performance run, the lead can use the isolated Full diagnostic procedure in `docs/evidence/m6.md`, enable the Dagster schedule, and inspect the Aspire and Dagster dashboards for the synthetic order, its event/delivery and the associated pipeline run. Do not run the Full graph against shared or production data. Record the commit, fixture, exact commands, safe IDs and observed results; retain no raw payloads or secrets.
