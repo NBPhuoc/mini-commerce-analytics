@@ -108,8 +108,15 @@ def test_real_otlp_links_window_and_isolates_failures(monkeypatch, caplog):
         path, body = Capture.requests.pop()
         assert path == "/v1/traces"
         request = ExportTraceServiceRequest.FromString(body)
-        span = request.resource_spans[0].scope_spans[0].spans[0]
+        resource = request.resource_spans[0]
+        assert {item.key: item.value.string_value for item in resource.resource.attributes}[
+            "service.name"
+        ] == "dagster-elt"
+        span = resource.scope_spans[0].spans[0]
         assert span.name == "dagster.operational_pipeline.extract"
+        assert {item.key: item.value.int_value for item in span.attributes}[
+            "linked.order_trace_count"
+        ] == 1
         assert len(span.links) == 1
         assert span.links[0].trace_id.hex() == "1" * 32
         assert span.links[0].span_id.hex() == "2" * 16

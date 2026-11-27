@@ -61,13 +61,13 @@ def emit_snapshot_span(snapshot, dagster_run_id: str | None) -> None:
                 links = [link for _, value in rows if (link := _link(value)) is not None]
         except Exception:
             pass
-        attributes = {}
+        attributes = {"linked.order_trace_count": len(links)}
         if dagster_run_id:
             try:
                 attributes["dagster.run_id"] = str(UUID(dagster_run_id))
             except ValueError:
                 pass
-        provider = TracerProvider(resource=Resource({"service.name": "mec-elt"}))
+        provider = TracerProvider(resource=Resource({"service.name": "dagster-elt"}))
         provider.add_span_processor(
             SimpleSpanProcessor(
                 OTLPSpanExporter(endpoint=endpoint.rstrip("/") + "/v1/traces", timeout=2)
