@@ -167,6 +167,10 @@ try {
     other = await actor('CUSTOMER', 2),
     administrator = await actor('ADMIN', 3),
     operator = await actor('OPERATOR', 4);
+  await admin.query(
+    "INSERT INTO merchant.account_roles (account_id,role_code) VALUES ($1,'OPERATOR')",
+    [owner.accountId],
+  );
   const category = randomUUID(),
     product = randomUUID(),
     sku = randomUUID(),
@@ -196,18 +200,27 @@ try {
     'INSERT INTO merchant.carts (id,account_id) VALUES ($1,$2)',
     [cart, owner.accountId],
   );
-  async function paidOrder(paid = true) {
+  const foreignAddress = randomUUID(), foreignCart = randomUUID();
+  await admin.query(
+    "INSERT INTO merchant.addresses (id,account_id,recipient,phone,locality,detail) VALUES ($1,$2,'Synthetic','12345678','Local','Synthetic')",
+    [foreignAddress, other.accountId],
+  );
+  await admin.query(
+    'INSERT INTO merchant.carts (id,account_id) VALUES ($1,$2)',
+    [foreignCart, other.accountId],
+  );
+  async function paidOrder(paid = true, customer = owner) {
     const quote = randomUUID(),
       orderId = randomUUID(),
       line = randomUUID(),
       reservation = randomUUID();
     await admin.query(
       `INSERT INTO merchant.checkout_quotes (id,account_id,cart_id,cart_version,address_id,address_version,settings_version,recipient,phone,locality,address_detail,lines,subtotal_vnd,shipping_fee_vnd,total_vnd,fingerprint,issued_at,expires_at) SELECT $1,$2,$3,1,$4,1,1,'Synthetic','12345678','Local','Synthetic','[{}]',100,0,100,$5,t,t+interval '10 minutes' FROM (SELECT clock_timestamp() t) c`,
-      [quote, owner.accountId, cart, address, 'a'.repeat(64)],
+      [quote, customer.accountId, customer === owner ? cart : foreignCart, customer === owner ? address : foreignAddress, 'a'.repeat(64)],
     );
     await admin.query(
       `INSERT INTO merchant.orders (id,code,account_id,quote_id,recipient,phone,locality,address_detail,subtotal_vnd,shipping_fee_vnd,total_vnd,created_at,updated_at,payment_deadline) SELECT $1,$2,$3,$4,'Synthetic','12345678','Local','Synthetic',100,0,100,t,t,t+interval '15 minutes' FROM (SELECT clock_timestamp() t) c`,
-      [orderId, randomUUID(), owner.accountId, quote],
+      [orderId, randomUUID(), customer.accountId, quote],
     );
     await admin.query(
       "INSERT INTO merchant.order_lines (id,order_id,sku_id,product_id,category_id,product_name,category_name,sku_code,attributes,quantity,unit_price_vnd,line_total_vnd) VALUES ($1,$2,$3,$4,$5,'Product','Category','SKU-1','{}',1,100,100)",
@@ -273,6 +286,75 @@ try {
       )
     ).rows[0];
   }
+  // T57: one explicit Customer + Operator session retains ownership and no Admin grant.
+  const foreign = await paidOrder(false, other);
+  const unionOwn = await paidOrder(false);
+  const get = async (path, who) => {
+    const response = await fetch(base + path, {
+      headers: { authorization: `Bearer ${who.token}` },
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const ownRead = await get(`/orders/${unionOwn.orderId}`, owner);
+  assert.equal(ownRead.status, 200);
+  assert.equal(ownRead.body.id, unionOwn.orderId);
+  assert.equal((await get(`/orders/${foreign.orderId}`, owner)).status, 404);
+  const operations = await get('/admin/orders', owner);
+  assert.equal(operations.status, 200);
+  assert(operations.body.items.some((entry) => entry.id === foreign.orderId));
+  const snapshot = async () => {
+    const tables = [
+      'orders', 'order_lines', 'reservations', 'payment_obligations',
+      'payment_attempts', 'receipts', 'refund_obligations',
+      'inventory_balances', 'stock_movements', 'audit_events',
+      'change_journal', 'business_events', 'business_event_deliveries',
+      'notifications', 'notification_attempts', 'operation_keys',
+    ];
+    const state = {};
+    for (const table of tables) {
+      state[table] = (await admin.query(
+        `SELECT COALESCE(jsonb_agg(row_data ORDER BY row_data::text), '[]'::jsonb) AS rows FROM (SELECT to_jsonb(t) AS row_data FROM merchant.${table} t) s`,
+      )).rows[0].rows;
+    }
+    return state;
+  };
+  const beforeDenials = await snapshot();
+  assert.equal(
+    (await post(`/admin/orders/${foreign.orderId}/actions/cancel`, owner, {
+      expectedVersion: '1', reason: 'Synthetic denial',
+    })).status,
+    403,
+  );
+  assert.equal((await get(`/orders/${foreign.orderId}`, owner)).status, 404);
+  assert.deepEqual(await snapshot(), beforeDenials);
+  assert.equal(
+    (await post(`/orders/${unionOwn.orderId}/cancel`, owner, {
+      expectedVersion: '1',
+    })).status,
+    200,
+  );
+  assert.equal((await effects(unionOwn)).reservation, 'RELEASED');
+  const expiring = await paidOrder(false);
+  assert.equal((await get(`/orders/${expiring.orderId}`, owner)).status, 200);
+  await admin.query(
+    "UPDATE merchant.sessions SET created_at = clock_timestamp() - interval '2 seconds', expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
+    [owner.sessionId],
+  );
+  const beforeExpiryDenials = await snapshot();
+  assert.equal((await get(`/orders/${expiring.orderId}`, owner)).status, 401);
+  assert.equal((await get('/admin/orders', owner)).status, 401);
+  assert.equal(
+    (await post(`/orders/${expiring.orderId}/cancel`, owner, {
+      expectedVersion: '1',
+    })).status,
+    401,
+  );
+  assert.deepEqual(await snapshot(), beforeExpiryDenials);
+  // Preserve the original scenarios, which use this actor's existing token.
+  await admin.query(
+    "UPDATE merchant.sessions SET expires_at = clock_timestamp() + interval '1 day' WHERE id = $1",
+    [owner.sessionId],
+  );
   const unpaid = await paidOrder(false);
   const unpaidCancel = await post(`/orders/${unpaid.orderId}/cancel`, owner, {
     expectedVersion: '1',
