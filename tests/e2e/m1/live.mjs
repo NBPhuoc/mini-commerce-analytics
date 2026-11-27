@@ -80,13 +80,47 @@ async function readResetLink(recipient) {
   throw new Error('Timed out waiting for Mailpit reset email');
 }
 
+async function tabTo(page, control) {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    await page.keyboard.press('Tab');
+    if (
+      await control.evaluate((element) => element === document.activeElement)
+    ) {
+      assert.equal(
+        await control.isVisible(),
+        true,
+        'Focused control is visible',
+      );
+      assert.equal(
+        await control.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return (
+            element.matches(':focus-visible') &&
+            style.outlineStyle !== 'none' &&
+            Number.parseFloat(style.outlineWidth) > 0 &&
+            style.outlineColor !== 'rgba(0, 0, 0, 0)'
+          );
+        }),
+        true,
+        'Keyboard focus has a visible outline',
+      );
+      return;
+    }
+  }
+  assert.fail('Control was not reachable by Tab');
+}
+
 const browser = await chromium.launch({ headless: true });
 try {
   const shopper = await browser.newPage({
     viewport: { width: 360, height: 800 },
   });
   await shopper.goto(shop);
-  await shopper.getByRole('button', { name: 'Tạo tài khoản' }).click();
+  const registerButton = shopper.getByRole('button', { name: 'Tạo tài khoản' });
+  await registerButton.waitFor();
+  await tabTo(shopper, registerButton);
+  await shopper.keyboard.press('Enter');
+  await shopper.getByRole('heading', { name: 'Đăng ký' }).waitFor();
   await shopper.getByLabel('Tên hiển thị').fill('Khách hàng thử nghiệm');
   await shopper.getByLabel('Email').fill(email);
   await shopper.getByLabel('Mật khẩu').fill(password);
@@ -237,10 +271,26 @@ try {
     viewport: { width: 1440, height: 900 },
   });
   await staff.goto(admin);
-  await staff.getByLabel('Email').fill('admin@example.test');
-  await staff.getByLabel('Mật khẩu').fill(adminPassword);
+  const staffEmail = staff.getByLabel('Email');
+  await staffEmail.waitFor();
+  await tabTo(staff, staffEmail);
+  await staff.keyboard.type('admin@example.test');
+  await staff.keyboard.press('Tab');
+  assert.equal(
+    await staff
+      .getByLabel('Mật khẩu')
+      .evaluate((element) => element === document.activeElement),
+    true,
+    'Tab reaches Admin password',
+  );
+  await staff.keyboard.type(adminPassword);
   const staffLogin = responseTo(staff, '/auth/login', 'POST');
-  await staff.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  const staffLoginButton = staff.getByRole('button', {
+    name: 'Đăng nhập',
+    exact: true,
+  });
+  await tabTo(staff, staffLoginButton);
+  await staff.keyboard.press('Enter');
   const staffSession = await expectResponse(
     await staffLogin,
     200,
