@@ -169,6 +169,24 @@ of the two Dagster extraction spans links to the same checkout trace/span and
 to that exact journal revision. The recorded dashboard run found two payment
 attempt spans and two Dagster extraction spans.
 
+The parent selects that candidate with this logical query, binding the
+fixture's IPC order ID as `$1`:
+
+```sql
+SELECT e.traceparent, j.revision::text
+FROM merchant.business_events AS e
+JOIN merchant.change_journal AS j
+  ON j.entity = 'order'
+ AND j.entity_key = e.order_id::text
+ AND j.version = e.aggregate_version
+WHERE e.event_type = 'OrderPlaced'
+  AND e.traceparent IS NOT NULL
+  AND e.order_id = $1::uuid;
+```
+
+The harness requires exactly one row. Its SQL result stays in memory and is
+compared against exported span/link identities; never print or retain it.
+
 For OTLP link comparison, compare `traceId` and `spanId` as the link identity.
 The journal revision is a custom link attribute, not part of the OpenTelemetry
 link identity; normalize its value to a string and accept the OTLP JSON
