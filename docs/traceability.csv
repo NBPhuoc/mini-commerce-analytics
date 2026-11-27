@@ -208,7 +208,7 @@ FR-14,FR-14.C,S12,ADR-08,T43,M5,integration,,planned,,
 FR-14,FR-14.C,S12,ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
 FR-14,FR-14.D,S12,ADR-08,T42,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
 FR-14,FR-14.D,S12,ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
-FR-14,FR-14.E,S12,ADR-08,T44,M5,integration,,planned,,
+FR-14,FR-14.E,S12,ADR-08,T44,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Carry the last known snapshot across an empty day without fabricating data before coverage.
 FR-14,FR-14.E,S12,ADR-08,T62,M5,integration,,planned,,
 FR-14,FR-14.F,S12,ADR-08,T23,M5,integration,,planned,,
 FR-14,FR-14.F,S12,ADR-08,T33,M5,integration,,planned,,
@@ -344,7 +344,7 @@ FR-14,,"S06/SPEC-19,20,31",ADR-08,T33,M5,integration,,planned,,
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T41,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T42,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T43,M5,integration,,planned,,
-FR-14,,"S06/SPEC-19,20,31",ADR-08,T44,M5,integration,,planned,,
+FR-14,,"S06/SPEC-19,20,31",ADR-08,T44,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Persistent Full API and independent PostgreSQL S05 history fixture.
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T45,M5,integration,,planned,,
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T61,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.
@@ -466,7 +466,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06/S12,,T41,M1–6,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
 ,,S06/S12,,T42,M1–6,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
 ,,S06/S12,,T43,M1–6,integration,,planned,,
-,,S06/S12,,T44,M1–6,integration,,planned,,
+,,S06/S12,,T44,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Pre-cutoff no-data and unchanged snapshot selection on persistent Full. Different later balances and same-revision recapture preserved the old balances in S05.
 ,,S06/S12,,T45,M1–6,integration,,planned,,
 ,,S06/S12,,T46,M1–6,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
 ,,S06/S12,,T47,M1–6,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.

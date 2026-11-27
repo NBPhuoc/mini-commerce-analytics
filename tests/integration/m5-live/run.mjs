@@ -642,9 +642,15 @@ assert.equal(
   ).status,
   200,
 );
-const dataOperator = await call(admin, 'POST', '/auth/login', {
-  body: syntheticAnalyst,
-});
+const loginDataOperator = () =>
+  call(admin, 'POST', '/auth/login', { body: syntheticAnalyst });
+let dataOperator = await loginDataOperator();
+if (dataOperator.status === 429) {
+  const seconds = Number(dataOperator.headers.get('retry-after'));
+  assert(Number.isInteger(seconds) && seconds > 0 && seconds <= 60);
+  await wait((seconds + 1) * 1000);
+  dataOperator = await loginDataOperator();
+}
 assert.equal(dataOperator.status, 200);
 assert.equal((await exportOrders(dataOperator.data.accessToken)).status, 403);
 console.log(
