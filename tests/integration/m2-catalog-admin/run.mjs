@@ -233,6 +233,35 @@ try {
   assert.equal(audit.rows[0].succeeded, 3);
   assert.equal(audit.rows[0].denied, 2);
   assert.equal(journal.rows[0].n, 3);
+  const categoryWrites = async () =>
+    (
+      await admin.query(
+        `SELECT (SELECT count(*)::int FROM merchant.categories) AS categories,
+                (SELECT count(*)::int FROM merchant.audit_events) AS audits,
+                (SELECT count(*)::int FROM merchant.change_journal) AS journal,
+                (SELECT count(*)::int FROM merchant.operation_keys) AS operations`,
+      )
+    ).rows[0];
+  const boundaryCategory = await request(
+    operator,
+    '',
+    'POST',
+    { name: '😀'.repeat(120) },
+    randomUUID(),
+  );
+  assert.equal(boundaryCategory.status, 201);
+  assert.equal(boundaryCategory.body.name, '😀'.repeat(120));
+  async function rejectCategory(body) {
+    const before = await categoryWrites();
+    const rejected = await request(operator, '', 'POST', body, randomUUID());
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.code, 'INVALID_INPUT');
+    assert.deepEqual(await categoryWrites(), before);
+  }
+  await rejectCategory({ name: '😀'.repeat(121) });
+  await rejectCategory({ name: '  ' });
+  await rejectCategory({ name: 120 });
+  await rejectCategory({ name: 'Valid', extra: true });
   console.log(
     'M2 category authorization, replay, lifecycle and atomic journal passed',
   );

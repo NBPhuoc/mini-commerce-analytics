@@ -306,6 +306,50 @@ try {
     journal.rows.map((row) => row.version),
     ['1', '2', '3', '4', '5'],
   );
+  const productWrites = async () =>
+    (
+      await admin.query(
+        `SELECT (SELECT count(*)::int FROM merchant.products) AS products,
+                (SELECT count(*)::int FROM merchant.audit_events) AS audits,
+                (SELECT count(*)::int FROM merchant.change_journal) AS journal,
+                (SELECT count(*)::int FROM merchant.operation_keys) AS operations`,
+      )
+    ).rows[0];
+  const boundaryProductInput = {
+    name: '😀'.repeat(200),
+    description: '😀'.repeat(5000),
+    categoryId: category,
+  };
+  const boundaryProduct = await command('', 'POST', boundaryProductInput);
+  assert.equal(boundaryProduct.status, 201);
+  assert.equal(boundaryProduct.body.name, boundaryProductInput.name);
+  assert.equal(
+    boundaryProduct.body.description,
+    boundaryProductInput.description,
+  );
+  async function rejectProduct(body) {
+    const before = await productWrites();
+    const rejected = await command('', 'POST', body);
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.code, 'INVALID_INPUT');
+    assert.deepEqual(await productWrites(), before);
+  }
+  await rejectProduct({
+    ...boundaryProductInput,
+    name: '😀'.repeat(201),
+  });
+  await rejectProduct({
+    ...boundaryProductInput,
+    description: '😀'.repeat(5001),
+  });
+  await rejectProduct({
+    ...boundaryProductInput,
+    name: ' ',
+  });
+  await rejectProduct({
+    ...boundaryProductInput,
+    extra: true,
+  });
   console.log(
     'M2 product authorization, normalized replay, lifecycle, persisted children, audit and journal passed',
   );

@@ -170,6 +170,117 @@ try {
   assert.equal(created.body.code, 'SKU-A');
   assert.deepEqual(created.body.attributes, [{ name: 'màu', value: 'đỏ' }]);
   assert.equal(created.body.price, '1000000000');
+  const skuWrites = async () =>
+    (
+      await admin.query(
+        `SELECT (SELECT count(*)::int FROM merchant.skus) AS skus,
+                (SELECT count(*)::int FROM merchant.inventory_balances) AS balances,
+                (SELECT count(*)::int FROM merchant.audit_events) AS audits,
+                (SELECT count(*)::int FROM merchant.change_journal) AS journal,
+                (SELECT count(*)::int FROM merchant.operation_keys) AS operations`,
+      )
+    ).rows[0];
+  const maxAttributes = Array.from({ length: 10 }, (_, index) => ({
+    name: index === 0 ? '名'.repeat(64) : `feature-${index}`,
+    value: '😀'.repeat(64),
+  }));
+  const boundarySkuInput = {
+    code: 'A'.repeat(64),
+    attributes: maxAttributes,
+    price: '1000000000',
+    status: 'INACTIVE',
+  };
+  const boundarySku = await request(
+    operator,
+    endpoint,
+    'POST',
+    boundarySkuInput,
+    randomUUID(),
+  );
+  assert.equal(boundarySku.status, 201);
+  assert.equal(boundarySku.body.code, 'A'.repeat(64));
+  assert.equal(boundarySku.body.attributes.length, 10);
+  assert.equal(
+    boundarySku.body.attributes.find(({ name }) => name === '名'.repeat(64))
+      .value,
+    '😀'.repeat(64),
+  );
+  assert.equal(boundarySku.body.price, '1000000000');
+  async function rejectSku(body) {
+    const before = await skuWrites();
+    const rejected = await request(
+      operator,
+      endpoint,
+      'POST',
+      body,
+      randomUUID(),
+    );
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.code, 'INVALID_INPUT');
+    assert.deepEqual(await skuWrites(), before);
+  }
+  await rejectSku({ ...boundarySkuInput, code: 'A'.repeat(65) });
+  await rejectSku({
+    ...boundarySkuInput,
+    code: 'SKU-INVALID-NAME',
+    attributes: [{ name: '名'.repeat(65), value: 'valid' }],
+  });
+  await rejectSku({
+    ...boundarySkuInput,
+    code: 'SKU-INVALID-VALUE',
+    attributes: [{ name: 'valid', value: '😀'.repeat(65) }],
+  });
+  await rejectSku({
+    ...boundarySkuInput,
+    code: 'SKU-TOO-MANY-ATTRIBUTES',
+    attributes: [...maxAttributes, { name: 'extra', value: 'one' }],
+  });
+  await rejectSku({
+    ...boundarySkuInput,
+    code: 'SKU-OVER-PRICE-CAP',
+    price: '1000000001',
+  });
+  await rejectSku({
+    ...boundarySkuInput,
+    code: 'SKU-NON-INTEGER-PRICE',
+    price: '1.5',
+  });
+  await rejectSku({
+    ...boundarySkuInput,
+    code: 'SKU-NON-STRING-PRICE',
+    price: 1,
+  });
+  await rejectSku({
+    ...boundarySkuInput,
+    code: 'SKU-DUPLICATE-CANONICAL-ATTRIBUTE',
+    attributes: [
+      { name: 'café', value: 'one' },
+      { name: 'cafe\u0301', value: 'two' },
+    ],
+  });
+  await rejectSku({
+    ...boundarySkuInput,
+    code: 'SKU-😇',
+    attributes: [{ name: 'size', value: 'large' }],
+  });
+  const skuDomainWrites = async () =>
+    (
+      await admin.query(
+        `SELECT (SELECT count(*)::int FROM merchant.skus) AS skus,
+                (SELECT count(*)::int FROM merchant.inventory_balances) AS balances,
+                (SELECT count(*)::int FROM merchant.change_journal) AS journal`,
+      )
+    ).rows[0];
+  const duplicateCodeBefore = await skuDomainWrites();
+  const duplicateCode = await request(
+    operator,
+    endpoint,
+    'POST',
+    make('SKU-A', 'color', 'blue'),
+    randomUUID(),
+  );
+  assert.equal(duplicateCode.body.code, 'CONFLICT');
+  assert.deepEqual(await skuDomainWrites(), duplicateCodeBefore);
   const replay = await request(
     operator,
     endpoint,
@@ -202,21 +313,19 @@ try {
     ).status,
     201,
   );
-  assert.equal(
-    (
-      await request(
-        operator,
-        endpoint,
-        'POST',
-        {
-          ...make('SKU-DUP2', 'size', ' M '),
-          attributes: [{ name: 'Size', value: 'M' }],
-        },
-        randomUUID(),
-      )
-    ).body.code,
-    'CONFLICT',
+  const duplicateAttributesBefore = await skuDomainWrites();
+  const duplicateAttributes = await request(
+    operator,
+    endpoint,
+    'POST',
+    {
+      ...make('SKU-DUP2', 'size', 'm'),
+      attributes: [{ name: 'Size', value: 'M' }],
+    },
+    randomUUID(),
   );
+  assert.equal(duplicateAttributes.body.code, 'CONFLICT');
+  assert.deepEqual(await skuDomainWrites(), duplicateAttributesBefore);
   assert.equal(
     (
       await request(
@@ -299,6 +408,16 @@ try {
     archiveKey,
   );
   assert.equal(archived.body.code, 'INVALID_TRANSITION');
+  const blockedSku = await admin.query(
+    'SELECT status,version::text FROM merchant.skus WHERE id=$1',
+    [firstId],
+  );
+  assert.deepEqual(blockedSku.rows[0], { status: 'ACTIVE', version: '2' });
+  const blockedJournal = await admin.query(
+    "SELECT count(*)::int AS n FROM merchant.change_journal WHERE entity='sku' AND entity_key=$1",
+    [firstId],
+  );
+  assert.equal(blockedJournal.rows[0].n, 2);
   assert.deepEqual(
     await request(
       operator,
@@ -347,6 +466,22 @@ try {
   );
   assert.equal(successArchive.status, 200);
   assert.equal(successArchive.body.status, 'ARCHIVED');
+  const archivedUpdate = await request(
+    operator,
+    `/skus/${firstId}`,
+    'PATCH',
+    {
+      ...make('SKU-A', 'màu', 'đỏ', 'ACTIVE'),
+      expectedVersion: '3',
+    },
+    randomUUID(),
+  );
+  assert.equal(archivedUpdate.body.code, 'INVALID_TRANSITION');
+  const terminalSku = await admin.query(
+    'SELECT status,version::text FROM merchant.skus WHERE id=$1',
+    [firstId],
+  );
+  assert.deepEqual(terminalSku.rows[0], { status: 'ARCHIVED', version: '3' });
   assert.equal(
     (
       await admin.query(
