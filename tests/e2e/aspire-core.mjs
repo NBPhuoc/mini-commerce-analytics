@@ -33,7 +33,8 @@ const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
 const scheduled = suite === 'm5-scheduled';
 const load = suite === 'm6-load';
-const connectedAcceptance = suite === 'm5-full' && process.argv[3] === '--acceptance';
+const connectedAcceptance =
+  suite === 'm5-full' && process.argv[3] === '--acceptance';
 const pg26 = suite === 'm6-pg26';
 const full =
   suite === 'm5-full' ||
@@ -141,14 +142,26 @@ function collectorMessage(child, command) {
       child.off('error', error);
       child.off('exit', exit);
     };
-    const message = (value) => { cleanup(); resolve(value); };
-    const error = (value) => { cleanup(); reject(value); };
+    const message = (value) => {
+      cleanup();
+      resolve(value);
+    };
+    const error = (value) => {
+      cleanup();
+      reject(value);
+    };
     const exit = (code) => error(new Error(`Trace collector exited: ${code}`));
-    const timer = setTimeout(() => error(new Error('Trace collector timed out')), 10_000);
+    const timer = setTimeout(
+      () => error(new Error('Trace collector timed out')),
+      10_000,
+    );
     child.once('message', message);
     child.once('error', error);
     child.once('exit', exit);
-    if (command) child.send(command, (err) => { if (err) error(err); });
+    if (command)
+      child.send(command, (err) => {
+        if (err) error(err);
+      });
   });
 }
 try {
@@ -161,9 +174,19 @@ try {
   }
   if (connectedAcceptance) {
     env.MEC_LOAD_OTLP_TOKEN = randomBytes(32).toString('hex');
-    proofCollector = fork(fileURLToPath(new URL('../integration/m6-load/collector-process.mjs', import.meta.url)), [], {
-      env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-    });
+    proofCollector = fork(
+      fileURLToPath(
+        new URL(
+          '../integration/m6-load/collector-process.mjs',
+          import.meta.url,
+        ),
+      ),
+      [],
+      {
+        env,
+        stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+      },
+    );
     const ready = await collectorMessage(proofCollector);
     env.MEC_LOAD_OTLP_ORIGIN = ready.origin;
   }
@@ -256,17 +279,37 @@ try {
     if (connectedAcceptance) {
       tracedOrderId = await new Promise((resolve, reject) => {
         const child = fork(
-          fileURLToPath(new URL('../integration/m6-load/full-trace-fixture.mjs', import.meta.url)),
+          fileURLToPath(
+            new URL(
+              '../integration/m6-load/full-trace-fixture.mjs',
+              import.meta.url,
+            ),
+          ),
           [],
-          { cwd: root, env: browserEnv, stdio: ['inherit', 'inherit', 'inherit', 'ipc'], timeout: 240_000 },
+          {
+            cwd: root,
+            env: browserEnv,
+            stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+            timeout: 240_000,
+          },
         );
         const messages = [];
         child.on('message', (message) => messages.push(message));
         child.once('error', reject);
         child.once('close', (code, signal) => {
-          if (code !== 0 || signal || messages.length !== 1 ||
-              !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(messages[0]?.orderId ?? '')) {
-            reject(new Error('Full trace fixture failed or did not identify exactly one order'));
+          if (
+            code !== 0 ||
+            signal ||
+            messages.length !== 1 ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
+              messages[0]?.orderId ?? '',
+            )
+          ) {
+            reject(
+              new Error(
+                'Full trace fixture failed or did not identify exactly one order',
+              ),
+            );
             return;
           }
           resolve(messages[0].orderId);
@@ -287,19 +330,36 @@ try {
     });
   }
   if (connectedAcceptance) {
-    const { connectedTrace } = await import('../integration/m6-load/connected-trace.mjs');
+    const { connectedTrace } =
+      await import('../integration/m6-load/connected-trace.mjs');
     const container = resources.get('oltp-postgres').name;
     assert(/^[a-z0-9][a-z0-9_.-]+$/iu.test(container));
-    const candidates = JSON.parse(run('docker', [
-      'exec', container, 'psql', '-X', '-U', 'postgres', '-d', 'mec', '-qAt',
-      '-v', 'ON_ERROR_STOP=1', '-c',
-      `SELECT COALESCE(json_agg(json_build_object('traceparent', e.traceparent, 'revision', j.revision::text)), '[]'::json)
+    const candidates = JSON.parse(
+      run('docker', [
+        'exec',
+        container,
+        'psql',
+        '-X',
+        '-U',
+        'postgres',
+        '-d',
+        'mec',
+        '-qAt',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-c',
+        `SELECT COALESCE(json_agg(json_build_object('traceparent', e.traceparent, 'revision', j.revision::text)), '[]'::json)
        FROM merchant.business_events e JOIN merchant.change_journal j
        ON j.entity='order' AND j.entity_key=e.order_id::text AND j.version=e.aggregate_version
        WHERE e.event_type='OrderPlaced' AND e.traceparent IS NOT NULL
          AND e.order_id='${tracedOrderId}'::uuid`,
-    ]));
-    assert.equal(candidates.length, 1, 'The Full fixture order must have exactly one traced OrderPlaced journal revision');
+      ]),
+    );
+    assert.equal(
+      candidates.length,
+      1,
+      'The Full fixture order must have exactly one traced OrderPlaced journal revision',
+    );
     const deadline = Date.now() + 30_000;
     let connected = false;
     do {
@@ -307,8 +367,13 @@ try {
       connected = connectedTrace((await snapshot).spans, candidates);
       if (!connected) await delay(500);
     } while (!connected && Date.now() < deadline);
-    assert(connected, 'Full fixture did not export one connected checkout, worker, authenticated callback and exact Dagster journal revision');
-    console.log('PASS Full connected checkout, worker, provider callback and exact Dagster revision');
+    assert(
+      connected,
+      'Full fixture did not export one connected checkout, worker, authenticated callback and exact Dagster journal revision',
+    );
+    console.log(
+      'PASS Full connected checkout, worker, provider callback and exact Dagster revision',
+    );
   }
   if (suite === 'm4-browser') {
     const logs = aspire(

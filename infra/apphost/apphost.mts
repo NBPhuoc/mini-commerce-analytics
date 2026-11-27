@@ -43,9 +43,9 @@ const loadRunId = /^mec-rustfs-m6-load-([0-9a-f]{24})$/u.exec(
 )?.[1];
 const loadOtlpOrigin = process.env.MEC_LOAD_OTLP_ORIGIN;
 const loadOtlpToken = process.env.MEC_LOAD_OTLP_TOKEN;
-const traceFixture = /^mec-rustfs-m5-full-[0-9a-f]{24}$/u.test(
-  process.env.MEC_S3_VOLUME ?? '',
-) && Boolean(loadOtlpOrigin || loadOtlpToken);
+const traceFixture =
+  /^mec-rustfs-m5-full-[0-9a-f]{24}$/u.test(process.env.MEC_S3_VOLUME ?? '') &&
+  Boolean(loadOtlpOrigin || loadOtlpToken);
 if (
   (loadRunId || loadOtlpOrigin || loadOtlpToken) &&
   (!(loadRunId || traceFixture) ||
@@ -274,7 +274,9 @@ if (traceFixture && loadOtlpOrigin && collectorCredential) {
     .withEnvironment('OTEL_LOGS_EXPORTER', 'none')
     .withEnvironment('OTEL_BSP_SCHEDULE_DELAY', '500');
 } else {
-  await merchantWorker.withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });
+  await merchantWorker.withOtlpExporter({
+    protocol: OtlpProtocol.HttpProtobuf,
+  });
 }
 
 const storefront = await builder

@@ -44,7 +44,9 @@ export function traceRequests(
   next: () => void,
 ): void {
   // Callback ancestry is trusted only after webhook authentication.
-  const parent = /^\/api\/v1\/integrations\/mock\/webhooks\/?$/iu.test(request.url?.split('?')[0] ?? '')
+  const parent = /^\/api\/v1\/integrations\/mock\/webhooks\/?$/iu.test(
+    request.url?.split('?')[0] ?? '',
+  )
     ? context.active()
     : propagation.extract(context.active(), {
         traceparent: request.headers.traceparent,

@@ -85,12 +85,8 @@
           "tableFrom": "deliveries",
           "tableTo": "events",
           "schemaTo": "mock_payment",
-          "columnsFrom": [
-            "event_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["event_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -173,12 +169,8 @@
           "tableFrom": "events",
           "tableTo": "transactions",
           "schemaTo": "mock_payment",
-          "columnsFrom": [
-            "transaction_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["transaction_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -264,12 +256,8 @@
           "tableFrom": "receipts",
           "tableTo": "transactions",
           "schemaTo": "mock_payment",
-          "columnsFrom": [
-            "transaction_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["transaction_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -279,11 +267,7 @@
         "receipts_full_amount_unique": {
           "name": "receipts_full_amount_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "amount_vnd",
-            "currency"
-          ]
+          "columns": ["id", "amount_vnd", "currency"]
         }
       },
       "policies": {},
@@ -394,16 +378,8 @@
           "tableFrom": "refunds",
           "tableTo": "receipts",
           "schemaTo": "mock_payment",
-          "columnsFrom": [
-            "receipt_id",
-            "amount_vnd",
-            "currency"
-          ],
-          "columnsTo": [
-            "id",
-            "amount_vnd",
-            "currency"
-          ],
+          "columnsFrom": ["receipt_id", "amount_vnd", "currency"],
+          "columnsTo": ["id", "amount_vnd", "currency"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -413,16 +389,12 @@
         "refunds_merchant_refund_ref_unique": {
           "name": "refunds_merchant_refund_ref_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "merchant_refund_ref"
-          ]
+          "columns": ["merchant_refund_ref"]
         },
         "refunds_idempotency_key_unique": {
           "name": "refunds_idempotency_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "idempotency_key"
-          ]
+          "columns": ["idempotency_key"]
         }
       },
       "policies": {},
@@ -500,12 +472,8 @@
           "tableFrom": "sessions",
           "tableTo": "transactions",
           "schemaTo": "mock_payment",
-          "columnsFrom": [
-            "transaction_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["transaction_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -515,9 +483,7 @@
         "sessions_token_hash_unique": {
           "name": "sessions_token_hash_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
+          "columns": ["token_hash"]
         }
       },
       "policies": {},
@@ -652,16 +618,12 @@
         "transactions_attempt_ref_unique": {
           "name": "transactions_attempt_ref_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "attempt_ref"
-          ]
+          "columns": ["attempt_ref"]
         },
         "transactions_idempotency_key_unique": {
           "name": "transactions_idempotency_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "idempotency_key"
-          ]
+          "columns": ["idempotency_key"]
         }
       },
       "policies": {},

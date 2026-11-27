@@ -9,7 +9,10 @@ import { ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api';
 import type { Pool } from 'pg';
 import { activeTraceparent } from '../../telemetry.js';
 import { MockPaymentGatewayDatabase } from './mock-payment-gateway.database.js';
-import { createWebhookSignature, createWebhookTraceSignature } from './mock-payment-signature.js';
+import {
+  createWebhookSignature,
+  createWebhookTraceSignature,
+} from './mock-payment-signature.js';
 
 const WEBHOOK_PATH = '/api/v1/integrations/mock/webhooks';
 const RETRY_DELAYS_MS = [
@@ -181,7 +184,11 @@ export class MockPaymentDispatcher
         async (span) => {
           try {
             const traceparent = activeTraceparent();
-            const signature = createWebhookSignature(body, timestamp, config.secret);
+            const signature = createWebhookSignature(
+              body,
+              timestamp,
+              config.secret,
+            );
             const response = await fetch(config.url, {
               method: 'POST',
               redirect: 'manual',
@@ -190,12 +197,17 @@ export class MockPaymentDispatcher
                 'x-mock-key-id': config.keyId,
                 'x-mock-timestamp': timestamp,
                 'x-mock-signature': signature,
-                ...(traceparent ? {
-                  traceparent,
-                  'x-mock-trace-signature': createWebhookTraceSignature(
-                    traceparent, timestamp, signature, config.secret,
-                  ),
-                } : {}),
+                ...(traceparent
+                  ? {
+                      traceparent,
+                      'x-mock-trace-signature': createWebhookTraceSignature(
+                        traceparent,
+                        timestamp,
+                        signature,
+                        config.secret,
+                      ),
+                    }
+                  : {}),
               },
               body,
               signal: AbortSignal.timeout(5_000),

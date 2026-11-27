@@ -17,7 +17,8 @@ function fields(buffer) {
   const result = [];
   let offset = 0;
   const varint = () => {
-    let value = 0n, shift = 0n;
+    let value = 0n,
+      shift = 0n;
     while (offset < buffer.length && shift < 70n) {
       const byte = buffer[offset++];
       value |= BigInt(byte & 127) << shift;
@@ -27,7 +28,9 @@ function fields(buffer) {
     throw new Error('Invalid protobuf varint');
   };
   while (offset < buffer.length) {
-    const tag = Number(varint()), number = tag >>> 3, wire = tag & 7;
+    const tag = Number(varint()),
+      number = tag >>> 3,
+      wire = tag & 7;
     if (!number) throw new Error('Invalid protobuf field');
     let value;
     if (wire === 0) value = varint().toString();
@@ -49,37 +52,55 @@ function fields(buffer) {
 }
 
 function protobufTraces(buffer) {
-  const all = (f, n) => f.filter(([key]) => key === n).map(([, value]) => value);
+  const all = (f, n) =>
+    f.filter(([key]) => key === n).map(([, value]) => value);
   const one = (f, n) => all(f, n)[0];
-  const text = (value) => Buffer.isBuffer(value) ? value.toString('utf8') : value;
-  const hex = (value) => Buffer.isBuffer(value) ? value.toString('hex') : '';
-  const attributes = (values) => values.map((value) => {
-    const entry = fields(value), data = fields(one(entry, 2) ?? Buffer.alloc(0));
-    return { key: text(one(entry, 1)), value: {
-      stringValue: text(one(data, 1)), intValue: one(data, 3),
-    } };
-  });
-  return { resourceSpans: all(fields(buffer), 1).map((resource) => {
-    const rs = fields(resource);
-    return {
-      resource: { attributes: attributes(all(fields(one(rs, 1) ?? Buffer.alloc(0)), 1)) },
-      scopeSpans: all(rs, 2).map((scope) => ({
-        spans: all(fields(scope), 2).map((item) => {
-          const span = fields(item);
-          return {
-            traceId: hex(one(span, 1)), spanId: hex(one(span, 2)),
-            parentSpanId: hex(one(span, 4)), name: text(one(span, 5)),
-            kind: Number(one(span, 6)), attributes: attributes(all(span, 9)),
-            links: all(span, 13).map((item) => {
-              const link = fields(item);
-              return { traceId: hex(one(link, 1)), spanId: hex(one(link, 2)),
-                attributes: attributes(all(link, 4)) };
-            }),
-          };
-        }),
-      })),
-    };
-  }) };
+  const text = (value) =>
+    Buffer.isBuffer(value) ? value.toString('utf8') : value;
+  const hex = (value) => (Buffer.isBuffer(value) ? value.toString('hex') : '');
+  const attributes = (values) =>
+    values.map((value) => {
+      const entry = fields(value),
+        data = fields(one(entry, 2) ?? Buffer.alloc(0));
+      return {
+        key: text(one(entry, 1)),
+        value: {
+          stringValue: text(one(data, 1)),
+          intValue: one(data, 3),
+        },
+      };
+    });
+  return {
+    resourceSpans: all(fields(buffer), 1).map((resource) => {
+      const rs = fields(resource);
+      return {
+        resource: {
+          attributes: attributes(all(fields(one(rs, 1) ?? Buffer.alloc(0)), 1)),
+        },
+        scopeSpans: all(rs, 2).map((scope) => ({
+          spans: all(fields(scope), 2).map((item) => {
+            const span = fields(item);
+            return {
+              traceId: hex(one(span, 1)),
+              spanId: hex(one(span, 2)),
+              parentSpanId: hex(one(span, 4)),
+              name: text(one(span, 5)),
+              kind: Number(one(span, 6)),
+              attributes: attributes(all(span, 9)),
+              links: all(span, 13).map((item) => {
+                const link = fields(item);
+                return {
+                  traceId: hex(one(link, 1)),
+                  spanId: hex(one(link, 2)),
+                  attributes: attributes(all(link, 4)),
+                };
+              }),
+            };
+          }),
+        })),
+      };
+    }),
+  };
 }
 
 export async function startLoadCollector({ token, connectedProof = false }) {
@@ -149,9 +170,11 @@ export async function startLoadCollector({ token, connectedProof = false }) {
       let payload;
       try {
         const body = Buffer.concat(chunks, bytes);
-        payload = request.headers['content-type']?.split(';', 1)[0] === 'application/x-protobuf'
-          ? protobufTraces(body)
-          : JSON.parse(body.toString('utf8'));
+        payload =
+          request.headers['content-type']?.split(';', 1)[0] ===
+          'application/x-protobuf'
+            ? protobufTraces(body)
+            : JSON.parse(body.toString('utf8'));
       } catch {
         reply(400, '{}');
         return;
@@ -178,7 +201,9 @@ export async function startLoadCollector({ token, connectedProof = false }) {
 
   return {
     origin: `http://127.0.0.1:${address.port}`,
-    proofSpans() { return proofSpans.slice(); },
+    proofSpans() {
+      return proofSpans.slice();
+    },
     note(traceId, category) {
       if (!/^[0-9a-f]{32}$/iu.test(traceId) || /^0{32}$/u.test(traceId))
         throw new TypeError('traceId must be a non-zero 32-character hex ID');
@@ -213,23 +238,35 @@ export async function startLoadCollector({ token, connectedProof = false }) {
 }
 
 function collectProof(payload, result) {
-  const names = new Set(['HTTP POST', 'payment.attempt', 'mock-payment.hosted.outcome',
-    'mock-payment.webhook.dispatch', 'mock-payment.webhook.receive',
-    'OrderPlaced notification', 'dagster.operational_pipeline.extract']);
+  const names = new Set([
+    'HTTP POST',
+    'payment.attempt',
+    'mock-payment.hosted.outcome',
+    'mock-payment.webhook.dispatch',
+    'mock-payment.webhook.receive',
+    'OrderPlaced notification',
+    'dagster.operational_pipeline.extract',
+  ]);
   for (const resource of payload?.resourceSpans ?? []) {
     const service = attribute(resource.resource?.attributes, 'service.name');
-    if (!['merchant-api', 'merchant-worker', 'dagster-elt'].includes(service)) continue;
-    for (const scope of resource.scopeSpans ?? []) for (const span of scope.spans ?? []) {
-      if (!names.has(span.name) || result.length >= 10000) continue;
-      result.push({
-        service, name: span.name, traceId: span.traceId?.toLowerCase(),
-        spanId: span.spanId?.toLowerCase(), parentSpanId: span.parentSpanId?.toLowerCase(),
-        links: (span.links ?? []).map((link) => ({
-          traceId: link.traceId?.toLowerCase(), spanId: link.spanId?.toLowerCase(),
-          revision: attribute(link.attributes, 'merchant.journal.revision'),
-        })),
-      });
-    }
+    if (!['merchant-api', 'merchant-worker', 'dagster-elt'].includes(service))
+      continue;
+    for (const scope of resource.scopeSpans ?? [])
+      for (const span of scope.spans ?? []) {
+        if (!names.has(span.name) || result.length >= 10000) continue;
+        result.push({
+          service,
+          name: span.name,
+          traceId: span.traceId?.toLowerCase(),
+          spanId: span.spanId?.toLowerCase(),
+          parentSpanId: span.parentSpanId?.toLowerCase(),
+          links: (span.links ?? []).map((link) => ({
+            traceId: link.traceId?.toLowerCase(),
+            spanId: link.spanId?.toLowerCase(),
+            revision: attribute(link.attributes, 'merchant.journal.revision'),
+          })),
+        });
+      }
   }
 }
 

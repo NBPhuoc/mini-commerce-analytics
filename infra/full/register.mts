@@ -180,7 +180,10 @@ export async function registerFull(
     if (traceCollector) {
       await code
         .withEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', traceCollector.origin)
-        .withEnvironment('OTEL_EXPORTER_OTLP_HEADERS', traceCollector.credential);
+        .withEnvironment(
+          'OTEL_EXPORTER_OTLP_HEADERS',
+          traceCollector.credential,
+        );
     } else {
       await code.withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });
     }

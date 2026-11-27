@@ -40,7 +40,10 @@ export function verifyWebhookTraceSignature(
   secret: string | Buffer | undefined,
 ): boolean {
   if (!secret || !/^[0-9a-f]{64}$/u.test(traceSignature)) return false;
-  const expected = Buffer.from(createWebhookTraceSignature(traceparent, timestamp, signature, secret), 'hex');
+  const expected = Buffer.from(
+    createWebhookTraceSignature(traceparent, timestamp, signature, secret),
+    'hex',
+  );
   return timingSafeEqual(Buffer.from(traceSignature, 'hex'), expected);
 }
 

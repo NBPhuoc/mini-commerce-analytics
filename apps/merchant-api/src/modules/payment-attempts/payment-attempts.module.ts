@@ -336,29 +336,31 @@ export class PaymentAttemptsService {
           )
             throw new Error('provider writer unavailable');
           const linked = storedSpanContext(checkoutTrace);
-          const session = await trace.getTracer('merchant-api').startActiveSpan(
-            'payment.attempt',
-            { links: linked ? [{ context: linked }] : [] },
-            ROOT_CONTEXT,
-            async (span) => {
-              try {
-                return await this.provider.createSession(
-                  {
-                    merchantId: this.merchantId,
-                    orderRef: order.id,
-                    attemptRef: attempt!.attempt_ref,
-                    amount: order.amount_vnd,
-                    currency: 'VND',
-                    expiresAt: order.payment_deadline_utc,
-                    returnDestination: 'PAYMENT_RESULT',
-                  },
-                  attempt!.idempotency_key,
-                );
-              } finally {
-                span.end();
-              }
-            },
-          );
+          const session = await trace
+            .getTracer('merchant-api')
+            .startActiveSpan(
+              'payment.attempt',
+              { links: linked ? [{ context: linked }] : [] },
+              ROOT_CONTEXT,
+              async (span) => {
+                try {
+                  return await this.provider.createSession(
+                    {
+                      merchantId: this.merchantId,
+                      orderRef: order.id,
+                      attemptRef: attempt!.attempt_ref,
+                      amount: order.amount_vnd,
+                      currency: 'VND',
+                      expiresAt: order.payment_deadline_utc,
+                      returnDestination: 'PAYMENT_RESULT',
+                    },
+                    attempt!.idempotency_key,
+                  );
+                } finally {
+                  span.end();
+                }
+              },
+            );
           const verified = await this.provider.getTransactionByAttempt(
             attempt.attempt_ref,
           );

@@ -31,7 +31,12 @@ const { SettlementModule } =
   await import('../../../apps/merchant-api/dist/modules/settlement/settlement.module.js');
 const { MockPaymentDispatcher } =
   await import('../../../apps/merchant-api/dist/modules/mock-payment-gateway/mock-payment-dispatcher.js');
-const { createWebhookSignature, createWebhookTraceSignature, verifyWebhookSignature, verifyWebhookTraceSignature } =
+const {
+  createWebhookSignature,
+  createWebhookTraceSignature,
+  verifyWebhookSignature,
+  verifyWebhookTraceSignature,
+} =
   await import('../../../apps/merchant-api/dist/modules/mock-payment-gateway/mock-payment-signature.js');
 const { traceRequests } =
   await import('../../../apps/merchant-api/dist/telemetry.js');
@@ -151,14 +156,22 @@ try {
   );
   assert.equal(session.status, 201);
   const hosted = new URL((await session.json()).sessionUrl);
-  const invalidHosted = new URL(hosted.pathname.replace(/[^/]+$/u, 'A'.repeat(43)), base);
+  const invalidHosted = new URL(
+    hosted.pathname.replace(/[^/]+$/u, 'A'.repeat(43)),
+    base,
+  );
   const rejected = await fetch(invalidHosted, {
     method: 'POST',
     headers: { 'content-type': 'application/json', traceparent: original },
     body: JSON.stringify({ action: 'PAY' }),
   });
   assert.equal(rejected.status, 404);
-  assert.equal(exporter.getFinishedSpans().filter((span) => span.name === 'mock-payment.hosted.outcome').length, 0);
+  assert.equal(
+    exporter
+      .getFinishedSpans()
+      .filter((span) => span.name === 'mock-payment.hosted.outcome').length,
+    0,
+  );
   const outcome = await fetch(new URL(hosted.pathname, base), {
     method: 'POST',
     headers: {
@@ -175,19 +188,36 @@ try {
   );
   assert.equal(rows.rowCount, 1);
   const event = rows.rows[0];
-  assert.match(event.traceparent, /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/u);
-  assert.notEqual(event.traceparent.split('-')[1], original.split('-')[1]);
-  const sessionContext = (await admin.query('SELECT traceparent FROM mock_payment.sessions')).rows[0].traceparent;
-  assert.match(sessionContext, /^00-11111111111111111111111111111111-[0-9a-f]{16}-01$/u);
-  const outcomeSpan = exporter.getFinishedSpans().find(
-    (span) => span.name === 'mock-payment.hosted.outcome',
+  assert.match(
+    event.traceparent,
+    /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/u,
   );
+  assert.notEqual(event.traceparent.split('-')[1], original.split('-')[1]);
+  const sessionContext = (
+    await admin.query('SELECT traceparent FROM mock_payment.sessions')
+  ).rows[0].traceparent;
+  assert.match(
+    sessionContext,
+    /^00-11111111111111111111111111111111-[0-9a-f]{16}-01$/u,
+  );
+  const outcomeSpan = exporter
+    .getFinishedSpans()
+    .find((span) => span.name === 'mock-payment.hosted.outcome');
   assert(outcomeSpan);
   assert.equal(outcomeSpan.parentSpanContext, undefined);
-  assert.equal(outcomeSpan.spanContext().spanId, event.traceparent.split('-')[2]);
+  assert.equal(
+    outcomeSpan.spanContext().spanId,
+    event.traceparent.split('-')[2],
+  );
   assert.equal(outcomeSpan.links.length, 1);
-  assert.equal(outcomeSpan.links[0].context.traceId, sessionContext.split('-')[1]);
-  assert.equal(outcomeSpan.links[0].context.spanId, sessionContext.split('-')[2]);
+  assert.equal(
+    outcomeSpan.links[0].context.traceId,
+    sessionContext.split('-')[1],
+  );
+  assert.equal(
+    outcomeSpan.links[0].context.spanId,
+    sessionContext.split('-')[2],
+  );
   assert.deepEqual(outcomeSpan.attributes, {});
   Object.assign(process.env, {
     MOCK_WEBHOOK_ORIGIN: base,
@@ -212,22 +242,42 @@ try {
     apiProducer.parentSpanContext.spanId,
     event.traceparent.split('-')[2],
   );
-  const apiReceive = exporter.getFinishedSpans().find(
-    (span) => span.name === 'mock-payment.webhook.receive',
-  );
+  const apiReceive = exporter
+    .getFinishedSpans()
+    .find((span) => span.name === 'mock-payment.webhook.receive');
   assert(apiReceive);
-  assert.equal(apiReceive.parentSpanContext.spanId, apiProducer.spanContext().spanId);
-  assert.equal(apiReceive.spanContext().traceId, apiProducer.spanContext().traceId);
+  assert.equal(
+    apiReceive.parentSpanContext.spanId,
+    apiProducer.spanContext().spanId,
+  );
+  assert.equal(
+    apiReceive.spanContext().traceId,
+    apiProducer.spanContext().traceId,
+  );
   assert.deepEqual(apiReceive.attributes, {});
-  assert(exporter.getFinishedSpans().some(
-    (span) => span.name === 'HTTP POST' &&
-      span.attributes['http.response.status_code'] === 503 &&
-      !span.parentSpanContext,
-  ));
+  assert(
+    exporter
+      .getFinishedSpans()
+      .some(
+        (span) =>
+          span.name === 'HTTP POST' &&
+          span.attributes['http.response.status_code'] === 503 &&
+          !span.parentSpanContext,
+      ),
+  );
   // A valid body signature cannot authenticate an independently forged trace header.
   const timestamp = Math.floor(Date.now() / 1000).toString();
-  const signature = createWebhookSignature(Buffer.from(event.payload), timestamp, secret);
-  const traceSignature = createWebhookTraceSignature(event.traceparent, timestamp, signature, secret);
+  const signature = createWebhookSignature(
+    Buffer.from(event.payload),
+    timestamp,
+    secret,
+  );
+  const traceSignature = createWebhookTraceSignature(
+    event.traceparent,
+    timestamp,
+    signature,
+    secret,
+  );
   const callbackHeaders = {
     'content-type': 'application/json',
     'x-mock-key-id': 'test-key',
@@ -237,22 +287,32 @@ try {
     traceparent: original,
   };
   const forged = await fetch(`${base}/api/v1/integrations/mock/webhooks`, {
-    method: 'POST', headers: callbackHeaders, body: event.payload,
+    method: 'POST',
+    headers: callbackHeaders,
+    body: event.payload,
   });
   assert.equal(forged.status, 503);
-  const receives = exporter.getFinishedSpans().filter(
-    (span) => span.name === 'mock-payment.webhook.receive',
-  );
+  const receives = exporter
+    .getFinishedSpans()
+    .filter((span) => span.name === 'mock-payment.webhook.receive');
   assert.equal(receives.length, 2);
   assert.notEqual(receives[1].spanContext().traceId, original.split('-')[1]);
-  assert.notEqual(receives[1].parentSpanContext?.spanId, event.traceparent.split('-')[2]);
+  assert.notEqual(
+    receives[1].parentSpanContext?.spanId,
+    event.traceparent.split('-')[2],
+  );
   const tampered = await fetch(`${base}/api/v1/integrations/mock/webhooks`, {
-    method: 'POST', headers: callbackHeaders, body: event.payload + ' ',
+    method: 'POST',
+    headers: callbackHeaders,
+    body: event.payload + ' ',
   });
   assert.equal(tampered.status, 403);
-  assert.equal(exporter.getFinishedSpans().filter(
-    (span) => span.name === 'mock-payment.webhook.receive',
-  ).length, 2);
+  assert.equal(
+    exporter
+      .getFinishedSpans()
+      .filter((span) => span.name === 'mock-payment.webhook.receive').length,
+    2,
+  );
   await admin.query(
     'UPDATE mock_payment.deliveries SET next_attempt_at=clock_timestamp() WHERE event_id=$1',
     [event.id],
@@ -275,10 +335,16 @@ try {
           }),
           true,
         );
-        assert.equal(verifyWebhookTraceSignature(
-          req.headers.traceparent, req.headers['x-mock-timestamp'],
-          req.headers['x-mock-signature'], req.headers['x-mock-trace-signature'], secret,
-        ), true);
+        assert.equal(
+          verifyWebhookTraceSignature(
+            req.headers.traceparent,
+            req.headers['x-mock-timestamp'],
+            req.headers['x-mock-signature'],
+            req.headers['x-mock-trace-signature'],
+            secret,
+          ),
+          true,
+        );
         received.push({
           body,
           traceparent: req.headers.traceparent,

@@ -296,68 +296,75 @@ export class MockPaymentGatewayService {
         return null;
       }
       const linked = storedSpanContext(tx.session_traceparent);
-      return await trace.getTracer('merchant-api').startActiveSpan(
-        'mock-payment.hosted.outcome',
-        { links: linked ? [{ context: linked }] : [] },
-        ROOT_CONTEXT,
-        async (span) => {
-          try {
-      if (tx.state !== 'CREATED' && tx.state !== 'PENDING') {
-        await client.query('COMMIT');
-        return { state: tx.state, orderRef: tx.order_ref };
-      }
-      const state =
-        action === 'PAY'
-          ? 'SUCCEEDED'
-          : action === 'DECLINE'
-            ? 'FAILED'
-            : 'CANCELLED';
-      const eventId = randomUUID();
-      const receiptId = action === 'PAY' ? randomUUID() : null;
-      const version = BigInt(tx.version) + 1n;
-      await client.query(
-        'UPDATE mock_payment.transactions SET state=$2, version=$3, updated_at=$4 WHERE id=$1',
-        [tx.id, state, version.toString(), eventAt],
-      );
-      if (receiptId)
-        await client.query(
-          "INSERT INTO mock_payment.receipts (id, transaction_id, amount_vnd, currency, provider_event_at) VALUES ($1,$2,$3,'VND',$4)",
-          [receiptId, tx.id, tx.amount_vnd, eventAt],
+      return await trace
+        .getTracer('merchant-api')
+        .startActiveSpan(
+          'mock-payment.hosted.outcome',
+          { links: linked ? [{ context: linked }] : [] },
+          ROOT_CONTEXT,
+          async (span) => {
+            try {
+              if (tx.state !== 'CREATED' && tx.state !== 'PENDING') {
+                await client.query('COMMIT');
+                return { state: tx.state, orderRef: tx.order_ref };
+              }
+              const state =
+                action === 'PAY'
+                  ? 'SUCCEEDED'
+                  : action === 'DECLINE'
+                    ? 'FAILED'
+                    : 'CANCELLED';
+              const eventId = randomUUID();
+              const receiptId = action === 'PAY' ? randomUUID() : null;
+              const version = BigInt(tx.version) + 1n;
+              await client.query(
+                'UPDATE mock_payment.transactions SET state=$2, version=$3, updated_at=$4 WHERE id=$1',
+                [tx.id, state, version.toString(), eventAt],
+              );
+              if (receiptId)
+                await client.query(
+                  "INSERT INTO mock_payment.receipts (id, transaction_id, amount_vnd, currency, provider_event_at) VALUES ($1,$2,$3,'VND',$4)",
+                  [receiptId, tx.id, tx.amount_vnd, eventAt],
+                );
+              const event = {
+                eventId,
+                type:
+                  action === 'PAY'
+                    ? 'TRANSACTION_SUCCEEDED'
+                    : action === 'DECLINE'
+                      ? 'TRANSACTION_FAILED'
+                      : 'TRANSACTION_CANCELLED',
+                merchantId: tx.merchant_id,
+                orderRef: tx.order_ref,
+                attemptRef: tx.attempt_ref,
+                transactionId: tx.id,
+                ...(receiptId ? { receiptId } : {}),
+                amount: String(tx.amount_vnd),
+                currency: 'VND',
+                providerEventAt: eventAt.toISOString(),
+                version: version.toString(),
+              };
+              const exactBytes = Buffer.from(JSON.stringify(event), 'utf8');
+              await client.query(
+                'INSERT INTO mock_payment.events (id, transaction_id, payload, traceparent) VALUES ($1,$2,$3,$4)',
+                [
+                  eventId,
+                  tx.id,
+                  exactBytes.toString('utf8'),
+                  activeTraceparent(),
+                ],
+              );
+              await client.query(
+                'INSERT INTO mock_payment.deliveries (event_id) VALUES ($1)',
+                [eventId],
+              );
+              await client.query('COMMIT');
+              return { state, orderRef: tx.order_ref };
+            } finally {
+              span.end();
+            }
+          },
         );
-      const event = {
-        eventId,
-        type:
-          action === 'PAY'
-            ? 'TRANSACTION_SUCCEEDED'
-            : action === 'DECLINE'
-              ? 'TRANSACTION_FAILED'
-              : 'TRANSACTION_CANCELLED',
-        merchantId: tx.merchant_id,
-        orderRef: tx.order_ref,
-        attemptRef: tx.attempt_ref,
-        transactionId: tx.id,
-        ...(receiptId ? { receiptId } : {}),
-        amount: String(tx.amount_vnd),
-        currency: 'VND',
-        providerEventAt: eventAt.toISOString(),
-        version: version.toString(),
-      };
-      const exactBytes = Buffer.from(JSON.stringify(event), 'utf8');
-      await client.query(
-        'INSERT INTO mock_payment.events (id, transaction_id, payload, traceparent) VALUES ($1,$2,$3,$4)',
-        [eventId, tx.id, exactBytes.toString('utf8'), activeTraceparent()],
-      );
-      await client.query(
-        'INSERT INTO mock_payment.deliveries (event_id) VALUES ($1)',
-        [eventId],
-      );
-      await client.query('COMMIT');
-      return { state, orderRef: tx.order_ref };
-          } finally {
-            span.end();
-          }
-        },
-      );
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
