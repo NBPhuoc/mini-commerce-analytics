@@ -50,6 +50,14 @@ case skipped for missing privileges. The virtual scheduler test covers same-day
 restart and the seven-day boundary; it does not prove seven calendar days of
 live backups.
 
+The original independent restore left the merchant API and worker running while
+restoring and used a newly generated customer HMAC key. It demonstrates the
+reported marker, metadata and image observations only, not coordinated target
+restore or analytics pseudonym continuity. Changing or losing the source key
+requires a full analytics rebuild; that rebuild was not performed. The updated
+verifier requires the operator to provide the same protected source key and
+quiesces target writers, but those changes have not yet had a Full pilot run.
+
 This is not a timed incident drill: no incident onset, verified business
 readiness, measured pilot RPO/RTO, pending provider replay, post-restore BI
 reconciliation, Metabase login or owner sign-off was established here. The

@@ -418,7 +418,7 @@ AT-12,,S06,,T26,M4–5,integration,,planned,,
 AT-12,,S06,,T38,M4–5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 AT-12,,S06,,T46,M4–5,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
 AT-12,,S06,,PG-23,M4–5,integration,tests/e2e/m6-pg23/run.mjs,passed,docs/evidence/m6.md,Webhook-only 503 preserved independent commerce. Native shared API restart kept the persisted event and ordinary retry settled once.
-AT-13,,S06,,NFR-04,M6,integration,tests/integration/aspire-recovery/run.mjs,passed,docs/evidence/m6.md,Coordinated physical backup and independent rollback met fixture RTO and RPO thresholds. Pilot schedule and diagnostic purge are tracked under AX-09.
+AT-13,,S06,,NFR-04,M6,integration,tests/integration/aspire-recovery/run.mjs,planned,docs/evidence/m6.md,Coordinated physical fixture recovery and independent rollback passed; pilot scheduled backup and retention and pilot RPO/RTO acceptance remain open. See docs/evidence/m6-retention.md.
 AT-13,,S06,,NFR-08,M6,manual,,planned,,
 AT-13,,S06,,NFR-10,M6,manual,,planned,,
 AT-14,,S06,,NFR-05,M6,e2e,tests/e2e/m3/cart.mjs,passed,docs/tasks/m6-accessibility.md,
@@ -530,13 +530,13 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,A07,,AX-05,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Actual source revision committed in a candidate before process exit and did not advance the served BI. Overlap blocked. SP-02 verified equal timestamps and concurrent revision order.
 ,,A07,,AX-06,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Atomic PostgreSQL multi-view switch and exact CSV pin. Persistent Full retained stale version during unavailable source and rejected SKU filters for Orders JSON and CSV.
 ,,A07,,AX-07,M1–6,integration,tests/integration/m4-provider-dispatch/run.mjs,passed,docs/evidence/m6.md,Verifier covered key rotation and skew. Mounted callback and live jobs covered lost response scoped identities and outage without a separate gateway.
-,,A07,,AX-08,M1–6,integration,tests/integration/aspire-recovery/run.mjs,passed,docs/evidence/m6.md,Standard persistent Full coordinated writers and restored the signed pending event and image. Exact cash and independent rollback matched.
-,,A07,,AX-09,M1–6,integration,tests/integration/merchant-db/run.mjs,planned,docs/evidence/m6-retention.md,Migration and fixture retention verified. Pilot retention and privacy enforcement open.
+,,A07,,AX-08,M1–6,integration,tests/integration/aspire-recovery/run.mjs,planned,docs/evidence/m6.md,Standard persistent fixture restored the signed pending event and image and reconciled exact cash with independent rollback. Scheduled pilot archive and timed pilot acceptance remain open; see docs/evidence/m6-retention.md.
+,,A07,,AX-09,M1–6,integration,tests/integration/merchant-db/run.mjs,planned,docs/evidence/m6-retention.md,Migration and virtual retention fixtures and an isolated one-shot pilot archive and independent restore are documented. Seven-day live operation across restarts and 30-day diagnostic purge remain open.
 ,,A07,,AX-10,M1–6,integration,tests/integration/m3-order-placement/notification.mjs,passed,docs/evidence/m6.md,Actual worker under restricted role records one UNKNOWN after lost SMTP acknowledgement and duplicate outbox delivery.
 NFR-01,,S06,,NFR-01,M6,manual,,planned,,
 NFR-02,,S06,,NFR-02,M6,manual,,planned,,
 NFR-03,,S06,,NFR-03,M6,integration,tests/integration/m6-load/full.mjs,passed,docs/evidence/m6-load-persistent.json,"Standard persistent Full met load thresholds: 10k SKUs/Customers and 100k starting orders; 30 users for 900s; 185777 selected/185727 completed, 20 HTTP 5xx and 30 deadline cancellations, 0.010767% internal error rate, zero correctness/reconciliation errors, 154.0133 ms server read p95, 203.1268 ms order-creation p95, overlapping Dagster and matching 118564-order publication. Does not establish clean-checkout setup."
-NFR-04,,S06,,NFR-04,M6,integration,tests/integration/aspire-recovery/run.mjs,passed,docs/evidence/m6.md,Standard persistent Full RTO 167.866 seconds and fixture RPO upper bound 69.744 seconds. Independent rollback matched business and media.
+NFR-04,,S06,,NFR-04,M6,integration,tests/integration/aspire-recovery/run.mjs,planned,docs/evidence/m6.md,Standard persistent fixture RTO 167.866 seconds and RPO upper bound 69.744 seconds with independent rollback. Pilot scheduled backup and retention and measured pilot RPO/RTO remain open; see docs/evidence/m6-retention.md.
 NFR-05,,S06,,NFR-05,M6,e2e,tests/e2e/m3/cart.mjs,passed,docs/tasks/m6-accessibility.md,
 NFR-06,,S06,,NFR-06,M6,manual,,planned,,
 NFR-07,,S06,,NFR-07,M6,manual,,planned,,

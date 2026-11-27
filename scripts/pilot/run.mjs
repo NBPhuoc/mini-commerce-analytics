@@ -65,6 +65,11 @@ assert(
   adminPassword && /^[a-f0-9]{64}$/u.test(adminPassword),
   'MEC_PILOT_ADMIN_PASSWORD requires 64 lower-case hexadecimal characters',
 );
+const customerHmacKey = process.env.MEC_CUSTOMER_HMAC_KEY;
+assert(
+  customerHmacKey && /^[a-f0-9]{64}$/u.test(customerHmacKey),
+  'MEC_CUSTOMER_HMAC_KEY requires 64 lower-case hexadecimal characters',
+);
 
 const lockPath = join(root, 'infra', 'apphost', '.aspire', 'mec-recovery.lock');
 const lock = await open(lockPath, 'wx', 0o600);
@@ -80,7 +85,7 @@ try {
     flag: 'wx',
     mode: 0o600,
   });
-  run = createRun({ adminPassword });
+  run = createRun({ adminPassword, customerHmacKey });
   const context = await run.start();
   await seedPostgres(context, owner);
   await seedStorage(context, owner);

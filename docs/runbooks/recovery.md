@@ -41,9 +41,13 @@ This is a synthetic fixture, not a production backup service. Use a dedicated
 worktree, the pinned tools, Docker Linux containers, sufficient disk space and
 no active AppHost in that worktree. Install with `pnpm install --offline
 --frozen-lockfile`, restore the AppHost and build as above. Create a new private
-absolute archive-parent directory outside the repository. Generate a 32-byte
-random value as lowercase hex in the process environment as
-`MEC_PILOT_ADMIN_PASSWORD`; do not print, commit or persist it. Then run:
+absolute archive-parent directory outside the repository. Generate separate
+32-byte random lowercase-hex values as `MEC_PILOT_ADMIN_PASSWORD` and
+`MEC_CUSTOMER_HMAC_KEY`. Protect the customer key outside the archive and
+provide the identical key to both commands; never print or commit either value.
+If the source key is lost or changed, pseudonym continuity is lost and a full
+analytics rebuild is required; this verifier does not perform that rebuild.
+Then run:
 
 ```sh
 node scripts/pilot/run.mjs --isolated-pilot --archive-parent <absolute-new-directory> --once
@@ -54,11 +58,14 @@ The first command creates an owned child directory, seeds a synthetic Full
 graph, captures all catalog image objects with the database and metadata dumps
 after quiescing its writers, verifies the archive, resumes and cleans up its
 own graph. The second validates checksums before starting a fresh owned graph,
-restores into it, checks role/marker isolation, service metadata and every
-catalog image through private storage and the Storefront, then cleans up its
-own graph. It does not verify a business snapshot, pending callback replay,
-analytics reconciliation or a Metabase login. Keep the archive restricted;
-checksums detect corruption, not malicious substitution.
+stops and drains its API, worker, Dagster and Metabase during database and
+object restore, then resumes them before checks. It verifies role/marker
+isolation and service metadata, checks every image in private storage, and
+expects public bytes only for eligible active catalog entries. The operator must
+ensure the supplied key is the source key; the archive does not authenticate it.
+It does not verify a business snapshot, pending callback replay, analytics
+reconciliation or a Metabase login. Keep the archive restricted; checksums
+detect corruption, not malicious substitution.
 
 Without `--once`, the process supervises a UTC daily schedule and reports
 failures to stderr; monitor it and alert on failure. Each invocation creates a
