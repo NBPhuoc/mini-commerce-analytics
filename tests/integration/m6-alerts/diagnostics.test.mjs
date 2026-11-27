@@ -8,6 +8,14 @@ test('classifies failures using bounded fields and never emits error data', () =
     [new Error('docker exec failed (ETIMEDOUT)'), 'docker exec failed'],
     [new Error('docker psql failed (123456789)'), 'docker psql failed'],
     [
+      new Error('docker psql failed (1): permission denied'),
+      'docker psql failed',
+    ],
+    [
+      new Error('docker psql failed (1): secret-canary'),
+      'error details withheld',
+    ],
+    [
       Object.assign(new Error(secret), { code: 'ERR_ASSERTION' }),
       'assertion failed',
     ],

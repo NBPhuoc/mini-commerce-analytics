@@ -40,7 +40,7 @@ function transportCategory(error) {
 export function failureDiagnostic(stage, error) {
   const message = typeof error?.message === 'string' ? error.message : '';
   const commandFailure =
-    /^docker (exec|psql) failed \((\d+|ETIMEDOUT|ENOBUFS|null)\)$/u.exec(
+    /^docker (exec|psql) failed \((\d{1,10}|ETIMEDOUT|ENOBUFS|null)\)(?:: (?:unsupported version|does not exist|already exists|permission denied|invalid archive|unrecognized configuration parameter|could not read from input file|could not open input file|unexpected end of file|cannot drop|constraint violation))?$/iu.exec(
       message,
     );
   let category = 'error details withheld';

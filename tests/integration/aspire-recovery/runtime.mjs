@@ -109,12 +109,14 @@ const docker = (args, options) => result('docker', args, options);
 const aspire = (args, env) =>
   result('aspire', [...args, ...flags], { env, timeout: 240000 });
 
-async function until(label, action, seconds) {
+async function until(label, action, seconds, signal) {
   const deadline = Date.now() + seconds * 1000;
   while (Date.now() < deadline) {
+    signal?.throwIfAborted();
     const value = await action();
+    signal?.throwIfAborted();
     if (value) return value;
-    await delay(600);
+    await delay(600, undefined, { signal });
   }
   throw new Error(label + ' timed out');
 }
@@ -754,7 +756,8 @@ export function createRun({
     get launchAttempted() {
       return launched;
     },
-    async start() {
+    async start({ signal } = {}) {
+      signal?.throwIfAborted();
       assert(
         !scannerUncertain,
         'pilot scanner termination or detachment is uncertain; retain all guards and locks for forensic recovery',
@@ -778,6 +781,7 @@ export function createRun({
       if (pendingReplay) {
         gate = await createGate();
         env.MEC_RECOVERY_GATE_ORIGIN = gate.origin;
+        signal?.throwIfAborted();
       }
       const preflight = execute(
         'aspire',
@@ -795,6 +799,7 @@ export function createRun({
         0,
         'refusing to take over an existing AppHost session',
       );
+      signal?.throwIfAborted();
       if (!guard) preparePilotVolumes();
       if (pilot && !pilot.fresh) {
         const expectedSeal = verifiedSeal;
@@ -813,6 +818,7 @@ export function createRun({
         );
         verifiedSeal = expectedSeal;
       }
+      signal?.throwIfAborted();
       launched = true;
       launchUncertain = true;
       launchAttempted = true;
@@ -841,6 +847,7 @@ export function createRun({
       );
       session = detached;
       launchUncertain = false;
+      signal?.throwIfAborted();
       const resources = await until(
         'full profile',
         () => {
@@ -861,7 +868,9 @@ export function createRun({
             : null;
         },
         270,
+        signal,
       );
+      signal?.throwIfAborted();
       assert(
         ![...resources.keys()].some((name) => /gateway/i.test(name)),
         'unexpected gateway resource',

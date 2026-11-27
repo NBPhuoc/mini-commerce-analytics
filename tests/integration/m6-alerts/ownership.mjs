@@ -30,6 +30,9 @@ export function createCancellation(source = process) {
   source.on('disconnect', onDisconnect);
   return {
     signal: controller.signal,
+    markUncertain() {
+      uncertain = true;
+    },
     get uncertain() {
       return uncertain;
     },

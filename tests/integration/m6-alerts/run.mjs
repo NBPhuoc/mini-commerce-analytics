@@ -22,6 +22,7 @@ import {
 import { failureDiagnostic } from './diagnostics.mjs';
 import { paymentDiagnostic } from './payment-diagnostic.mjs';
 import { withProviderRestore } from './provider-restore.mjs';
+import { setCommerceCancellation } from '../m3-live/cancellation.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const apphost = resolve(root, 'infra/apphost/apphost.mts');
@@ -65,7 +66,7 @@ try {
   stage = 'graph startup';
   run = createRun();
   // The graph's lifetime is deliberately not tied to any individual HTTP request.
-  const ctx = await run.start();
+  const ctx = await run.start({ signal: cancellation.signal });
   launchCompleted = true;
   cancellation.signal.throwIfAborted();
   function cli(args) {
@@ -116,6 +117,7 @@ try {
     MEC_DEMO_ADMIN_PASSWORD: ctx.adminPassword,
   });
   stage = 'cart and order';
+  setCommerceCancellation(cancellation);
   const {
     admin,
     cookie,
