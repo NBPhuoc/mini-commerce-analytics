@@ -115,9 +115,7 @@ describe('pilot retention monitoring', () => {
     purge.mockResolvedValueOnce({ deleted: 0, remaining: false });
     await run();
     expect(controller.diagnosticsRetention()).toEqual({ status: 'ok' });
-    vi.spyOn(performance, 'now').mockReturnValue(
-      performance.now() + 7_200_000,
-    );
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 7_200_000);
     expect(() => controller.diagnosticsRetention()).toThrow();
     await service.onApplicationShutdown();
   });
