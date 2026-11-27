@@ -105,3 +105,49 @@ observed after the first clean restart, but their pre-stop identities were not
 recorded, so this does not prove that particular diagnostic rows survived that
 restart. The aged timestamps were synthetic; no actual 30-day observation,
 external-sink retention or O-11 acceptance is claimed.
+
+## Continuation after foreign-entry refusal · 27 November 2026
+
+The prior operator script in the detached execution worktree wrote
+`operator-business-digest.txt` with exclusive creation directly into the
+pilot root. The file was the sole unexpected root entry, 32 bytes, a regular
+non-link file with one link; its creation time matched the prior exercise.
+The root was a non-link directory. The operator moved that file intact to
+`%TEMP%\mec-issue27-business-digest-8bb6ae09c6694e28b5d981dad3f05d21.txt`;
+its bytes were compared across the move. No other pilot entry or stale lock
+was removed.
+
+Before resume, the private ACL passed `assertPrivateAccess`; the clean record
+and archive owner matched the pilot configuration, three owner-labelled
+volumes were present, and the pilot and execution-worktree recovery locks were
+absent. No matching owned container, running Docker container, Aspire session,
+or pilot/Aspire/Docker CLI process was observed. The pinned scanner and
+PostgreSQL images were available. Windows PATH resolved Aspire to the separate
+13.6.5 installation; the detached checkout remained at `4e0c5e0`. These
+point-in-time observations do not enforce exclusive daemon access. The
+launcher verifies the retained volume seal offline before writable startup.
+
+The resumed pilot reached readiness. The old synthetic row was absent, the
+previously inserted current row remained, and the digest of order,
+business-event and receipt IDs matched the preserved pre-stop digest. This
+checks ID sets, not full business record contents. The operator inserted a
+new 31-day-aged synthetic diagnostic, waited 65 minutes without changing the
+system clock, and found that row absent while the current row and business ID
+digest remained unchanged. The worker process had the same PID and creation
+time at two intermediate snapshots; continuous process identity and a
+specific purge heartbeat were not independently captured. The result is
+consistent with the configured hourly purge, not independent proof of which
+invocation deleted that row.
+
+The external operator script was
+`%TEMP%\mec-issue27-resume-8bb6ae09.mjs`. It sent the normal IPC stop after
+the checks; the launcher exited 0 with `checksPassed=true` after 3,982.39
+seconds total. Afterwards the clean record again matched the pilot owner,
+three owner-labelled volumes remained, no owned container or running Docker
+container was listed, Aspire returned `[]`, and the execution-worktree
+recovery lock was absent. The private pilot, digest and detached checkout
+remain for inspection. No Gitleaks scan or push was performed.
+
+The aged dates were synthetic: this was not a 30-day observation and does not
+establish retention or redaction of stdout, external collectors, backups or
+other sinks. O-11, continuous retention and release acceptance remain open.
