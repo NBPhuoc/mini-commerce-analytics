@@ -86,7 +86,9 @@ def raw_history_fixture(conn):
                             cutoff_revision=1, snapshot_at=cutoff)
     _create_raw(conn, "history_one", None, first)
     removed = {**customer, "is_deleted": True, "source_version": 2, "source_revision": 2}
-    second = SimpleNamespace(tables={"customer": frame([removed])}, cutoff_revision=2,
+    changed = {**balance, "source_version": 2, "source_revision": 2,
+               "physical": 7, "reserved": 2, "available": 5}
+    second = SimpleNamespace(tables={"customer": frame([removed]), "inventory_balance": frame([changed])}, cutoff_revision=2,
                              snapshot_at=datetime(2026, 11, 26, 0, 15, tzinfo=timezone.utc))
     _create_raw(conn, "history_two", "history_one", second, "history_one")
     third = SimpleNamespace(tables={}, cutoff_revision=2,
@@ -94,8 +96,10 @@ def raw_history_fixture(conn):
     _create_raw(conn, "history_three", "history_two", third, "history_two")
     assert conn.execute("select count(*) from history_three.customers").fetchone() == (0,)
     assert conn.execute("select count(*) from history_three.inventory_cutoffs").fetchone() == (3,)
-    assert conn.execute("select count(*) from history_three.inventory_snapshots").fetchone() == (3,)
-    assert conn.execute("select count(*) from history_three.inventory_snapshots where run_id = 'history_three'").fetchone() == (3,)
+    assert conn.execute("""select cutoff_revision, physical, reserved, available, run_id
+                        from history_three.inventory_snapshots order by cutoff_at""").fetchall() == [
+        (1, 10, 4, 6, 'history_three'), (2, 7, 2, 5, 'history_three'), (2, 7, 2, 5, 'history_three'),
+    ]
 
 
 def main():
@@ -211,7 +215,7 @@ def main():
         cur.execute("update analytics_candidate_raw.orders set total_vnd = 0 where order_id = 'A'")
         dbt('test', '--select', 'candidate_invariants', success=False,
             failure_test='candidate_invariants')
-        print('S05 baseline, excess, late, mismatch, run isolation, historical SKU, FK/amount/duplicate and zero-total rejection: PASS', flush=True)
+        print('S05 baseline, excess, late, mismatch, run isolation, historical SKU and inventory, FK/amount/duplicate and zero-total rejection: PASS', flush=True)
 
 
 if __name__ == '__main__':

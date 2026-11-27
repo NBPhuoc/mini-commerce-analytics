@@ -41,8 +41,10 @@ while (!available && Date.now() < deadline) {
 assert(available, 'Dagster could not load the operational job');
 function runPipeline({ brokenDependency, fullRefresh = false } = {}) {
   const broken = !!brokenDependency;
+  const inline = fullRefresh || broken;
   const args = [
     'exec',
+    ...(inline ? ['-i'] : []),
     ...(broken
       ? [
           '--env',
@@ -50,12 +52,8 @@ function runPipeline({ brokenDependency, fullRefresh = false } = {}) {
         ]
       : []),
     codeContainer,
-    ...(fullRefresh
-      ? [
-          'python',
-          '-c',
-          'from dagster import DagsterInstance; from mec_elt.definitions import operational_pipeline_job; result = operational_pipeline_job.execute_in_process(instance=DagsterInstance.get(), run_config={"ops":{"operational_pipeline":{"config":{"full_refresh":True}}}}); raise SystemExit(0 if result.success else 1)',
-        ]
+    ...(inline
+      ? ['python', '-', fullRefresh ? 'full' : 'incremental']
       : [
           'dagster',
           'job',
@@ -68,9 +66,24 @@ function runPipeline({ brokenDependency, fullRefresh = false } = {}) {
   ];
   return new Promise((resolve, reject) => {
     const job = spawn('docker', args, {
-      stdio: broken ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+      stdio: broken
+        ? ['pipe', 'pipe', 'pipe']
+        : [inline ? 'pipe' : 'inherit', 'inherit', 'inherit'],
       windowsHide: true,
     });
+    if (inline) {
+      job.stdin.on('error', reject);
+      job.stdin.end(`import sys
+from dagster import DagsterInstance
+from mec_elt.definitions import operational_pipeline_job
+
+result = operational_pipeline_job.execute_in_process(
+    instance=DagsterInstance.get(),
+    run_config={"ops": {"operational_pipeline": {"config": {"full_refresh": sys.argv[1] == "full"}}}},
+    raise_on_error=False,
+)
+raise SystemExit(0 if result.success else 1)`);
+    }
     let stdout = '';
     let stderr = '';
     job.stdout?.setEncoding('utf8').on('data', (chunk) => {
@@ -87,12 +100,15 @@ function runPipeline({ brokenDependency, fullRefresh = false } = {}) {
     job.once('close', (code) => {
       clearTimeout(timeout);
       const diagnostics = stdout + '\n' + stderr;
-      const failureSignal = diagnostics.includes('"event": "pipeline_failure"');
+      const failureSignal = /\bpipeline_failure\b/u.test(diagnostics);
       const fixtureLeaked = diagnostics.includes('127.0.0.1:1/fixture');
       if (broken && (!failureSignal || fixtureLeaked)) {
+        const stages = diagnostics.match(
+          /\b(?:STEP_START|STEP_FAILURE|RUN_FAILURE|SyntaxError|ModuleNotFoundError|DagsterInvalidConfigError|OperationalError|ConnectionError|PermissionError)\b/gu,
+        );
         reject(
           new Error(
-            `Dagster diagnostics for ${brokenDependency} (exit ${code}, signal ${failureSignal}, connection exposed ${fixtureLeaked})`,
+            `Dagster diagnostics for ${brokenDependency} (exit ${code}, signal ${failureSignal}, connection exposed ${fixtureLeaked}, stages ${[...new Set(stages)].join(', ') || 'none'})`,
           ),
         );
         return;
@@ -274,6 +290,32 @@ assert.equal(
   process.env.MEC_COMMERCE_FIXTURE_QUANTITY === '2' ? 2 : 1,
 );
 const publication = status.data.publication;
+if (process.env.MEC_TEST_ELT_CRASH === '1') {
+  const at = Date.parse(publication.cutoffAt);
+  const date = (days) => toDay.format(new Date(at + days * 86_400_000));
+  const readInventory = async (from, to) => {
+    const params = new URLSearchParams({ from, to });
+    const result = await call(
+      admin,
+      'GET',
+      '/analytics/inventory?' + params,
+      staffAccess,
+    );
+    assert.equal(result.status, 200);
+    return result.data;
+  };
+  const beforeFirst = await readInventory(date(-2), date(0));
+  assert.equal(beforeFirst.dataState, 'no-data');
+  assert.deepEqual(beforeFirst.items, []);
+  const first = await readInventory(date(0), date(1));
+  assert.equal(first.dataState, 'available');
+  assert(first.items.some((row) => row.sku_id === sku.id));
+  const carried = await readInventory(date(1), date(2));
+  assert.deepEqual(carried.items, first.items);
+  console.log(
+    'PASS T44 historical inventory uses the last known cutoff and shows no data before the first cutoff',
+  );
+}
 async function historicalCatalog() {
   const adminCatalog = async (method, path, expected, body) => {
     const response = await call(admin, method, path, { ...staffAccess, body });

@@ -185,10 +185,10 @@ class AnalyticsService implements OnApplicationShutdown {
     if (name === 'inventory') {
       const result = await client.query<T>(
         'SELECT business_date::text, cutoff_at, sku_id, physical, reserved, available, low_stock_threshold, is_low_stock, age_seconds_at_publication ' +
-          'FROM published.mart_inventory WHERE business_date >= $1::date AND business_date < $2::date ' +
-          "AND (valid_until IS NULL OR valid_until >= ($2::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')) " +
+          'FROM published.mart_inventory WHERE business_date < $1::date ' +
+          "AND (valid_until IS NULL OR valid_until >= ($1::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')) " +
           'ORDER BY cutoff_at, sku_id',
-        params,
+        [params[1]],
       );
       return result.rows;
     }
