@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { startupDiagnostics } from './m1/startup-diagnostics.mjs';
 
 const suites = {
   m1: ['tests/e2e/m1/live.mjs'],
@@ -132,6 +133,7 @@ if (full) {
   jobs.push('analytics-init');
 }
 let launched = false;
+let starting = false;
 let collector;
 let proofCollector;
 function collectorMessage(child, command) {
@@ -190,11 +192,11 @@ try {
     const ready = await collectorMessage(proofCollector);
     env.MEC_LOAD_OTLP_ORIGIN = ready.origin;
   }
+  starting = true;
   launched = true;
   aspire('run', '--detach', '--isolated', '--no-build', '--format', 'Json');
   const deadline = Date.now() + (full ? 300_000 : 180_000);
   let resources;
-  let readiness = '';
   while (Date.now() < deadline) {
     resources = new Map(
       JSON.parse(aspire('describe', '--format', 'Json')).resources.map(
@@ -221,18 +223,11 @@ try {
       jobs.every((name) => resources.get(name)?.state === 'Finished')
     )
       break;
-    readiness = [...resources.values()]
-      .map((resource) =>
-        [resource.displayName, resource.state, resource.healthStatus].join(' '),
-      )
-      .join(', ');
     resources = undefined;
     await delay(500);
   }
-  assert(
-    resources,
-    'Aspire acceptance resources did not become healthy. ' + readiness,
-  );
+  assert(resources, 'Aspire acceptance resources did not become healthy.');
+  starting = false;
   const origin = (name) => {
     const value = resources
       .get(name)
@@ -413,6 +408,24 @@ try {
       'PASS simulated deployment resources redact the scoped signing key and Admin credential',
     );
   }
+} catch (error) {
+  if (starting && launched) {
+    try {
+      const diagnostic = (...args) =>
+        run('aspire', [...args, '--apphost', appHost, ...flags], {
+          timeout: 10_000,
+        });
+      for (const line of startupDiagnostics(
+        () => diagnostic('describe', '--format', 'Json'),
+        (name) => diagnostic('logs', name, '--format', 'Json', '--tail', '500'),
+      )) {
+        console.error(line);
+      }
+    } catch {
+      console.error('Aspire startup diagnostics: unavailable');
+    }
+  }
+  throw error;
 } finally {
   await collector?.close();
   if (proofCollector?.connected) {
