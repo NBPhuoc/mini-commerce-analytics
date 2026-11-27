@@ -94,15 +94,47 @@ async function tabTo(page, control) {
       assert.equal(
         await control.evaluate((element) => {
           const style = getComputedStyle(element);
+          const rgb = (color) => {
+            const match = color.match(
+              /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\s*\)$/u,
+            );
+            return match && Number(match[4] ?? 1) === 1
+              ? match.slice(1, 4).map(Number)
+              : null;
+          };
+          let parent = element.parentElement;
+          let background = null;
+          while (parent && !background) {
+            background = rgb(getComputedStyle(parent).backgroundColor);
+            parent = parent.parentElement;
+          }
+          const outline = rgb(style.outlineColor);
+          if (!outline || !background) return false;
+          const luminance = (color) =>
+            color
+              .map((channel) => {
+                const value = channel / 255;
+                return value <= 0.04045
+                  ? value / 12.92
+                  : ((value + 0.055) / 1.055) ** 2.4;
+              })
+              .reduce(
+                (sum, value, index) =>
+                  sum + value * [0.2126, 0.7152, 0.0722][index],
+                0,
+              );
+          const values = [luminance(outline), luminance(background)].sort(
+            (a, b) => b - a,
+          );
           return (
             element.matches(':focus-visible') &&
             style.outlineStyle !== 'none' &&
             Number.parseFloat(style.outlineWidth) > 0 &&
-            style.outlineColor !== 'rgba(0, 0, 0, 0)'
+            (values[0] + 0.05) / (values[1] + 0.05) >= 3
           );
         }),
         true,
-        'Keyboard focus has a visible outline',
+        'Keyboard focus outline contrasts with its surrounding background',
       );
       return;
     }
@@ -121,11 +153,33 @@ try {
   await tabTo(shopper, registerButton);
   await shopper.keyboard.press('Enter');
   await shopper.getByRole('heading', { name: 'Đăng ký' }).waitFor();
-  await shopper.getByLabel('Tên hiển thị').fill('Khách hàng thử nghiệm');
-  await shopper.getByLabel('Email').fill(email);
-  await shopper.getByLabel('Mật khẩu').fill(password);
+  await tabTo(shopper, shopper.getByLabel('Tên hiển thị'));
+  await shopper.keyboard.type('Khach hang thu nghiem');
+  await shopper.keyboard.press('Tab');
+  assert.equal(
+    await shopper
+      .getByLabel('Email')
+      .evaluate((element) => element === document.activeElement),
+    true,
+    'Tab reaches registration email',
+  );
+  await shopper.keyboard.type(email);
+  await shopper.keyboard.press('Tab');
+  assert.equal(
+    await shopper
+      .getByLabel('Mật khẩu')
+      .evaluate((element) => element === document.activeElement),
+    true,
+    'Tab reaches registration password',
+  );
+  await shopper.keyboard.type(password);
+  const submitRegistration = shopper.getByRole('button', {
+    name: 'Đăng ký',
+    exact: true,
+  });
+  await tabTo(shopper, submitRegistration);
   const registered = responseTo(shopper, '/auth/register', 'POST');
-  await shopper.getByRole('button', { name: 'Đăng ký', exact: true }).click();
+  await shopper.keyboard.press('Enter');
   const firstSession = await expectResponse(
     await registered,
     201,

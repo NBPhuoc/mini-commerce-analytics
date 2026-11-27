@@ -198,7 +198,7 @@
   font-size: 0.9rem;
 }
 .catalog-shell :focus-visible {
-  outline: 3px solid #f59e0b;
+  outline: 3px solid #14532d;
   outline-offset: 2px;
 }
 @media (max-width: 650px) {

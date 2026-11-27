@@ -29,7 +29,7 @@ button {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible {
-  outline: 3px solid #f59e0b;
+  outline: 3px solid #14532d;
   outline-offset: 2px;
 }
 .account-shell header {
