@@ -84,7 +84,9 @@ PostgreSQL volumes, including the diagnostic rows, on cleanup. New archives
 exclude those rows, so neither a later launcher run nor an archive restore
 recovers them. The sink persists across API/worker restarts only while the same
 database remains available; cross-launch persistence and restore remain open
-pending #42. Live Aspire Full startup and scheduled purge remain unverified.
+pending #42. A [synthetic persistent Full exercise](../evidence/m6-pilot-diagnostics-live.md)
+verified startup, a correlated worker signal and direct purge; scheduled purge
+remains unverified.
 
 O-11 remains open: API stderr, inventory alerts, worker, Dagster, Aspire,
 container and OS logs, and OTLP destinations need independent redaction,
