@@ -1,0 +1,201 @@
+import { randomBytes } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+
+const CONFIG = '.pilot-config.json';
+const READY = '.pilot-ready.json';
+const LOCK = '.pilot-ownership.lock';
+const ARCHIVES = 'archives';
+const OWNER = '.pilot-owner';
+const CONFIG_KEYS = [
+  'owner',
+  'adminPassword',
+  'customerHmacKey',
+  'appSecret',
+  'mockWriter',
+  'mockReader',
+  'servicePassword',
+];
+
+function validConfig(config) {
+  return (
+    config !== null &&
+    typeof config === 'object' &&
+    !Array.isArray(config) &&
+    Object.keys(config).length === CONFIG_KEYS.length &&
+    CONFIG_KEYS.every((key) =>
+      typeof config[key] === 'string' &&
+      (key === 'owner' ? /^[a-f0-9]{32}$/u : /^[a-f0-9]{64}$/u).test(config[key]),
+    )
+  );
+}
+
+function validEvidence(value, owner) {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === 3 &&
+    value.marker === owner &&
+    typeof value.runId === 'string' &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u.test(value.runId) &&
+    typeof value.metabaseId === 'string' &&
+    /^[1-9][0-9]{0,9}$/u.test(value.metabaseId)
+  );
+}
+
+async function requirePrivateDirectory(directory) {
+  const info = await lstat(directory);
+  if (!info.isDirectory() || info.isSymbolicLink())
+    throw new Error('Pilot directory must be a real directory, not a symlink');
+  if (info.uid !== process.getuid() || (info.mode & 0o077) !== 0)
+    throw new Error('Pilot directory must be owned by the current user and private (0700)');
+}
+
+async function validateDirectory(directory) {
+  // Windows mode bits cannot establish ACL privacy; do not persist secrets there.
+  if (process.platform === 'win32' || typeof process.getuid !== 'function')
+    throw new Error('Windows ACL privacy cannot be validated; use a private POSIX pilot directory');
+  if (typeof directory !== 'string' || !isAbsolute(directory))
+    throw new Error('An absolute pilot directory is required');
+  if (resolve(directory) !== directory || (await realpath(directory)) !== directory)
+    throw new Error('Pilot directory must be canonical and contain no symlink');
+  await requirePrivateDirectory(directory);
+  for (let current = directory; ; current = dirname(current)) {
+    try {
+      await lstat(join(current, '.git'));
+      throw new Error('Pilot directory must be outside every Git repository');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (dirname(current) === current) break;
+  }
+}
+
+async function syncDirectory(directory) {
+  const handle = await open(directory, 'r');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+async function writeNew(path, contents) {
+  const handle = await open(path, 'wx', 0o600);
+  try {
+    await handle.writeFile(contents, 'utf8');
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readPrivateFile(path) {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.nlink !== 1 || info.uid !== process.getuid() ||
+        (info.mode & 0o077) !== 0 || info.size > 8192)
+      throw new Error('Invalid private pilot state file');
+    return await handle.readFile('utf8');
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readState(path, name) {
+  try {
+    return JSON.parse(await readPrivateFile(path));
+  } catch (error) {
+    throw new Error(`Invalid or missing pilot ${name} state`, { cause: error });
+  }
+}
+
+function generateConfig() {
+  return Object.freeze(Object.fromEntries(CONFIG_KEYS.map((key) => [
+    key,
+    randomBytes(key === 'owner' ? 16 : 32).toString('hex'),
+  ])));
+}
+
+async function initialize(directory, archiveDirectory) {
+  const entries = await readdir(directory);
+  if (entries.length !== 1 || entries[0] !== LOCK)
+    throw new Error('Initialization requires an empty directory; existing targets are not adopted');
+  const config = generateConfig();
+  await writeNew(join(directory, CONFIG), `${JSON.stringify(config)}\n`);
+  await mkdir(archiveDirectory, { mode: 0o700 });
+  await writeNew(join(archiveDirectory, OWNER), `${config.owner}\n`);
+  await syncDirectory(archiveDirectory);
+  await syncDirectory(directory);
+  return config;
+}
+
+async function resume(directory, archiveDirectory, allowMissingReady) {
+  const entries = await readdir(directory);
+  const allowed = new Set([CONFIG, READY, LOCK, ARCHIVES]);
+  if (entries.some((name) => !allowed.has(name)))
+    throw new Error('Foreign entry in pilot directory');
+  const config = await readState(join(directory, CONFIG), 'config');
+  if (!validConfig(config)) throw new Error('Invalid pilot config state');
+  const serviceEvidence = allowMissingReady && !entries.includes(READY)
+    ? undefined
+    : await readState(join(directory, READY), 'ready');
+  if (serviceEvidence !== undefined && !validEvidence(serviceEvidence, config.owner))
+    throw new Error('Invalid pilot service evidence state');
+  await requirePrivateDirectory(archiveDirectory);
+  if (await readPrivateFile(join(archiveDirectory, OWNER)) !== `${config.owner}\n`)
+    throw new Error('Foreign pilot archive directory');
+  return {
+    config: Object.freeze(config),
+    serviceEvidence: serviceEvidence === undefined ? undefined : Object.freeze(serviceEvidence),
+  };
+}
+
+// The caller owns the lock until release. A crash deliberately leaves it in
+// place for operator inspection; never automatically steal a stale lock.
+export async function openPilot({ directory, mode }) {
+  if (mode !== 'init' && mode !== 'resume' && mode !== 'destroy')
+    throw new Error('Explicit pilot mode must be init, resume, or destroy');
+  await validateDirectory(directory);
+  const lockPath = join(directory, LOCK);
+  let lock;
+  try {
+    lock = await open(lockPath, 'wx', 0o600);
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new Error('Pilot ownership lock already exists', { cause: error });
+    throw error;
+  }
+  const identity = await lock.stat();
+  let released = false;
+  async function release() {
+    if (released) return;
+    const current = await lstat(lockPath);
+    if (!current.isFile() || current.isSymbolicLink() || current.dev !== identity.dev || current.ino !== identity.ino)
+      throw new Error('Pilot ownership lock changed; refusing to remove it');
+    await unlink(lockPath);
+    await lock.close();
+    released = true;
+  }
+  try {
+    const archiveDirectory = join(directory, ARCHIVES);
+    const state = mode === 'init'
+      ? { config: await initialize(directory, archiveDirectory), serviceEvidence: undefined }
+      : await resume(directory, archiveDirectory, mode === 'destroy');
+    let marked = mode !== 'init';
+    async function markReady(serviceEvidence) {
+      if (released || marked) throw new Error('Pilot initialization cannot be marked ready');
+      if (!validEvidence(serviceEvidence, state.config.owner))
+        throw new Error('Invalid pilot service evidence');
+      await writeNew(join(directory, READY), `${JSON.stringify(serviceEvidence)}\n`);
+      await syncDirectory(directory);
+      marked = true;
+    }
+    return { directory, archiveDirectory, ...state, markReady, release };
+  } catch (error) {
+    await release();
+    throw error;
+  }
+}

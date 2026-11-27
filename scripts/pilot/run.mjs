@@ -1,14 +1,6 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import {
-  lstat,
-  mkdtemp,
-  open,
-  realpath,
-  unlink,
-  writeFile,
-} from 'node:fs/promises';
-import { isAbsolute, join, relative } from 'node:path';
+import { lstat, open, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
@@ -17,6 +9,7 @@ import {
 } from '../../tests/integration/aspire-recovery/business.mjs';
 import {
   backupPostgres,
+  seedPilotMetadataPostgres,
   seedPostgres,
 } from '../../tests/integration/aspire-recovery/postgres.mjs';
 import { createRun } from '../../tests/integration/aspire-recovery/runtime.mjs';
@@ -26,12 +19,17 @@ import {
   backupStorage,
   seedStorage,
 } from '../../tests/integration/aspire-recovery/storage.mjs';
+import { openPilot } from './ownership.mjs';
 import { runPilotDay, supervisePilot } from './schedule.mjs';
 
 const { values } = parseArgs({
   options: {
     'isolated-pilot': { type: 'boolean' },
-    'archive-parent': { type: 'string' },
+    'pilot-directory': { type: 'string' },
+    init: { type: 'boolean' },
+    resume: { type: 'boolean' },
+    destroy: { type: 'boolean' },
+    'confirm-owner': { type: 'string' },
     once: { type: 'boolean' },
   },
 });
@@ -45,26 +43,11 @@ assert(
   process.env.MEC_TEST_MEMORY_STORAGE !== '1',
   'the pilot requires persistent storage',
 );
-const parentInput = values['archive-parent'];
 assert(
-  parentInput && isAbsolute(parentInput),
-  'absolute --archive-parent required',
+  [values.init, values.resume, values.destroy].filter(Boolean).length === 1,
+  'specify exactly one of --init, --resume or --destroy',
 );
-const parentInfo = await lstat(parentInput);
-assert(
-  parentInfo.isDirectory() && !parentInfo.isSymbolicLink(),
-  'archive parent must be a real directory',
-);
-const parent = await realpath(parentInput);
-assert(
-  /^(?:\.\.(?:[\\/]|$)|[a-zA-Z]:)/u.test(relative(root, parent)),
-  'archives must be outside the worktree',
-);
-const adminPassword = process.env.MEC_PILOT_ADMIN_PASSWORD;
-assert(
-  adminPassword && /^[a-f0-9]{64}$/u.test(adminPassword),
-  'MEC_PILOT_ADMIN_PASSWORD requires 64 lower-case hexadecimal characters',
-);
+assert(values['pilot-directory'], 'absolute --pilot-directory required');
 
 const lockPath = join(root, 'infra', 'apphost', '.aspire', 'mec-recovery.lock');
 const lock = await open(lockPath, 'wx', 0o600);
@@ -73,62 +56,68 @@ const requestStop = () => stop.abort();
 process.once('SIGINT', requestStop);
 process.once('SIGTERM', requestStop);
 let run;
+let pilot;
 try {
-  const directory = await realpath(await mkdtemp(join(parent, 'mec-pilot-')));
-  const owner = randomBytes(16).toString('hex');
-  await writeFile(join(directory, '.pilot-owner'), `${owner}\n`, {
-    flag: 'wx',
-    mode: 0o600,
+  pilot = await openPilot({
+    directory: values['pilot-directory'],
+    mode: values.init ? 'init' : values.destroy ? 'destroy' : 'resume',
   });
-  run = createRun({ adminPassword });
-  const context = await run.start();
-  await seedPostgres(context, owner);
-  await seedStorage(context, owner);
-  await seedBusiness(context);
-  const services = await seedServices(
-    context,
-    owner,
-    randomBytes(32).toString('hex'),
-  );
-  const capture = () =>
-    context.captureWithWritersStopped(async () => {
-      const files = await backupPostgres(context);
-      const object = await backupStorage(context, owner);
-      const productMedia = [];
-      for (const media of await catalogProductMedia(context))
-        productMedia.push(await backupProductMedia(context, media));
-      return {
-        marker: owner,
-        files: { ...files, object },
-        serviceEvidence: services,
-        productMedia,
-      };
-    });
-  const schedule = { directory, owner, capture };
-  console.log(`Pilot archives ${directory}`);
-  console.log(`Pilot Storefront ${context.urls.storefront}`);
-  console.log(`Pilot Admin ${context.urls.admin}`);
-  if (values.once) {
-    const result = await runPilotDay(schedule);
-    assert.equal(result.status, 'success');
-    console.log(`PASS pilot durable archive ${result.day}`);
+  const { config, archiveDirectory: directory } = pilot;
+  const { owner } = config;
+  run = createRun({ pilot: { ...config, fresh: Boolean(values.init) } });
+  if (values.destroy) {
+    assert.equal(values['confirm-owner'], owner, 'exact --confirm-owner required');
+    await run.destroyPilot(owner);
+    console.log('Destroyed isolated pilot volumes; archive directory retained');
   } else {
-    await supervisePilot({
-      ...schedule,
-      signal: stop.signal,
-      onError: () =>
-        console.error(
-          'Pilot backup failed. Inspect the owned pilot and archive directory.',
-        ),
-    });
+    const context = await run.start();
+    let services = pilot.serviceEvidence;
+    if (values.init) {
+      await seedPostgres(context, owner);
+      await seedPilotMetadataPostgres(context, owner);
+      await seedStorage(context, owner);
+      await seedBusiness(context);
+      services = await seedServices(context, owner, config.servicePassword);
+      await pilot.markReady(services);
+    }
+    const capture = () =>
+      context.captureWithWritersStopped(async () => {
+        const files = await backupPostgres(context);
+        const object = await backupStorage(context, owner);
+        const productMedia = [];
+        for (const media of await catalogProductMedia(context))
+          productMedia.push(await backupProductMedia(context, media));
+        return {
+          marker: owner,
+          files: { ...files, object },
+          serviceEvidence: services,
+          productMedia,
+        };
+      });
+    const schedule = { directory, owner, capture };
+    console.log(`Pilot archives ${directory}`);
+    console.log(`Pilot Storefront ${context.urls.storefront}`);
+    console.log(`Pilot Admin ${context.urls.admin}`);
+    if (values.once) {
+      const result = await runPilotDay(schedule);
+      assert.equal(result.status, 'success');
+      console.log(`PASS pilot durable archive ${result.day}`);
+    } else {
+      await supervisePilot({
+        ...schedule,
+        signal: stop.signal,
+        onError: () =>
+          console.error(
+            'Pilot backup failed. Inspect the owned pilot and archive directory.',
+          ),
+      });
+    }
   }
 } finally {
   process.removeListener('SIGINT', requestStop);
   process.removeListener('SIGTERM', requestStop);
-  try {
-    await run?.cleanup();
-  } finally {
-    await lock.close();
-    await unlink(lockPath);
-  }
+  await run?.cleanup();
+  await pilot?.release();
+  await lock.close();
+  await unlink(lockPath);
 }

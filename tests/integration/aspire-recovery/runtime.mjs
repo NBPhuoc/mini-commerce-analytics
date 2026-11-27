@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createGate } from './gate.mjs';
 import { withQuiescedSource } from './quiescence.mjs';
+import lock from '../../../infra/versions.lock.json' with { type: 'json' };
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const apphost = 'infra/apphost/apphost.mts';
@@ -110,6 +111,18 @@ function ownedContainer(name, runId) {
   );
   return container;
 }
+export function assertPilotVolume(volume, name, role, owner) {
+  assert(volume && volume.Name === name, 'wrong or missing pilot volume');
+  assert.equal(volume.Driver, 'local', 'unexpected pilot volume driver');
+  assert(!volume.Options || Object.keys(volume.Options).length === 0, 'unexpected pilot volume options');
+  assert.equal(volume.Labels?.['com.mec.pilot-owner'], owner, 'foreign pilot volume');
+  assert.equal(volume.Labels?.['com.mec.pilot-role'], role, 'wrong pilot volume role');
+}
+
+export function assertPilotGuardAttachments(attached, guard) {
+  assert.deepEqual(attached, [guard], 'pilot volume attached to another container');
+}
+
 
 function urlFor(resources, name) {
   const value = resources
@@ -135,27 +148,90 @@ export function createRun({
   customerHmacKey,
   pendingReplay = false,
   adminPassword = randomBytes(32).toString('hex'),
+  pilot,
 } = {}) {
+  if (pilot !== undefined) {
+    assert(pilot && typeof pilot === 'object', 'invalid pilot configuration');
+    assert(typeof pilot.fresh === 'boolean', 'pilot fresh must be explicit');
+    assert(/^[0-9a-f]{32}$/u.test(pilot.owner), 'invalid pilot owner');
+    for (const key of ['adminPassword', 'customerHmacKey', 'appSecret', 'mockWriter', 'mockReader'])
+      assert(/^[0-9a-f]{64}$/u.test(pilot[key]), 'invalid pilot ' + key);
+    assert(!pendingReplay, 'pilot cannot use the recovery relay');
+  }
+  adminPassword = pilot?.adminPassword ?? adminPassword;
   assert(/^[0-9a-f]{64}$/u.test(adminPassword), 'invalid pilot Admin password');
-  const id = token();
-  const volume = 'mec-rustfs-recovery-' + id;
-  const appSecret = token();
+  const id = pilot?.owner ?? token();
+  const volume = pilot ? 'mec-rustfs-pilot-' + id : 'mec-rustfs-recovery-' + id;
+  const pilotVolumes = pilot ? {
+    storage: volume,
+    oltp: 'mec-postgres-pilot-' + id,
+    analytics: 'mec-analytics-pilot-' + id,
+  } : {};
+  const appSecret = pilot?.appSecret ?? token();
   const env = {
     ...process.env,
     APP_PROFILE: 'full',
     MEC_S3_VOLUME: volume,
     MEC_S3_APP_SECRET: appSecret,
     MEC_DEMO_ADMIN_PASSWORD: adminPassword,
-    MEC_DEMO_MOCK_SESSION_WRITER: randomBytes(32).toString('hex'),
-    MEC_DEMO_MOCK_TRANSACTION_READER: randomBytes(32).toString('hex'),
+    MEC_DEMO_MOCK_SESSION_WRITER: pilot?.mockWriter ?? randomBytes(32).toString('hex'),
+    MEC_DEMO_MOCK_TRANSACTION_READER: pilot?.mockReader ?? randomBytes(32).toString('hex'),
     MEC_RECOVERY_RUN_ID: id,
-    ...(customerHmacKey ? { MEC_CUSTOMER_HMAC_KEY: customerHmacKey } : {}),
+    MEC_PILOT_OWNER: pilot?.owner,
+    MEC_PILOT_RESUME: pilot ? (pilot.fresh ? '0' : '1') : undefined,
+    MEC_PILOT_SECRET: pilot?.appSecret,
+    ...(pilot ? { MEC_RECOVERY_GATE_ORIGIN: undefined } : {}),
+    ...((pilot?.customerHmacKey ?? customerHmacKey) ? { MEC_CUSTOMER_HMAC_KEY: pilot?.customerHmacKey ?? customerHmacKey } : {}),
   };
   const preexisting = new Set(
     docker(['volume', 'ls', '--format', '{{.Name}}']).split(/\r?\n/u),
   );
-  assert(!preexisting.has(volume), 'recovery volume already exists');
+  if (!pilot) assert(!preexisting.has(volume), 'recovery volume already exists');
   const volumes = new Set();
+  let guard;
+  const guardToken = token();
+  function verifyPilotVolume(name, role) {
+    const inspected = JSON.parse(docker(['volume', 'inspect', name]))[0];
+    assertPilotVolume(inspected, name, role, id);
+  }
+  function attachedTo(name) {
+    return docker(['container', 'ls', '-aq', '--no-trunc', '--filter', 'volume=' + name])
+      .split(/\r?\n/u).filter(Boolean);
+  }
+  function preparePilotVolumes() {
+    if (!pilot) return;
+    for (const [role, name] of Object.entries(pilotVolumes)) {
+      assert.equal(preexisting.has(name), !pilot.fresh, pilot.fresh
+        ? 'refusing pre-existing pilot volume'
+        : 'missing pilot volume');
+      if (pilot.fresh)
+        docker(['volume', 'create', '--label', 'com.mec.pilot-owner=' + id,
+          '--label', 'com.mec.pilot-role=' + role, name]);
+      verifyPilotVolume(name, role);
+      assert.equal(attachedTo(name).length, 0, 'pilot volume already attached to a container');
+    }
+    const image = lock.images.postgres.repository + '@' + lock.images.postgres.digest;
+    if (execute('docker', ['image', 'inspect', image]).status !== 0)
+      docker(['pull', image], { timeout: 240000 });
+    guard = docker([
+      'container', 'create', '--label', 'com.mec.pilot-guard=' + guardToken,
+      '--mount', 'type=tmpfs,dst=/var/lib/postgresql/data',
+      ...Object.entries(pilotVolumes).flatMap(([role, name]) =>
+        ['--mount', `type=volume,src=${name},dst=/guard/${role}`]),
+      image,
+    ]);
+    assert(/^[a-f0-9]{64}$/u.test(guard), 'invalid pilot guard container');
+    const container = inspect(guard);
+    assert.equal(container.Config.Labels?.['com.mec.pilot-guard'], guardToken);
+    for (const [role, name] of Object.entries(pilotVolumes)) {
+      assert(container.Mounts.some((mount) => mount.Type === 'volume' &&
+        mount.Name === name && mount.Destination === '/guard/' + role),
+      'wrong pilot guard mount');
+      verifyPilotVolume(name, role);
+      assertPilotGuardAttachments(attachedTo(name), guard);
+    }
+  }
+
   const describe = () =>
     new Map(
       JSON.parse(aspire(['describe', '--format', 'Json'], env)).resources.map(
@@ -193,10 +269,11 @@ export function createRun({
     for (const mount of container.Mounts) {
       if (mount.Type !== 'volume') continue;
       assert(
-        mount.Name === volume || /^[a-f0-9]{64}$/u.test(mount.Name),
+        mount.Name === volume || Object.values(pilotVolumes).includes(mount.Name) || /^[a-f0-9]{64}$/u.test(mount.Name),
         'unexpected volume name',
       );
-      assert(!preexisting.has(mount.Name), 'refusing a pre-existing volume');
+      if (!Object.values(pilotVolumes).includes(mount.Name))
+        assert(!preexisting.has(mount.Name), 'refusing a pre-existing volume');
       volumes.add(mount.Name);
     }
   }
@@ -221,6 +298,14 @@ export function createRun({
       assert(container.State.Running, 'recovery container must be running');
       ids[key] = container.Id;
       record(container);
+      if (pilot && Object.hasOwn(pilotVolumes, key)) {
+        const destination = key === 'storage' ? '/data' : '/var/lib/postgresql/data';
+        const mounts = container.Mounts.filter((mount) => mount.Destination === destination);
+        assert.equal(mounts.length, 1, 'wrong pilot mount count');
+        assert(mounts[0].Type === 'volume' && mounts[0].Name === pilotVolumes[key],
+          'wrong pilot volume mount');
+        verifyPilotVolume(pilotVolumes[key], key);
+      }
       if (key === 'storage') {
         assert(
           container.Mounts.some(
@@ -267,6 +352,7 @@ export function createRun({
         0,
         'refusing to take over an existing AppHost session',
       );
+      preparePilotVolumes();
       launched = true;
       const start = Date.now();
       const detached = JSON.parse(
@@ -309,6 +395,11 @@ export function createRun({
         'unexpected gateway resource',
       );
       const containers = capture(resources);
+      if (guard) {
+        assert.equal(inspect(guard).Config.Labels?.['com.mec.pilot-guard'], guardToken);
+        docker(['container', 'rm', guard]);
+        guard = undefined;
+      }
       const urls = {
         storefront: urlFor(resources, 'storefront'),
         admin: urlFor(resources, 'admin'),
@@ -648,6 +739,20 @@ export function createRun({
         },
       };
     },
+    async destroyPilot(confirmation) {
+      assert(pilot && confirmation === id, 'refusing pilot destruction without owner confirmation');
+      assert(!launched && !guard && sessions().length === 0 && ownedIds().length === 0,
+        'pilot graph must be stopped before destruction');
+      for (const [role, name] of Object.entries(pilotVolumes)) {
+        verifyPilotVolume(name, role);
+        assert.equal(attachedTo(name).length, 0, 'pilot volume is attached');
+      }
+      for (const [role, name] of Object.entries(pilotVolumes)) {
+        verifyPilotVolume(name, role);
+        assert.equal(attachedTo(name).length, 0, 'pilot volume is attached');
+        docker(['volume', 'rm', name]);
+      }
+    },
     async reset(confirmation) {
       assert(
         confirmation === id && launched,
@@ -657,6 +762,11 @@ export function createRun({
     },
     async cleanup() {
       try {
+        if (guard) {
+          assert.equal(inspect(guard).Config.Labels?.['com.mec.pilot-guard'], guardToken);
+          docker(['container', 'rm', guard]);
+          guard = undefined;
+        }
         if (launched) {
           for (const containerId of ownedIds()) {
             try {
@@ -699,6 +809,7 @@ export function createRun({
           launched = false;
         }
         for (const name of volumes) {
+          if (Object.values(pilotVolumes).includes(name)) continue;
           await until(
             'owned volume cleanup',
             () => {

@@ -28,21 +28,13 @@ The 2026-11-26 follow-up at `a310097` archived the actual synthetic checkout PNG
 
 The 2026-11-27 coordinated physical run at source commit `5b73cedc83a8ca025fb66fe6c978133e6b7c04e6` passed `pnpm test:recovery:business` after an offline frozen install, pinned Aspire restore and workspace build. It restored two distinct catalog images byte-for-byte through private RustFS access and public Storefront URLs, verified anonymous object reads were denied and checked an independent rollback. Recovery-point lower bound: `2026-11-27T10:11:43.708Z`; incident: `2026-11-27T10:13:08.412Z`; verified readiness: `2026-11-27T10:17:28.599Z`; RTO **260.187 seconds**; fixture RPO upper bound **84.704 seconds**; complete run and cleanup **886.1 seconds**. No pre-existing container was stopped or removed, no recovery-owned container/volume or Aspire session remained, and no global prune ran. The initial attempt stopped before seeding on `dagster-daemon` Exited; cause was not isolated. [Recorded M6 evidence](../evidence/m6.md#coordinated-source-capture)
 
-## Pilot restart blocker
+## Pilot restart verification
 
-The scheduler can validate and retain a previously owned archive inventory, but
-the launcher cannot safely resume its dataset. `createRun()` generates a new run
-ID and RustFS volume, refuses pre-existing volumes, and `cleanup()` removes the
-owned volumes on shutdown. PostgreSQL and service state are also discarded.
-Restoring the last daily archive would lose writes since capture, so it is not
-equivalent to restarting the same dataset. Do not point a new launcher at an old
-archive directory or relax volume ownership checks as a workaround.
-
-A complete resume needs persistent, independently verified ownership of all
-database and object storage targets, stable credentials and service evidence,
-and startup that does not repeat the fresh-only seeds. It must preserve the
-existing verified session shutdown while retaining the data, and reject missing,
-foreign or substituted targets before starting writers. PR #40 separately
-requires `MEC_CUSTOMER_HMAC_KEY` for customer identity continuity; integrate
-that requirement rather than generating a new key on restart. A live isolated
-Aspire restart and authorization/retention proof remains unexecuted.
+The pilot launcher has separate initialization and resume modes with a private
+owner directory, persistent isolated volumes, stable credentials and a retained
+archive inventory. Resume verifies the owned targets rather than restoring the
+last daily archive, which would lose later writes. The operator must have
+exclusive control of the Docker daemon; see the [runbook](../runbooks/recovery.md#isolated-pilot-dataset).
+PR #40's customer HMAC continuity requirement is met by the pilot's stable
+private key. An actual isolated Aspire restart, post-backup write preservation,
+authorization and seven-day retention proof remain unexecuted.
