@@ -31,6 +31,50 @@ const version = () =>
     .notNull()
     .default(sql`1`);
 
+export const pilotDiagnostics = merchant.table(
+  'pilot_diagnostics',
+  {
+    id: bigint('id', { mode: 'bigint' })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
+    occurredAt: instant('occurred_at')
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    source: text('source').notNull(),
+    event: text('event').notNull(),
+    fields: jsonb('fields').notNull(),
+  },
+  (t) => [
+    index('pilot_diagnostics_retention_idx').on(t.occurredAt, t.id),
+    check(
+      'pilot_diagnostics_event_check',
+      sql`
+      (${t.source} = 'application' AND ${t.event} IN ('payment.outcome_unknown', 'payment.capture_late', 'payment.webhook_signature_rejected')) OR
+      (${t.source} = 'worker' AND ${t.event} IN ('worker.job.started', 'worker.job.completed', 'worker.job.failed')) OR
+      (${t.source} = 'provider' AND ${t.event} IN ('provider.webhook.delivery_succeeded', 'provider.webhook.delivery_failed'))
+    `,
+    ),
+    check(
+      'pilot_diagnostics_fields_check',
+      sql`
+      jsonb_typeof(${t.fields}) = 'object'
+      AND CASE ${t.source}
+        WHEN 'application' THEN ${t.fields} - ARRAY['orderId', 'attemptId', 'traceId'] = '{}'::jsonb
+        WHEN 'worker' THEN ${t.fields} - ARRAY['job', 'attempt', 'durationMs', 'statusCode'] = '{}'::jsonb
+        WHEN 'provider' THEN ${t.fields} - ARRAY['attempt', 'durationMs', 'statusCode'] = '{}'::jsonb
+        ELSE false END
+      AND (NOT ${t.fields} ? 'orderId' OR (jsonb_typeof(${t.fields}->'orderId') = 'string' AND ${t.fields}->>'orderId' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'))
+      AND (NOT ${t.fields} ? 'attemptId' OR (jsonb_typeof(${t.fields}->'attemptId') = 'string' AND ${t.fields}->>'attemptId' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'))
+      AND (NOT ${t.fields} ? 'traceId' OR (jsonb_typeof(${t.fields}->'traceId') = 'string' AND ${t.fields}->>'traceId' ~ '^[0-9a-f]{32}$'))
+      AND (NOT ${t.fields} ? 'job' OR (jsonb_typeof(${t.fields}->'job') = 'string' AND ${t.fields}->>'job' IN ('expiry', 'reconciliation', 'notification', 'webhook_delivery')))
+      AND (NOT ${t.fields} ? 'attempt' OR (jsonb_typeof(${t.fields}->'attempt') = 'number' AND ${t.fields}->>'attempt' ~ '^(0|[1-9][0-9]{0,9})$'))
+      AND (NOT ${t.fields} ? 'durationMs' OR (jsonb_typeof(${t.fields}->'durationMs') = 'number' AND ${t.fields}->>'durationMs' ~ '^(0|[1-9][0-9]{0,15})$'))
+      AND (NOT ${t.fields} ? 'statusCode' OR (jsonb_typeof(${t.fields}->'statusCode') = 'number' AND ${t.fields}->>'statusCode' ~ '^[1-5][0-9]{2}$'))
+    `,
+    ),
+  ],
+);
+
 export const accounts = merchant.table(
   'accounts',
   {

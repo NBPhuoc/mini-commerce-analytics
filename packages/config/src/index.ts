@@ -22,9 +22,9 @@ export function readRuntimeConfig(
 }
 
 export {
-  createPilotDiagnostics,
-  openPilotDiagnostics,
+  closePilotDiagnostics,
   purgePilotDiagnostics,
   recordPilotDiagnostic,
+  startPilotDiagnostics,
 } from './pilot-diagnostics.js';
 export type { PilotDiagnostic } from './pilot-diagnostics.js';

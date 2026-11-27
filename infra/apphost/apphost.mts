@@ -264,18 +264,12 @@ const merchantWorker = await merchant('merchant-worker')
   .withEnvironment('NODE_USE_SYSTEM_CA', '1')
   .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf })
   .waitFor(redis);
-const pilotDiagnostics = process.env.MEC_PILOT_DIAGNOSTICS_DB;
-if (pilotDiagnostics) {
+if (process.env.MEC_PILOT_DIAGNOSTICS_ENABLED === '1') {
   if (!recoveryRunId)
     throw new Error('Pilot diagnostics require an isolated recovery graph.');
-  await merchantApi.withEnvironment(
-    'MEC_PILOT_DIAGNOSTICS_DB',
-    pilotDiagnostics,
-  );
-  await merchantWorker.withEnvironment(
-    'MEC_PILOT_DIAGNOSTICS_DB',
-    pilotDiagnostics,
-  );
+  await merchantApi.withEnvironment('MEC_PILOT_DIAGNOSTICS_ENABLED', '1');
+  await merchantWorker.withEnvironment('MEC_PILOT_DIAGNOSTICS_ENABLED', '1');
+  await merchantWorker.withEnvironment('MEC_PILOT_DIAGNOSTICS_PURGE', '1');
 }
 
 const storefront = await builder

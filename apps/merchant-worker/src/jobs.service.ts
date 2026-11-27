@@ -1,4 +1,9 @@
-import { recordPilotDiagnostic } from '@mec/config';
+import {
+  closePilotDiagnostics,
+  purgePilotDiagnostics,
+  recordPilotDiagnostic,
+  startPilotDiagnostics,
+} from '@mec/config';
 import {
   Injectable,
   OnApplicationShutdown,
@@ -13,6 +18,8 @@ import { propagation, ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api';
 
 const notificationQueueName = 'merchant-business-notifications';
 const redisCommandTimeoutMs = 2500;
+const diagnosticsPurgeIntervalMs = 60 * 60 * 1000;
+const diagnosticsPurgeBatchLimit = 100;
 const redisOptions = {
   maxRetriesPerRequest: null,
   connectTimeout: 2000,
@@ -89,6 +96,8 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private readonly apiTimers: NodeJS.Timeout[] = [];
   private polling = false;
   private readonly apiPolling = new Set<string>();
+  private diagnosticsPurge: Promise<void> | undefined;
+  private diagnosticsStopping = false;
 
   constructor() {
     const databaseUrl = process.env.MERCHANT_DATABASE_URL;
@@ -128,6 +137,16 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   }
 
   onModuleInit(): void {
+    startPilotDiagnostics();
+    if (process.env.MEC_PILOT_DIAGNOSTICS_PURGE === '1') {
+      this.startDiagnosticsPurge();
+      this.apiTimers.push(
+        setInterval(
+          () => this.startDiagnosticsPurge(),
+          diagnosticsPurgeIntervalMs,
+        ).unref(),
+      );
+    }
     if (this.pool) {
       this.timer = setInterval(() => void this.pollOutbox(), this.pollingMs);
       this.timer.unref();
@@ -468,7 +487,39 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     }
   }
 
+  private startDiagnosticsPurge(): void {
+    if (this.diagnosticsPurge) return;
+    this.diagnosticsPurge = this.runDiagnosticsPurge().finally(() => {
+      this.diagnosticsPurge = undefined;
+    });
+  }
+
+  private async runDiagnosticsPurge(): Promise<void> {
+    try {
+      const url = process.env.MERCHANT_DATABASE_URL;
+      if (!url) throw new Error('Missing database URL');
+      for (let batch = 0; batch < diagnosticsPurgeBatchLimit; batch++) {
+        if (this.diagnosticsStopping) return;
+        if ((await purgePilotDiagnostics(url)) < 1000) return;
+      }
+      this.warnDiagnosticsPurge(
+        'Pilot diagnostics purge may have a retention backlog',
+      );
+    } catch {
+      this.warnDiagnosticsPurge('Pilot diagnostics purge failed');
+    }
+  }
+
+  private warnDiagnosticsPurge(message: string): void {
+    try {
+      console.warn(message);
+    } catch {
+      // Reporting must not affect worker operations.
+    }
+  }
+
   async onApplicationShutdown(): Promise<void> {
+    this.diagnosticsStopping = true;
     clearInterval(this.timer);
     for (const timer of this.apiTimers) clearInterval(timer);
     try {
@@ -480,7 +531,12 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
       try {
         await this.businessQueue?.close();
       } finally {
-        await this.pool?.end();
+        try {
+          await this.pool?.end();
+        } finally {
+          await this.diagnosticsPurge;
+          await closePilotDiagnostics();
+        }
       }
     }
   }

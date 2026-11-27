@@ -113,6 +113,13 @@
       "when": 1795724355000,
       "tag": "0015_m6_elt_trace_links",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795724356000,
+      "tag": "0016_pilot_diagnostics",
+      "breakpoints": true
     }
   ]
 }

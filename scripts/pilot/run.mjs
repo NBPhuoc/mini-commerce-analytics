@@ -11,7 +11,6 @@ import {
 import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { purgePilotDiagnostics } from '../../packages/config/dist/index.js';
 import {
   catalogProductMedia,
   seedBusiness,
@@ -28,23 +27,15 @@ import {
   seedStorage,
 } from '../../tests/integration/aspire-recovery/storage.mjs';
 import { runPilotDay, supervisePilot } from './schedule.mjs';
-import { withDiagnosticsSupervisor } from './diagnostic-schedule.mjs';
-import { preparePilotDiagnostics } from './diagnostics-store.mjs';
 
 const { values } = parseArgs({
   options: {
     'isolated-pilot': { type: 'boolean' },
-    'diagnostics-db': { type: 'string' },
-    'init-diagnostics': { type: 'boolean' },
     'archive-parent': { type: 'string' },
     once: { type: 'boolean' },
   },
 });
 assert(values['isolated-pilot'], 'explicit --isolated-pilot required');
-assert(
-  values['diagnostics-db'] && isAbsolute(values['diagnostics-db']),
-  'absolute --diagnostics-db required',
-);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 assert(
   (await lstat(join(root, '.git'))).isFile(),
@@ -83,79 +74,61 @@ process.once('SIGINT', requestStop);
 process.once('SIGTERM', requestStop);
 let run;
 try {
-  const diagnostics = await preparePilotDiagnostics(
-    values['diagnostics-db'],
-    root,
-    values['init-diagnostics'],
-  );
   const directory = await realpath(await mkdtemp(join(parent, 'mec-pilot-')));
   const owner = randomBytes(16).toString('hex');
   await writeFile(join(directory, '.pilot-owner'), `${owner}\n`, {
     flag: 'wx',
     mode: 0o600,
   });
-  console.log(`Pilot diagnostics ${diagnostics}`);
-  await withDiagnosticsSupervisor(
-    {
-      controller: stop,
-      purge: () => purgePilotDiagnostics(diagnostics),
+  run = createRun({ adminPassword, diagnostics: true });
+  stop.signal.throwIfAborted();
+  const context = await run.start();
+  stop.signal.throwIfAborted();
+  await seedPostgres(context, owner);
+  stop.signal.throwIfAborted();
+  await seedStorage(context, owner);
+  stop.signal.throwIfAborted();
+  await seedBusiness(context);
+  stop.signal.throwIfAborted();
+  const services = await seedServices(
+    context,
+    owner,
+    randomBytes(32).toString('hex'),
+  );
+  stop.signal.throwIfAborted();
+  const capture = () =>
+    context.captureWithWritersStopped(async () => {
+      const files = await backupPostgres(context);
+      const object = await backupStorage(context, owner);
+      const productMedia = [];
+      for (const media of await catalogProductMedia(context))
+        productMedia.push(await backupProductMedia(context, media));
+      return {
+        marker: owner,
+        files: { ...files, object },
+        serviceEvidence: services,
+        productMedia,
+      };
+    });
+  const schedule = { directory, owner, capture };
+  console.log(`Pilot archives ${directory}`);
+  console.log(`Pilot Storefront ${context.urls.storefront}`);
+  console.log(`Pilot Admin ${context.urls.admin}`);
+  if (values.once) {
+    const result = await runPilotDay(schedule);
+    stop.signal.throwIfAborted();
+    assert.equal(result.status, 'success');
+    console.log(`PASS pilot durable archive ${result.day}`);
+  } else {
+    await supervisePilot({
+      ...schedule,
+      signal: stop.signal,
       onError: () =>
         console.error(
-          'Pilot diagnostics purge failed. Inspect the owned diagnostics store.',
+          'Pilot backup failed. Inspect the owned pilot and archive directory.',
         ),
-    },
-    async () => {
-      run = createRun({ adminPassword, diagnostics });
-      stop.signal.throwIfAborted();
-      const context = await run.start();
-      stop.signal.throwIfAborted();
-      await seedPostgres(context, owner);
-      stop.signal.throwIfAborted();
-      await seedStorage(context, owner);
-      stop.signal.throwIfAborted();
-      await seedBusiness(context);
-      stop.signal.throwIfAborted();
-      const services = await seedServices(
-        context,
-        owner,
-        randomBytes(32).toString('hex'),
-      );
-      stop.signal.throwIfAborted();
-      const capture = () =>
-        context.captureWithWritersStopped(async () => {
-          const files = await backupPostgres(context);
-          const object = await backupStorage(context, owner);
-          const productMedia = [];
-          for (const media of await catalogProductMedia(context))
-            productMedia.push(await backupProductMedia(context, media));
-          return {
-            marker: owner,
-            files: { ...files, object },
-            serviceEvidence: services,
-            productMedia,
-          };
-        });
-      const schedule = { directory, owner, capture };
-      console.log(`Pilot archives ${directory}`);
-      console.log(`Pilot Storefront ${context.urls.storefront}`);
-      console.log(`Pilot Admin ${context.urls.admin}`);
-      if (values.once) {
-        const result = await runPilotDay(schedule);
-        stop.signal.throwIfAborted();
-        assert.equal(result.status, 'success');
-        console.log(`PASS pilot durable archive ${result.day}`);
-      } else {
-        await supervisePilot({
-          ...schedule,
-          signal: stop.signal,
-          onError: () =>
-            console.error(
-              'Pilot backup failed. Inspect the owned pilot and archive directory.',
-            ),
-        });
-      }
-    },
-  );
+    });
+  }
 } finally {
   stop.abort();
   try {

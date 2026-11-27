@@ -37,31 +37,32 @@ The coordination applies to the dedicated synthetic graph. Pilot scheduling and 
 
 ## Pilot diagnostics
 
-Pilot diagnostics are disabled. Do not pass `--diagnostics-db` or
-`--init-diagnostics`; `scripts/pilot/run.mjs` rejects provisioning, and
-diagnostic recording and purge APIs do not create or modify files. This is
-deliberate: the current runtime path cannot prove crash-atomic ownership
-publication and crash-released cross-process cleanup without risking partial
-stores, stale sensitive recovery copies, or deletion of unknown/active files.
+The isolated pilot enables selected payment, provider and worker diagnostics in
+`merchant.pilot_diagnostics`. Writers use the existing merchant runtime
+connection; the worker runs a bounded age purge. Only allowlisted fields are
+stored. Failures and possible purge backlog are reported without raw payloads.
+Audit, receipt, event and ledger identities are not purge targets.
 
-O-11's 30-day pilot operational-log retention is therefore open. Do not claim
-the pilot archive schedule or diagnostic retention has passed. Business audit,
-receipt, event and ledger history remains governed by the demo dataset policy.
-External API, worker, Dagster, Aspire and OTLP sinks also require their own
-redaction and retention controls; this disabled store provides no coverage.
+The isolated runner accepts `--isolated-pilot --archive-parent <absolute-path>`
+and optionally `--once`; it requires `MEC_PILOT_ADMIN_PASSWORD` in the
+environment. Run `pnpm test:pilot:diagnostics` after building to exercise the
+isolated PostgreSQL sink and purge.
 
-Re-enable only after provisioning publishes a complete, authenticated store with
-no-replace semantics; recovery artifacts remain authenticated and scoped to that
-store; cleanup serializes across processes with a crash-released lease; and
-process-death, concurrent-cleanup, active-file and foreign-file tests pass.
+New OLTP archives exclude the diagnostic table's rows, while retaining its
+schema and all business records. Previously created archives may still contain
+diagnostics; seven-day archive cleanup is scoped to the current pilot directory
+and is not established across launcher restarts. PostgreSQL WAL and other
+physical backups may also retain copies. Archive encryption, access, deletion
+and actual pilot scheduling require independent verification.
 
-Full O-11 coverage is not established by this store. Payment signals also go to
-API stderr, inventory invariant signals go to API stderr, and Dagster stores
-pipeline logs separately. Aspire, container and OS logs, Dagster storage, and
-OTLP destinations need independently verified redaction, access controls and
-30-day retention. The SQLite purge does not inspect or purge those sinks. Keep
-business audit, receipt, event and ledger history for the demo dataset lifetime.
+The recovery launcher creates a fresh isolated graph and removes its owned
+PostgreSQL volumes on cleanup. It does not reopen the prior pilot database after
+a launcher restart. The sink persists across API/worker restarts while that
+database remains available, but this launcher is not evidence of durable
+cross-launch diagnostics. Live Aspire Full startup and scheduled purge remain
+unverified.
 
-Live Aspire Full proof of pilot startup, restart, producers and scheduled purge
-remains open. Unit and isolated integration tests do not establish full O-11
-compliance or release acceptance.
+O-11 remains open: API stderr, inventory alerts, worker, Dagster, Aspire,
+container and OS logs, and OTLP destinations need independent redaction,
+access controls and retention. The database purge does not control these sinks,
+PostgreSQL WAL, backups, replicas, or physical storage reclamation.

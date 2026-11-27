@@ -11,7 +11,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { withDiagnosticsSupervisor } from '../../../scripts/pilot/diagnostic-schedule.mjs';
 import { readArchive, writeArchive } from '../aspire-recovery/archive.mjs';
 import {
   runPilotDay,
@@ -229,67 +228,4 @@ test('supervisor waits for UTC trigger, retries failures, and sleeps to next day
   assert.deepEqual(waits, [3_600_000, 60_000, 86_340_000]);
   assert.deepEqual(errors, ['offline']);
   assert.equal(captures, 2);
-});
-
-test('startup failure aborts and joins the diagnostics supervisor', async () => {
-  const controller = new AbortController();
-  let release;
-  const gate = new Promise((resolve) => {
-    release = resolve;
-  });
-  let finished = false;
-  const lifecycle = withDiagnosticsSupervisor(
-    {
-      controller,
-      purge: () => gate,
-      onError: (error) => {
-        throw error;
-      },
-    },
-    async () => {
-      throw new Error('synthetic startup failure');
-    },
-  );
-  const rejected = assert.rejects(lifecycle, /synthetic startup failure/);
-  lifecycle.then(
-    () => {
-      finished = true;
-    },
-    () => {
-      finished = true;
-    },
-  );
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(controller.signal.aborted, true);
-  assert.equal(finished, false);
-  release();
-  await rejected;
-});
-
-test('abort during startup joins diagnostics supervisor before returning', async () => {
-  const controller = new AbortController();
-  let started;
-  const startup = new Promise((resolve) => {
-    started = resolve;
-  });
-  const lifecycle = withDiagnosticsSupervisor(
-    {
-      controller,
-      purge: async () => {},
-      onError: (error) => {
-        throw error;
-      },
-    },
-    async () => {
-      started();
-      await new Promise((resolve) =>
-        controller.signal.addEventListener('abort', resolve, { once: true }),
-      );
-      controller.signal.throwIfAborted();
-    },
-  );
-  const rejected = assert.rejects(lifecycle, { name: 'AbortError' });
-  await startup;
-  controller.abort();
-  await rejected;
 });
