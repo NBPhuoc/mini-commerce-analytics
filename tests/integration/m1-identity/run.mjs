@@ -180,6 +180,37 @@ try {
   assert.match(registeredCookies.cookies[0], /HttpOnly/u);
   assert.match(registeredCookies.cookies[0], /Path=\/api\/v1\/auth\/refresh/u);
   assert.equal((await request('register', { body: credentials })).status, 409);
+  const controlCredentials = {
+    ...credentials,
+    email: `control-${suffix}@example.test`,
+  };
+  const controlRegistration = await request('register', {
+    body: controlCredentials,
+  });
+  assert.equal(controlRegistration.status, 201);
+  const controlJson = await controlRegistration.json();
+  const controlCookies = sessionCookies(controlRegistration);
+  const controlRefresh = await request('refresh', {
+    headers: {
+      cookie: `${controlCookies.refresh}; ${controlCookies.csrf}`,
+      'x-csrf-token': controlCookies.csrf.split('=')[1],
+    },
+  });
+  assert.equal(controlRefresh.status, 200, 'a valid registration can refresh');
+  const controlRefreshedCookies = sessionCookies(controlRefresh);
+  assert.equal(
+    (
+      await request('logout', {
+        headers: {
+          authorization: `Bearer ${controlJson.accessToken}`,
+          cookie: controlRefreshedCookies.csrf,
+          'x-csrf-token': controlRefreshedCookies.csrf.split('=')[1],
+        },
+      })
+    ).status,
+    204,
+    'a valid registration session can authorize',
+  );
   const registeredRefreshDigest = createHash('sha256')
     .update(registeredCookies.refresh.split('=')[1])
     .digest('hex');
@@ -220,6 +251,18 @@ try {
     `UPDATE merchant.sessions SET created_at = statement_timestamp(),
        expires_at = statement_timestamp() + interval '7 days' WHERE id = $1`,
     [expiredSession.rows[0].id],
+  );
+  assert.equal(
+    (
+      await request('refresh', {
+        headers: {
+          cookie: `${registeredCookies.refresh}; ${registeredCookies.csrf}`,
+          'x-csrf-token': registeredCookies.csrf.split('=')[1],
+        },
+      })
+    ).status,
+    200,
+    'the same refresh credential works after restoring the session expiry',
   );
   assert.equal(
     (
@@ -426,6 +469,7 @@ try {
   const privateValues = [
     credentials.email.trim().toLowerCase(),
     credentials.password,
+    controlCredentials.email,
     `unknown-${suffix}@example.test`,
     resetPassword,
     replayPassword,
@@ -439,6 +483,9 @@ try {
     passwords.mock_runtime,
     process.env.JWT_SECRET,
     ...registeredCookies.cookies,
+    ...controlCookies.cookies,
+    ...controlRefreshedCookies.cookies,
+    controlJson.accessToken,
     ...logoutCookies.cookies,
     registerJson.accessToken,
     logoutJson.accessToken,
