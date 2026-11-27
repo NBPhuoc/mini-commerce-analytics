@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
   link,
   mkdtemp,
@@ -87,6 +88,46 @@ test('UTC trigger, validated same-day restart and seven-day boundary', async (t)
       (day) => `daily-2026-11-${String(day).padStart(2, '0')}.archive`,
     ),
   );
+});
+
+test('separate scheduler processes preserve and prune the same owned inventory', async (t) => {
+  const directory = await fixture(t);
+  const script = `
+    import { runPilotDay } from './scripts/pilot/schedule.mjs';
+    const [directory, owner, date] = process.argv.slice(1);
+    const capture = async () => ({
+      marker: owner,
+      files: Object.fromEntries(
+        ['oltp', 'analytics', 'dagster', 'metabase', 'object']
+          .map((name) => [name, Buffer.from(date + '-' + name)])
+      ),
+      serviceEvidence: {
+        marker: owner,
+        runId: '12345678-1234-1234-1234-123456789abc',
+        metabaseId: '42',
+      },
+    });
+    await runPilotDay({ directory, owner, capture, clock: () => Date.parse(date) });
+  `;
+  const run = (date, marker = owner) =>
+    execFileSync(process.execPath, ['--input-type=module', '-e', script, directory, marker, date], {
+      cwd: new URL('../../../', import.meta.url),
+      stdio: 'pipe',
+    });
+  run('2026-11-01T00:00:00Z');
+  const old = join(directory, 'daily-2026-11-01.archive');
+  const before = await readFile(old);
+  assert.throws(() => run('2026-11-08T00:00:00Z', foreign));
+  assert.deepEqual(await readFile(old), before);
+  run('2026-11-02T00:00:00Z');
+  assert.deepEqual(await readFile(old), before);
+  run('2026-11-08T00:00:00Z');
+  assert.deepEqual(
+    (await readdir(directory)).filter((name) => name.endsWith('.archive')).sort(),
+    ['daily-2026-11-02.archive', 'daily-2026-11-08.archive'],
+  );
+  const archive = await readArchive(join(directory, 'daily-2026-11-02.archive'));
+  assert.equal(archive.files.oltp.toString(), '2026-11-02T00:00:00Z-oltp');
 });
 
 test('attempts serialize and failure budget survives new invocations', async (t) => {
