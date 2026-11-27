@@ -1,0 +1,32 @@
+import { AssertionError } from 'node:assert';
+
+const stages = new Set([
+  'setup',
+  'storefront-registration',
+  'storefront-profile-address',
+  'proxy-permissions',
+  'address-deletion',
+  'password-reset',
+  'admin-page',
+  'admin-keyboard-login',
+  'admin-account-lock',
+  'admin-revocation-audit',
+]);
+
+export async function withJourneyDiagnostics(journey, report = console.error) {
+  let stage = 'setup';
+  try {
+    return await journey((next) => {
+      stage = stages.has(next) ? next : 'unknown';
+    });
+  } catch (error) {
+    let category = 'other';
+    try {
+      if (error instanceof AssertionError) category = 'assertion';
+      else if (error?.name === 'TimeoutError') category = 'timeout';
+      report(`M1 browser failure: stage=${stage} category=${category}`);
+    } finally {
+      throw error;
+    }
+  }
+}
