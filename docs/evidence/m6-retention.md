@@ -129,3 +129,23 @@ tested launchers created a new directory and fresh graph on every process
 start; those runs did not demonstrate restart continuity.
 Seven-day operation across real restarts, O-11 and seven-day retention
 acceptance, 30-day diagnostic purge and NFR-04 / AX-08 acceptance remain open.
+
+### Normal-stop/resume preflight blocked
+
+On 27 November 2026, at source `eb2b4ffa83bcc881d6f9bf43aa44ad50f3c08dac`,
+the Windows preflight stopped before creating a pilot. `docker ps --format
+'{{.ID}} {{.Names}}'` returned no running containers at that instant. A
+read-only Windows process inventory found two other OMP processes whose command
+lines matched `aspire`, `apphost`, `pilot`, or `recovery`; their activity and
+access to the shared daemon were not established. An empty container list does
+not establish exclusive control of the daemon or absence of another operator.
+The required scanner image inspection also reported the pinned image absent
+locally. Node was 24.22.3 and pnpm was 10.27.0.
+
+No pilot directory, credentials, graph, archive or volumes were created for
+this attempt; no existing Docker resource was changed or pruned. Initialization,
+daily backup, post-backup write, normal stop, resume, authorization, object
+bytes and archive-inventory verification were not performed. Establish an
+exclusive operator window and provision the runbook's exact scanner digest
+before a new attempt. Seven real days, O-11, and sudden power-loss durability
+remain unverified.
