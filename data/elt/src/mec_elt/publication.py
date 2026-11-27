@@ -130,13 +130,9 @@ def ensure_publication_schema(conn: psycopg.Connection[Any]) -> None:
 
 
 @contextmanager
-def publication_lease(
-    conn: psycopg.Connection[Any], *, blocking: bool = True
-) -> Iterator[None]:
+def publication_lease(conn: psycopg.Connection[Any], *, blocking: bool = True) -> Iterator[None]:
     """Hold the cross-process session lock through extraction/build/publication work."""
-    acquired = conn.execute(
-        "SELECT pg_try_advisory_lock(%s, %s)", _LEASE_KEYS
-    ).fetchone()[0]
+    acquired = conn.execute("SELECT pg_try_advisory_lock(%s, %s)", _LEASE_KEYS).fetchone()[0]
     if not acquired:
         if not blocking:
             raise PublicationBusy("an analytics publication run is already active")
@@ -160,7 +156,11 @@ def _validate_inputs(
 ) -> None:
     if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
         raise ValueError("run_id must be a safe nonempty identifier")
-    if not isinstance(cutoff_revision, int) or isinstance(cutoff_revision, bool) or cutoff_revision < 0:
+    if (
+        not isinstance(cutoff_revision, int)
+        or isinstance(cutoff_revision, bool)
+        or cutoff_revision < 0
+    ):
         raise ValueError("cutoff_revision must be a nonnegative integer")
     if not isinstance(candidate_schema, str) or not _SCHEMA.fullmatch(candidate_schema):
         raise ValueError("candidate schema must use candidate_<lowercase_name>")
@@ -216,14 +216,16 @@ def publish(
     views_json = _json(dict(sorted(views.items())))
     comparisons_json = _json([comparison.__dict__ for comparison in comparisons])
     fingerprint = hashlib.sha256(
-        _json({
-            "cutoff_revision": cutoff_revision,
-            "cutoff_at": parsed_cutoff.isoformat(),
-            "candidate_schema": candidate_schema,
-            "manifest": manifest,
-            "views": dict(sorted(views.items())),
-            "comparisons": [comparison.__dict__ for comparison in comparisons],
-        }).encode("utf-8")
+        _json(
+            {
+                "cutoff_revision": cutoff_revision,
+                "cutoff_at": parsed_cutoff.isoformat(),
+                "candidate_schema": candidate_schema,
+                "manifest": manifest,
+                "views": dict(sorted(views.items())),
+                "comparisons": [comparison.__dict__ for comparison in comparisons],
+            }
+        ).encode("utf-8")
     ).hexdigest()
 
     try:
@@ -366,7 +368,9 @@ def publish(
                 )
                 result = PublicationResult(run_id, cutoff_revision)
         if rejected:
-            raise DataQualityError("critical same-cutoff control mismatch; prior publication retained")
+            raise DataQualityError(
+                "critical same-cutoff control mismatch; prior publication retained"
+            )
         assert result is not None
         return result
     except DataQualityError:

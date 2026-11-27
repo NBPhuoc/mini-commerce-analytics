@@ -18,14 +18,18 @@ and `MEC_ELT_TRACING_DSN` (a separate `merchant_tracing` login with only the
 0015 function grant). Without both, no tracing connection or export is attempted.
 The dedicated connection queries at most 100 non-NULL OrderPlaced contexts in
 the actual extracted revision window, with two-second connection, statement and
-export timeouts. The span carries only the Dagster run ID and validated links;
-contexts are never part of analytics data or manifests. After successful publication
+export timeouts. Each validated link carries its actual journal revision; the span
+also records the extracted revision bounds and Dagster run ID. The sample is bounded
+and may omit an order when more than 100 qualifying revisions exist.
+Contexts are never part of analytics data or manifests. After successful publication
 and release of the publisher lease and connection, tracing failures are ignored.
 The synchronous OTLP export suppresses its own exporter logger on the exporting
 thread to avoid logging untrusted collector responses and exceptions.
 Configure TLS through the normal libpq and OTLP settings; do not disable
-certificate verification. AppHost must provision the restricted role/secret and
-pass both variables to the Dagster run process.
+certificate verification. The Full container sets `SSL_CERT_FILE` to its system CA
+bundle because the pinned Python HTTP exporter otherwise uses the requests/certifi
+bundle. Aspire must install its development CA into that system bundle. This has not
+been proven on a running Full graph.
 
 ## Boundaries and outstanding acceptance
 

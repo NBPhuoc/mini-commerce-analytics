@@ -6,8 +6,17 @@ from uuid import UUID
 
 import psycopg
 from dagster import (
-    Config, DefaultScheduleStatus, DefaultSensorStatus, Definitions, Failure,
-    OpExecutionContext, ScheduleDefinition, SensorEvaluationContext, job, op, sensor,
+    Config,
+    DefaultScheduleStatus,
+    DefaultSensorStatus,
+    Definitions,
+    Failure,
+    OpExecutionContext,
+    ScheduleDefinition,
+    SensorEvaluationContext,
+    job,
+    op,
+    sensor,
 )
 
 from mec_elt.pipeline import run_pipeline
@@ -33,14 +42,20 @@ def operational_pipeline(context: OpExecutionContext, config: PipelineConfig) ->
     try:
         return run_pipeline(full_refresh=config.full_refresh, dagster_run_id=context.run_id)
     except Exception:
-        context.log.error(json.dumps({
-            "event": "pipeline_failure",
-            "severity": "error",
-            "job": "operational_pipeline_job",
-            "run_id": context.run_id,
-            "action": "inspect_pipeline_run",
-        }))
-    raise Failure(description="Operational pipeline failed; inspect safe pipeline diagnostics.") from None
+        context.log.error(
+            json.dumps(
+                {
+                    "event": "pipeline_failure",
+                    "severity": "error",
+                    "job": "operational_pipeline_job",
+                    "run_id": context.run_id,
+                    "action": "inspect_pipeline_run",
+                }
+            )
+        )
+    raise Failure(
+        description="Operational pipeline failed; inspect safe pipeline diagnostics."
+    ) from None
 
 
 @job
@@ -49,11 +64,14 @@ def operational_pipeline_job() -> None:
 
 
 operational_pipeline_schedule = ScheduleDefinition(
-    job=operational_pipeline_job, cron_schedule="*/15 * * * *",
+    job=operational_pipeline_job,
+    cron_schedule="*/15 * * * *",
     execution_timezone="UTC",
-    default_status=(DefaultScheduleStatus.STOPPED
-                    if os.environ.get("MEC_DAGSTER_SCHEDULE") == "stopped"
-                    else DefaultScheduleStatus.RUNNING),
+    default_status=(
+        DefaultScheduleStatus.STOPPED
+        if os.environ.get("MEC_DAGSTER_SCHEDULE") == "stopped"
+        else DefaultScheduleStatus.RUNNING
+    ),
 )
 
 
@@ -71,12 +89,16 @@ def operational_pipeline_freshness(context: SensorEvaluationContext):
             raise ValueError("publication status missing")
     except Exception:
         if context.cursor != "check_failed":
-            context.log.error(json.dumps({
-                "event": "pipeline_freshness_check_failed",
-                "severity": "error",
-                "job": "operational_pipeline_job",
-                "action": "check_analytics_database",
-            }))
+            context.log.error(
+                json.dumps(
+                    {
+                        "event": "pipeline_freshness_check_failed",
+                        "severity": "error",
+                        "job": "operational_pipeline_job",
+                        "action": "check_analytics_database",
+                    }
+                )
+            )
         context.update_cursor("check_failed")
         return
     if row[0]:

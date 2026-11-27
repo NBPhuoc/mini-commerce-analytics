@@ -4,7 +4,7 @@
 
 Start dependent OMP worktrees at the latest local `integration/v1-demo` commit. The branch integrates M1–M6 work from approved M0 `6c5fa21`. Use S06/S12 and the current [acceptance and provider evidence](../evidence/m6.md) to choose a remaining criterion. Older milestone handoffs below record their original scope.
 
-The Aspire diagnostics exercised signed prepaid checkout, fulfillment and exceptions, exact BI reconciliation, full-scale load, and storage recovery with the checkout image. All 30 active PG cases have passing targeted executions. The [provider matrix](../evidence/m6-provider-matrix.md) links their reproduction evidence. Fresh-checkout Core setup passed. Standard persistent Full completed checkout, exact BI, fault recovery, controlled backfill and a separate coordinated recovery and rollback. Persistent representative workload, integrated tracing, pilot retention and the owner release decision remain open.
+The Aspire diagnostics exercised signed prepaid checkout, fulfillment and exceptions, exact BI reconciliation, full-scale load, and storage recovery with the checkout image. All 30 active PG cases have passing targeted executions. The [provider matrix](../evidence/m6-provider-matrix.md) links their reproduction evidence. Fresh-checkout Core setup passed. Standard persistent Full completed checkout, exact BI, fault recovery, controlled backfill, coordinated recovery/rollback, and the 30-user/15-minute representative workload with NFR-03 thresholds met. Integrated tracing, pilot retention, clean-checkout Full setup and the owner release decision remain open.
 
 ## M0 approval
 
@@ -159,9 +159,9 @@ E01–E06 have isolated continuity evidence across PostgreSQL, Aspire Core and t
 
 The Full diagnostic config uses the local dependency cache and memory-backed storage. Standard Full image provenance and the persisted recovery environment still need their own runs. The owner decision follows complete release evidence.
 
-The load lane's OMP attempt supplied the client driver. The lead corrected and verified it against a loopback HTTP protocol fixture before integrating it as `1d058e4`. The release load gate remains open until the full seeded dataset, same-graph concurrent ELT and server-side latency evidence exist. See the [load run contract](m6-load.md).
+The load lane's OMP attempt supplied the client driver. The lead corrected and verified it against a loopback HTTP protocol fixture before integrating it as `1d058e4`. The standard persistent Full run met NFR-03 load thresholds with the required seeded scale, same-graph concurrent ELT and server-side latency measurements. Clean-checkout setup and the remaining release gates are still open. See the [load run contract](m6-load.md).
 
-The final diagnostic run restored and republished exact V1 figures. The scheduled-only graph published within 563.523 seconds. The official release still needs the standard persistent graph and representative-scale evidence as detailed in [M6](../evidence/m6.md).
+The final diagnostic run restored and republished exact V1 figures. The scheduled-only graph published within 563.523 seconds. The release still needs clean-checkout setup and the remaining M6 gates; the standard persistent graph and representative-scale NFR-03 evidence are recorded in [M6](../evidence/m6.md).
 
 ### M6 load and recovery handoffs
 
@@ -187,7 +187,7 @@ The first 30-user, 15-minute run at full data scale passed source invariants, or
 
 GPT-6.1 Terra (high) delivered `691f436`, integrated as `ef7ab79`, for the AX-02 real PostgreSQL transaction that begins before the payment deadline and commits after it. The recovery, reconciliation and deadline fixtures are staged for execution after the dedicated performance window. GPT-6 Luna (high) delivered the AX-10 SMTP protocol draft as `4e38d4e`. The follow-up uses the migrated schema and an existing checkout fixture so the delivery, audit and ledger assertions share the actual database contract.
 
-The isolated third 30-user workload achieved **148.634 ms** read p95 and **211.071 ms** order-creation p95, with zero internal and correctness errors. Its concurrent ELT and final source-to-BI reconciliation passed at **118,857 orders**. The [NFR-03 evidence](../evidence/m6-load-catalog-indexed.json) records the memory-backed diagnostic at `94bc522`. The standard persistent run remains open.
+The 27 November standard persistent Full workload met NFR-03 thresholds: server read p95 **154.013 ms**, order-creation p95 **203.127 ms**, zero correctness/reconciliation errors, and matching publication. It is recorded in [persistent NFR-03 evidence](../evidence/m6-load-persistent.json); this does not close clean-checkout setup or other M6 gates.
 
 The isolated PostgreSQL deadline fixture passed at `ef7ab79`. It observed the real ingress commit after the unmodified deadline even though the transaction began before it. The same committed identity classified once, stayed unpaid and created one full refund obligation. Together with the recorded live E04 expiry and cancel-then-capture results this verifies PG-13. AX-02 remains open for the expiry race and process restart.
 
@@ -284,3 +284,5 @@ GPT-6 Luna (high) delivered T56 catalog boundary and lifecycle checks at `0e148f
 Standard persistent AX-08 passed at `84b6f60` with coordinated backup, independent restore and a separate rollback. Protected catalog image, scoped roles, signed pending payment and exact cash survived. RTO was **167.866 seconds** and fixture RPO upper bound **69.744 seconds**. Pilot daily archive and diagnostic retention are separate AX-09 evidence. [Physical recovery proof](../evidence/m6.md#coordinated-source-capture)
 
 `MEC_TEST_MEMORY_STORAGE=0` and `pnpm test:m5:acceptance` exited zero at `7e60714`. The graph proved actual dbt candidate rejection with stale retention, source outage, crashed candidate isolation, freshness alert and recovery, exact protected report/CSV/Metabase reconciliation and duplicate-free replay and backfill. [Persistent T62 evidence](../evidence/m6.md#candidate-validation-and-process-loss)
+
+Issue #17 recorded the standard persistent 30-user/900-second load at run `8d05dd02170e94fa7a24dd32`. The raw evidence reports 10,000 SKUs, 10,000 Customers and 100,000 starting orders, `memoryStorage: false`, 185,777 selected / 185,727 completed operations, 20 HTTP 5xx, 30 deadline cancellations, zero correctness/reconciliation errors, complete recorded telemetry, overlapping Dagster and a matching 118,564-order publication. NFR-03 load thresholds were met; clean-checkout setup and the remaining release gates remain open. See [evidence](../evidence/m6-load-persistent.json) and [readiness](../evidence/m6.md#representative-load-result).

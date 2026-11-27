@@ -20,15 +20,41 @@ class FixtureCursor:
                 (3, "customer", "00000000-0000-0000-0000-000000000003", 4, "upsert"),
             ],
             "customer_projection": [
-                ("00000000-0000-0000-0000-000000000001", datetime(2026, 1, 1, tzinfo=timezone.utc), "ACTIVE", 2)
+                (
+                    "00000000-0000-0000-0000-000000000001",
+                    datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    "ACTIVE",
+                    2,
+                )
             ],
             "order_projection": [
-                ("00000000-0000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000001", "COMPLETED", "ONLINE_MOCK", 200000, 20000, 220000, 3, datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 1, 2, tzinfo=timezone.utc), datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 1, 2, tzinfo=timezone.utc), None, None)
+                (
+                    "00000000-0000-0000-0000-000000000002",
+                    "00000000-0000-0000-0000-000000000001",
+                    "COMPLETED",
+                    "ONLINE_MOCK",
+                    200000,
+                    20000,
+                    220000,
+                    3,
+                    datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    datetime(2026, 1, 2, tzinfo=timezone.utc),
+                    datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    datetime(2026, 1, 2, tzinfo=timezone.utc),
+                    None,
+                    None,
+                )
             ],
-            "order_line_projection": [], "category_projection": [], "product_projection": [],
-            "sku_projection": [], "inventory_balance_projection": [],
-            "stock_movement_projection": [], "receipt_projection": [],
-            "refund_projection": [], "shipment_projection": [],
+            "order_line_projection": [],
+            "category_projection": [],
+            "product_projection": [],
+            "sku_projection": [],
+            "inventory_balance_projection": [],
+            "stock_movement_projection": [],
+            "receipt_projection": [],
+            "refund_projection": [],
+            "shipment_projection": [],
         }
         self.views = {item.name: item for item in PROJECTIONS.values()}
 
@@ -54,11 +80,12 @@ class FixtureCursor:
             cutoff = params[1] if len(params) == 3 else params[3]
             after = None if len(params) == 3 else tuple(params[:3])
             entries = [
-                row for row in self.data["change_journal_projection"]
+                row
+                for row in self.data["change_journal_projection"]
                 if row[0] <= cutoff and (row[:3] > after if after else row[0] > start)
             ]
             self.description = [(k,) for k in ("revision", "entity", "entity_key", "version", "op")]
-            self.rows = entries[:params[-1]]
+            self.rows = entries[: params[-1]]
             return
         view = next(name for name in self.views if f"FROM merchant.{name}" in sql)
         projection = self.views[view]
@@ -76,10 +103,18 @@ class FixtureCursor:
         rows = self.data[view]
         if " = ANY(%s)" in sql:
             keys = set(params[0])
-            rows = [row for row in rows if str(row[projection.columns.index(projection.key)]) in keys]
+            rows = [
+                row for row in rows if str(row[projection.columns.index(projection.key)]) in keys
+            ]
         elif " > %s" in sql:
-            rows = [row for row in rows if str(row[projection.columns.index(projection.key)]) > params[0]]
-            rows = sorted(rows, key=lambda row: str(row[projection.columns.index(projection.key)]))[:params[1]]
+            rows = [
+                row
+                for row in rows
+                if str(row[projection.columns.index(projection.key)]) > params[0]
+            ]
+            rows = sorted(rows, key=lambda row: str(row[projection.columns.index(projection.key)]))[
+                : params[1]
+            ]
         self.description = [(name,) for name in names]
         self.rows = [tuple(row[index] for index in selected) for row in rows]
 
@@ -116,18 +151,31 @@ def test_full_snapshot_is_safe_stable_and_reconciled_at_one_cutoff():
         "00000000-0000-0000-0000-000000000001"
     ]
     order = result.tables["order"].to_dicts()[0]
-    assert (order["total_vnd"], order["payment_method"], order["source_version"]) == (220000, "ONLINE_MOCK", 3)
+    assert (order["total_vnd"], order["payment_method"], order["source_version"]) == (
+        220000,
+        "ONLINE_MOCK",
+        3,
+    )
     assert order["account_id"] != "00000000-0000-0000-0000-000000000001"
     assert result.controls["order"] == {
-        "row_count": 1, "subtotal_vnd_sum": 200000,
-        "shipping_fee_vnd_sum": 20000, "total_vnd_sum": 220000,
+        "row_count": 1,
+        "subtotal_vnd_sum": 200000,
+        "shipping_fee_vnd_sum": 20000,
+        "total_vnd_sum": 220000,
     }
-    assert not any("FROM merchant.orders" in sql or "mock_payment" in sql for sql, _ in connection.cursor_instance.statements)
-    assert any("REPEATABLE READ READ ONLY" in sql for sql, _ in connection.cursor_instance.statements)
+    assert not any(
+        "FROM merchant.orders" in sql or "mock_payment" in sql
+        for sql, _ in connection.cursor_instance.statements
+    )
+    assert any(
+        "REPEATABLE READ READ ONLY" in sql for sql, _ in connection.cursor_instance.statements
+    )
 
 
 def test_incremental_window_emits_absent_customer_as_pseudonymous_tombstone():
-    result = extract_snapshot(FixtureConnection(), customer_hmac_key=b"fixture-key", since_revision=1, batch_size=1)
+    result = extract_snapshot(
+        FixtureConnection(), customer_hmac_key=b"fixture-key", since_revision=1, batch_size=1
+    )
     customers = result.tables["customer"].to_dicts()
 
     assert len(customers) == 1
@@ -140,11 +188,15 @@ def test_incremental_window_emits_absent_customer_as_pseudonymous_tombstone():
 def test_sku_threshold_change_refreshes_inventory_without_balance_version_change():
     connection = FixtureConnection()
     sku = "00000000-0000-0000-0000-000000000004"
-    connection.cursor_instance.data["change_journal_projection"].insert(2, (2, "sku", sku, 8, "upsert"))
+    connection.cursor_instance.data["change_journal_projection"].insert(
+        2, (2, "sku", sku, 8, "upsert")
+    )
     connection.cursor_instance.data["inventory_balance_projection"] = [
         (sku, 10, 4, 6, 3, datetime(2026, 1, 1, tzinfo=timezone.utc), 7)
     ]
-    result = extract_snapshot(connection, customer_hmac_key=b"fixture-key", since_revision=1, batch_size=1)
+    result = extract_snapshot(
+        connection, customer_hmac_key=b"fixture-key", since_revision=1, batch_size=1
+    )
     row = result.tables["inventory_balance"].to_dicts()[0]
     assert (row["source_id"], row["source_version"], row["low_stock_threshold"]) == (sku, 3, 7)
 
