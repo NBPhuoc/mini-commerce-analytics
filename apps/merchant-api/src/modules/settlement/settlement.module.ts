@@ -9,7 +9,9 @@ import {
   Req,
   type RawBodyRequest,
 } from '@nestjs/common';
+import { context, ROOT_CONTEXT, trace } from '@opentelemetry/api';
 import type { Pool } from 'pg';
+import { storedSpanContext } from '../../telemetry.js';
 import { IdentityModule } from '../identity/identity.module.js';
 import { MERCHANT_POOL } from '../identity/identity-db.js';
 import { identityError, unavailable } from '../identity/identity-error.js';
@@ -18,7 +20,10 @@ import { MockPaymentGatewayService } from '../mock-payment-gateway/mock-payment-
 import { ProviderRefundService } from '../mock-payment-gateway/provider-refund.service.js';
 import { paymentSignal } from '../payment-attempts/payment-signals.js';
 import { RefundsModule, RefundsService } from '../refunds/refunds.module.js';
-import { verifyWebhookSignature } from '../mock-payment-gateway/mock-payment-signature.js';
+import {
+  verifyWebhookSignature,
+  verifyWebhookTraceSignature,
+} from '../mock-payment-gateway/mock-payment-signature.js';
 import { CaptureService, type CaptureEvidence } from './capture.service.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -158,86 +163,114 @@ class SettlementWebhookController {
       invalidEvidence(403);
     }
     const event = readEvent(raw);
-    try {
-      if (event.type.startsWith('REFUND_')) {
-        if (
-          !event.refundId ||
-          !uuid.test(event.refundId) ||
-          !event.merchantRefundRef ||
-          !uuid.test(event.merchantRefundRef)
-        )
-          invalidEvidence(400);
-        const read = process.env.MOCK_WORKER_REFUND_READ_TOKEN;
-        if (
-          !read ||
-          !this.providerRefunds.authorizeWorker(
-            'Bearer ' + read,
-            'payment.refund.read',
-          )
-        )
-          throw unavailable();
-        const proof = await this.providerRefunds.getRefundEvidence(
-          event.refundId,
-          event.merchantId,
-        );
-        if (
-          !proof ||
-          proof.orderRef !== event.orderRef ||
-          proof.attemptRef !== event.attemptRef ||
-          proof.transactionId !== event.transactionId ||
-          proof.receiptId !== event.receiptId ||
-          proof.merchantRefundRef !== event.merchantRefundRef ||
-          proof.amount !== event.amount ||
-          proof.currency !== event.currency ||
-          (event.type !== 'REFUND_PENDING' &&
-            (event.type !== 'REFUND_' + proof.state ||
-              event.providerEventAt !== proof.providerEventAt))
-        )
-          invalidEvidence(400);
-        await this.refunds.acceptVerifiedEvidence(proof);
-        return;
-      }
-      const transaction = await this.provider.getTransaction(
-        event.transactionId,
-        event.merchantId,
+    const traceparent = header(request, 'traceparent');
+    const parent = storedSpanContext(traceparent);
+    const trusted =
+      parent &&
+      verifyWebhookTraceSignature(
+        traceparent,
+        header(request, 'x-mock-timestamp'),
+        header(request, 'x-mock-signature'),
+        header(request, 'x-mock-trace-signature'),
+        keys.get(header(request, 'x-mock-key-id')),
       );
-      const valid =
-        transaction &&
-        transaction.attemptRef === event.attemptRef &&
-        transaction.orderRef === event.orderRef;
-      const evidence =
-        valid && event.type === 'TRANSACTION_SUCCEEDED'
-          ? await this.provider.getCaptureEvidence(
+    const parentContext =
+      trusted && parent
+        ? trace.setSpanContext(ROOT_CONTEXT, parent)
+        : context.active();
+    return trace
+      .getTracer('merchant-api')
+      .startActiveSpan(
+        'mock-payment.webhook.receive',
+        {},
+        parentContext,
+        async (span) => {
+          try {
+            if (event.type.startsWith('REFUND_')) {
+              if (
+                !event.refundId ||
+                !uuid.test(event.refundId) ||
+                !event.merchantRefundRef ||
+                !uuid.test(event.merchantRefundRef)
+              )
+                invalidEvidence(400);
+              const read = process.env.MOCK_WORKER_REFUND_READ_TOKEN;
+              if (
+                !read ||
+                !this.providerRefunds.authorizeWorker(
+                  'Bearer ' + read,
+                  'payment.refund.read',
+                )
+              )
+                throw unavailable();
+              const proof = await this.providerRefunds.getRefundEvidence(
+                event.refundId,
+                event.merchantId,
+              );
+              if (
+                !proof ||
+                proof.orderRef !== event.orderRef ||
+                proof.attemptRef !== event.attemptRef ||
+                proof.transactionId !== event.transactionId ||
+                proof.receiptId !== event.receiptId ||
+                proof.merchantRefundRef !== event.merchantRefundRef ||
+                proof.amount !== event.amount ||
+                proof.currency !== event.currency ||
+                (event.type !== 'REFUND_PENDING' &&
+                  (event.type !== 'REFUND_' + proof.state ||
+                    event.providerEventAt !== proof.providerEventAt))
+              )
+                invalidEvidence(400);
+              await this.refunds.acceptVerifiedEvidence(proof);
+              return;
+            }
+            const transaction = await this.provider.getTransaction(
               event.transactionId,
-              event.receiptId,
               event.merchantId,
-            )
-          : null;
-      if (
-        !valid ||
-        event.currency !== 'VND' ||
-        (event.type === 'TRANSACTION_SUCCEEDED' &&
-          (!evidence ||
-            evidence.amount !== event.amount ||
-            evidence.providerEventAt !== event.providerEventAt))
-      ) {
-        await this.captures.rejectWebhook(
-          event.eventId,
-          event.receiptId,
-          createHash('sha256').update(raw).digest('hex'),
-          event.currency !== 'VND' ? 'INVALID_CURRENCY' : 'INVALID_IDENTITY',
-        );
-        invalidEvidence(400);
-      }
-      if (evidence)
-        await this.captures.accept(evidence, {
-          kind: 'WEBHOOK',
-          eventId: event.eventId,
-        });
-    } catch (error) {
-      if (error instanceof HttpException) throw error;
-      throw unavailable();
-    }
+            );
+            const valid =
+              transaction &&
+              transaction.attemptRef === event.attemptRef &&
+              transaction.orderRef === event.orderRef;
+            const evidence =
+              valid && event.type === 'TRANSACTION_SUCCEEDED'
+                ? await this.provider.getCaptureEvidence(
+                    event.transactionId,
+                    event.receiptId,
+                    event.merchantId,
+                  )
+                : null;
+            if (
+              !valid ||
+              event.currency !== 'VND' ||
+              (event.type === 'TRANSACTION_SUCCEEDED' &&
+                (!evidence ||
+                  evidence.amount !== event.amount ||
+                  evidence.providerEventAt !== event.providerEventAt))
+            ) {
+              await this.captures.rejectWebhook(
+                event.eventId,
+                event.receiptId,
+                createHash('sha256').update(raw).digest('hex'),
+                event.currency !== 'VND'
+                  ? 'INVALID_CURRENCY'
+                  : 'INVALID_IDENTITY',
+              );
+              invalidEvidence(400);
+            }
+            if (evidence)
+              await this.captures.accept(evidence, {
+                kind: 'WEBHOOK',
+                eventId: event.eventId,
+              });
+          } catch (error) {
+            if (error instanceof HttpException) throw error;
+            throw unavailable();
+          } finally {
+            span.end();
+          }
+        },
+      );
   }
 }
 
