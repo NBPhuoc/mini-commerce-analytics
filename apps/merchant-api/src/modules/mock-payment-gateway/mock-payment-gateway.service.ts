@@ -5,8 +5,9 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { ROOT_CONTEXT, trace } from '@opentelemetry/api';
 import type { Pool } from 'pg';
-import { activeTraceparent } from '../../telemetry.js';
+import { activeTraceparent, storedSpanContext } from '../../telemetry.js';
 import { MockPaymentGatewayDatabase } from './mock-payment-gateway.database.js';
 
 export type CreateSessionRequest = {
@@ -147,8 +148,8 @@ export class MockPaymentGatewayService {
         ],
       );
       await client.query(
-        'INSERT INTO mock_payment.sessions (transaction_id, token_hash, expires_at) VALUES ($1,$2,$3)',
-        [transactionId, hash(token), expiresAt],
+        'INSERT INTO mock_payment.sessions (transaction_id, token_hash, expires_at, traceparent) VALUES ($1,$2,$3,$4)',
+        [transactionId, hash(token), expiresAt, activeTraceparent()],
       );
       await client.query('COMMIT');
       return this.sessionFor(transactionId, rows[0].state, rows[0].version);
@@ -275,7 +276,7 @@ export class MockPaymentGatewayService {
     try {
       await client.query('BEGIN');
       const { rows } = await client.query(
-        `SELECT t.* FROM mock_payment.transactions t
+        `SELECT t.*, s.traceparent AS session_traceparent FROM mock_payment.transactions t
          JOIN mock_payment.sessions s ON s.transaction_id=t.id
          WHERE s.token_hash=$1 AND t.merchant_id=$2 FOR UPDATE OF t`,
         [tokenHash, this.merchantId],
@@ -294,6 +295,13 @@ export class MockPaymentGatewayService {
         await client.query('ROLLBACK');
         return null;
       }
+      const linked = storedSpanContext(tx.session_traceparent);
+      return await trace.getTracer('merchant-api').startActiveSpan(
+        'mock-payment.hosted.outcome',
+        { links: linked ? [{ context: linked }] : [] },
+        ROOT_CONTEXT,
+        async (span) => {
+          try {
       if (tx.state !== 'CREATED' && tx.state !== 'PENDING') {
         await client.query('COMMIT');
         return { state: tx.state, orderRef: tx.order_ref };
@@ -345,6 +353,11 @@ export class MockPaymentGatewayService {
       );
       await client.query('COMMIT');
       return { state, orderRef: tx.order_ref };
+          } finally {
+            span.end();
+          }
+        },
+      );
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;

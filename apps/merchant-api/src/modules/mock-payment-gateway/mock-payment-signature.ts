@@ -15,6 +15,35 @@ export function createWebhookSignature(
   return `v1=${digest}`;
 }
 
+// Domain separation preserves the independent webhook signature.
+export function createWebhookTraceSignature(
+  traceparent: string,
+  timestamp: string,
+  signature: string,
+  secret: string | Buffer,
+): string {
+  return createHmac('sha256', secret)
+    .update('mock-webhook-trace-v1\n', 'ascii')
+    .update(timestamp, 'ascii')
+    .update('\n')
+    .update(signature, 'ascii')
+    .update('\n')
+    .update(traceparent, 'ascii')
+    .digest('hex');
+}
+
+export function verifyWebhookTraceSignature(
+  traceparent: string,
+  timestamp: string,
+  signature: string,
+  traceSignature: string,
+  secret: string | Buffer | undefined,
+): boolean {
+  if (!secret || !/^[0-9a-f]{64}$/u.test(traceSignature)) return false;
+  const expected = Buffer.from(createWebhookTraceSignature(traceparent, timestamp, signature, secret), 'hex');
+  return timingSafeEqual(Buffer.from(traceSignature, 'hex'), expected);
+}
+
 export function verifyWebhookSignature(input: {
   rawBody: Uint8Array;
   timestamp: string;

@@ -9,7 +9,9 @@ import {
   Req,
   type RawBodyRequest,
 } from '@nestjs/common';
+import { context, ROOT_CONTEXT, trace } from '@opentelemetry/api';
 import type { Pool } from 'pg';
+import { storedSpanContext } from '../../telemetry.js';
 import { IdentityModule } from '../identity/identity.module.js';
 import { MERCHANT_POOL } from '../identity/identity-db.js';
 import { identityError, unavailable } from '../identity/identity-error.js';
@@ -18,7 +20,7 @@ import { MockPaymentGatewayService } from '../mock-payment-gateway/mock-payment-
 import { ProviderRefundService } from '../mock-payment-gateway/provider-refund.service.js';
 import { paymentSignal } from '../payment-attempts/payment-signals.js';
 import { RefundsModule, RefundsService } from '../refunds/refunds.module.js';
-import { verifyWebhookSignature } from '../mock-payment-gateway/mock-payment-signature.js';
+import { verifyWebhookSignature, verifyWebhookTraceSignature } from '../mock-payment-gateway/mock-payment-signature.js';
 import { CaptureService, type CaptureEvidence } from './capture.service.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -158,6 +160,23 @@ class SettlementWebhookController {
       invalidEvidence(403);
     }
     const event = readEvent(raw);
+    const traceparent = header(request, 'traceparent');
+    const parent = storedSpanContext(traceparent);
+    const trusted = parent && verifyWebhookTraceSignature(
+      traceparent,
+      header(request, 'x-mock-timestamp'),
+      header(request, 'x-mock-signature'),
+      header(request, 'x-mock-trace-signature'),
+      keys.get(header(request, 'x-mock-key-id')),
+    );
+    const parentContext = trusted && parent
+      ? trace.setSpanContext(ROOT_CONTEXT, parent)
+      : context.active();
+    return trace.getTracer('merchant-api').startActiveSpan(
+      'mock-payment.webhook.receive',
+      {},
+      parentContext,
+      async (span) => {
     try {
       if (event.type.startsWith('REFUND_')) {
         if (
@@ -238,6 +257,11 @@ class SettlementWebhookController {
       if (error instanceof HttpException) throw error;
       throw unavailable();
     }
+        finally {
+          span.end();
+        }
+      },
+    );
   }
 }
 

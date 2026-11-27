@@ -23,6 +23,7 @@ export async function registerFull(
   loadRunId?: string,
   fixtureLabel?: string,
   traceConnection?: ReferenceExpression,
+  traceCollector?: { origin: string; credential: ReferenceExpression },
 ) {
   const recoveryArgs = recoveryRunId
     ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
@@ -170,13 +171,20 @@ export async function registerFull(
     )
     .waitForCompletion(sourceReady)
     .withEndpoint({ name: 'grpc', targetPort: 4000 });
-  if (traceConnection)
+  if (traceConnection) {
     await code
       .withEnvironment('MEC_ELT_TRACING_DSN', traceConnection)
       .withEnvironment('SSL_CERT_FILE', '/etc/ssl/certs/ca-certificates.crt')
       .withDeveloperCertificateTrust(true)
-      .withCertificateTrustScope(CertificateTrustScope.System)
-      .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });
+      .withCertificateTrustScope(CertificateTrustScope.System);
+    if (traceCollector) {
+      await code
+        .withEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', traceCollector.origin)
+        .withEnvironment('OTEL_EXPORTER_OTLP_HEADERS', traceCollector.credential);
+    } else {
+      await code.withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });
+    }
+  }
   const codeEndpoint = code.getEndpoint('grpc');
   const codeHost = await codeEndpoint.property(EndpointProperty.Host);
   const codePort = await codeEndpoint.property(EndpointProperty.Port);
