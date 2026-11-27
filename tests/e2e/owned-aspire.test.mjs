@@ -85,7 +85,14 @@ test('ignores unrelated AppHost sessions when checking ownership', () => {
 
 test('rejects malformed session records before collision or ownership decisions', () => {
   const owned = validateOwnedSession(session, appHost);
-  for (const malformed of [null, {}, { appHostPath: 42 }, { appHostPath: '' }]) {
+  for (const malformed of [
+    null,
+    {},
+    { appHostPath: 42 },
+    { appHostPath: '' },
+    { appHostPath: '   ' },
+    { appHostPath: 'other/apphost.mts' },
+  ]) {
     assert.throws(() => assertNoAppHostSession([malformed], appHost));
     assert.throws(() =>
       assertOwnedSession([session, malformed], owned, appHost),

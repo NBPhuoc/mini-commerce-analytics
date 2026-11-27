@@ -30,24 +30,39 @@ async function fixture(t, scenario) {
   let sessionReads = 0;
   let stopped = false;
   const dockerTimeouts = [];
+  let elapsed = 0;
+  if (scenario === 'elapsed-stop')
+    t.mock.method(Date, 'now', () => 100_000 + elapsed);
   const container = 'a'.repeat(64);
   const foreign = 'b'.repeat(64);
   const ok = (stdout = '') => ({ status: 0, stdout });
   const failed = () => ({ status: 1, stdout: '' });
   const spawnSync = (executable, args, options) => {
     assert.equal(resolve(options.cwd), root);
-    if (executable === 'docker' && stopped) {
+    if (
+      (executable === 'docker' && stopped) ||
+      (executable === 'aspire' &&
+        (args[0] === 'stop' || (args[0] === 'ps' && sessionReads >= 2)))
+    ) {
       dockerTimeouts.push(options.timeout);
       assert(options.timeout > 0 && options.timeout <= 30_000);
-      if (
-        (scenario === 'docker-ps-timeout' && args[0] === 'ps') ||
-        (scenario === 'docker-ls-timeout' && args[1] === 'ls') ||
-        (scenario === 'docker-rm-timeout' && args[1] === 'rm')
-      ) {
-        return { error: { code: 'ETIMEDOUT' }, status: null };
-      }
     }
     calls.push([executable, ...args]);
+    if (
+      (scenario === 'stop-timeout' &&
+        executable === 'aspire' &&
+        args[0] === 'stop') ||
+      (scenario === 'sessions-timeout' &&
+        executable === 'aspire' &&
+        args[0] === 'ps' &&
+        stopped) ||
+      (scenario === 'docker-ps-timeout' &&
+        executable === 'docker' &&
+        args[0] === 'ps' &&
+        stopped)
+    ) {
+      return { error: { code: 'ETIMEDOUT' }, status: null };
+    }
     if (executable === 'aspire' && args[0] === 'ps') {
       sessionReads += 1;
       if (sessionReads === 1 && scenario === 'malformed-preflight')
@@ -84,6 +99,7 @@ async function fixture(t, scenario) {
       );
     }
     if (executable === 'aspire' && args[0] === 'stop') {
+      if (scenario === 'elapsed-stop') elapsed += 12_000;
       if (scenario === 'both-fail') return failed();
       if (scenario === 'lock-replaced') {
         renameSync(lock, lock + '.original');
@@ -189,19 +205,29 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
   }
   for (const scenario of [
     'docker-ps-timeout',
-    'docker-ls-timeout',
-    'docker-rm-timeout',
+    'stop-timeout',
+    'sessions-timeout',
   ]) {
     await t.test(`${scenario} retains the lock`, async (t) => {
       const result = await fixture(t, scenario);
       assert(result.error);
       assert.equal(result.lockPresent, true);
       assert(result.dockerTimeouts.length > 0);
-      if (scenario !== 'docker-rm-timeout') {
-        assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
-      }
+      assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
     });
   }
+  await t.test(
+    'stop and subsequent inspection share one deadline',
+    async (t) => {
+      const result = await fixture(t, 'elapsed-stop');
+      assert(result.error);
+      assert.equal(result.lockPresent, true);
+      assert.equal(result.dockerTimeouts[1], 30_000);
+      assert(
+        result.dockerTimeouts.slice(2).every((timeout) => timeout === 18_000),
+      );
+    },
+  );
   await t.test(
     'orphaned graph container retains the lock and volume',
     async (t) => {
@@ -211,12 +237,15 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
       assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
     },
   );
-  await t.test('foreign running containers are left alone', async (t) => {
-    const result = await fixture(t, 'foreign-running');
-    assert.equal(result.error, undefined);
-    assert.equal(result.lockPresent, false);
-    assert.equal(commands(result, 'docker', 'stop').length, 0);
-  });
+  await t.test(
+    'foreign running containers are left alone and proof fails closed',
+    async (t) => {
+      const result = await fixture(t, 'foreign-running');
+      assert(result.error);
+      assert.equal(result.lockPresent, true);
+      assert.equal(commands(result, 'docker', 'stop').length, 0);
+    },
+  );
   await t.test('primary and cleanup failures are both reported', async (t) => {
     const result = await fixture(t, 'both-fail');
     assert(result.error instanceof AggregateError);
@@ -229,22 +258,13 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
     assert.equal(result.lockPresent, true);
   });
   await t.test(
-    'a replacement lock is not removed after a clean stop',
-    async (t) => {
-      const result = await fixture(t, 'lock-replaced');
-      assert(result.error);
-      assert.equal(result.lockContents, 'foreign lock');
-      assert.equal(commands(result, 'aspire', 'stop').length, 1);
-    },
-  );
-  await t.test(
-    'clean owned stop removes its lock and only its volume',
+    'a nonempty labeled selection cannot prove an unlabeled graph container absent',
     async (t) => {
       const result = await fixture(t, 'clean');
-      assert.equal(result.error, undefined);
-      assert.equal(result.lockPresent, false);
+      assert(result.error);
+      assert.equal(result.lockPresent, true);
       assert.equal(commands(result, 'aspire', 'stop').length, 1);
-      assert.equal(commands(result, 'docker', 'volume', 'rm').length, 1);
+      assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
     },
   );
 });

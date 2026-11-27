@@ -110,8 +110,8 @@ function run(executable, args, options = {}) {
 const flags = ['--non-interactive', '--nologo'];
 const aspire = (...args) =>
   run('aspire', [...args, '--apphost', appHost, ...flags]);
-const sessions = () =>
-  JSON.parse(run('aspire', ['ps', '--format', 'Json', ...flags]));
+const sessions = (options) =>
+  JSON.parse(run('aspire', ['ps', '--format', 'Json', ...flags], options));
 
 const services = ['storefront', 'admin', 'merchant-api', 'mailpit'];
 const jobs = ['demo-admin-init'];
@@ -503,7 +503,14 @@ try {
       async () => {
         assert(!launchUncertain, 'Aspire launch outcome is uncertain');
         if (!launched) return;
-        assertOwnedSession(sessions(), ownedSession, appHost);
+        const cleanupDeadline = Date.now() + 30_000;
+        const remaining = () => {
+          const timeout = cleanupDeadline - Date.now();
+          assert(timeout > 0, 'Aspire graph cleanup timed out');
+          return timeout;
+        };
+        const cleanupSessions = () => sessions({ timeout: remaining() });
+        assertOwnedSession(cleanupSessions(), ownedSession, appHost);
         const graphFilter = 'label=com.mec.e2e-run=' + volume.slice(-24);
         const containerIds = (output) => {
           const ids = output.trim() ? output.trim().split(/\s+/u) : [];
@@ -514,19 +521,19 @@ try {
           return ids;
         };
         const captured = containerIds(
-          run('docker', ['ps', '-aq', '--no-trunc', '--filter', graphFilter]),
+          run('docker', ['ps', '-aq', '--no-trunc', '--filter', graphFilter], {
+            timeout: remaining(),
+          }),
         );
         assert(
           captured.length > 0,
           'Cannot prove owned graph container identities',
         );
-        aspire('stop');
-        const cleanupDeadline = Date.now() + 30_000;
-        const dockerCleanup = (...args) => {
-          const remaining = cleanupDeadline - Date.now();
-          assert(remaining > 0, 'Fixture volume cleanup timed out');
-          return run('docker', args, { timeout: remaining });
-        };
+        run('aspire', ['stop', '--apphost', appHost, ...flags], {
+          timeout: remaining(),
+        });
+        const dockerCleanup = (...args) =>
+          run('docker', args, { timeout: remaining() });
         const running = new Set(
           containerIds(dockerCleanup('ps', '-q', '--no-trunc')),
         );
@@ -537,21 +544,12 @@ try {
           !captured.some((id) => running.has(id)) && remainingOwned.length === 0,
           'Owned graph containers remain running',
         );
-        while (
-          dockerCleanup('ps', '-aq', '--filter', 'volume=' + volume).trim()
-        ) {
-          const remaining = cleanupDeadline - Date.now();
-          assert(remaining > 0, 'Fixture volume cleanup timed out');
-          await delay(Math.min(500, remaining));
-        }
-        assertNoAppHostSession(sessions(), appHost);
-        if (
-          dockerCleanup('volume', 'ls', '--format', '{{.Name}}')
-            .split(/\r?\n/u)
-            .includes(volume)
-        ) {
-          dockerCleanup('volume', 'rm', volume);
-        }
+        assertNoAppHostSession(cleanupSessions(), appHost);
+        // A label query cannot prove every graph container received the label.
+        // Retain the lock and volume until independent identities are verified.
+        throw new Error(
+          'Cannot prove complete Aspire graph container identities',
+        );
       },
     ],
     primaryError,

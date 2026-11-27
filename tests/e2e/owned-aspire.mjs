@@ -1,4 +1,4 @@
-import { relative } from 'node:path';
+import { isAbsolute, relative } from 'node:path';
 
 const invalidIdentityMessage = 'Invalid launched Aspire session identity';
 const ownershipChangedMessage =
@@ -12,8 +12,14 @@ function isPositiveSafeInteger(value) {
   return Number.isSafeInteger(value) && value > 0;
 }
 
+function isAbsoluteAppHostPath(value) {
+  return (
+    typeof value === 'string' && value.trim().length > 0 && isAbsolute(value)
+  );
+}
+
 function hasSameAppHost(candidate, appHost) {
-  if (typeof candidate !== 'string' || typeof appHost !== 'string') {
+  if (!isAbsoluteAppHostPath(candidate) || !isAbsoluteAppHostPath(appHost)) {
     return false;
   }
 
@@ -30,8 +36,7 @@ export function assertNoAppHostSession(sessions, appHost) {
     sessions.some(
       (session) =>
         !isRecord(session) ||
-        typeof session.appHostPath !== 'string' ||
-        session.appHostPath.length === 0 ||
+        !isAbsoluteAppHostPath(session.appHostPath) ||
         hasSameAppHost(session.appHostPath, appHost),
     )
   ) {
@@ -62,8 +67,7 @@ export function assertOwnedSession(sessions, owned, appHost) {
     sessions.some(
       (session) =>
         !isRecord(session) ||
-        typeof session.appHostPath !== 'string' ||
-        session.appHostPath.length === 0,
+        !isAbsoluteAppHostPath(session.appHostPath),
     ) ||
     !isRecord(owned) ||
     !hasSameAppHost(owned.appHostPath, appHost) ||
