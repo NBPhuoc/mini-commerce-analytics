@@ -131,11 +131,15 @@ function urlFor(resources, name) {
   return url.origin;
 }
 
-export function createRun({ customerHmacKey, pendingReplay = false } = {}) {
+export function createRun({
+  customerHmacKey,
+  pendingReplay = false,
+  adminPassword = randomBytes(32).toString('hex'),
+} = {}) {
+  assert(/^[0-9a-f]{64}$/u.test(adminPassword), 'invalid pilot Admin password');
   const id = token();
   const volume = 'mec-rustfs-recovery-' + id;
   const appSecret = token();
-  const adminPassword = randomBytes(32).toString('hex');
   const env = {
     ...process.env,
     APP_PROFILE: 'full',

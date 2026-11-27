@@ -1,7 +1,17 @@
-import { open, lstat, readFile, readdir, realpath, unlink } from 'node:fs/promises';
+import {
+  open,
+  lstat,
+  readFile,
+  readdir,
+  realpath,
+  unlink,
+} from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { readArchive, writeArchive } from '../../tests/integration/aspire-recovery/archive.mjs';
+import {
+  readArchive,
+  writeArchive,
+} from '../../tests/integration/aspire-recovery/archive.mjs';
 
 const DAY = 86_400_000;
 const OWNER = '.pilot-owner';
@@ -12,7 +22,10 @@ const MAX_ATTEMPTS = 3;
 
 function dayTime(day) {
   const time = Date.parse(`${day}T00:00:00.000Z`);
-  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== day)
+  if (
+    !Number.isFinite(time) ||
+    new Date(time).toISOString().slice(0, 10) !== day
+  )
     throw new Error('Invalid UTC day');
   return time;
 }
@@ -34,11 +47,15 @@ async function owned(directory, owner) {
   if (!isAbsolute(directory) || !/^[a-f0-9]{32}$/u.test(owner))
     throw new Error('Explicit pilot directory and owner required');
   const root = await lstat(directory);
-  if (!root.isDirectory() || root.isSymbolicLink() || await realpath(directory) !== directory)
+  if (
+    !root.isDirectory() ||
+    root.isSymbolicLink() ||
+    (await realpath(directory)) !== directory
+  )
     throw new Error('Invalid pilot directory');
   const path = join(directory, OWNER);
   await regular(path);
-  if (await readFile(path, 'utf8') !== `${owner}\n`)
+  if ((await readFile(path, 'utf8')) !== `${owner}\n`)
     throw new Error('Foreign pilot directory');
 }
 
@@ -54,8 +71,12 @@ async function inventory(directory, owner, today) {
     const path = join(directory, name);
     await regular(path);
     if (archive) {
-      if ((await readArchive(path)).marker !== owner) throw new Error('Foreign pilot archive');
-    } else if (await readFile(path, 'utf8') !== `${owner}\n${attempt[1]}\n${attempt[2]}\n`) {
+      if ((await readArchive(path)).marker !== owner)
+        throw new Error('Foreign pilot archive');
+    } else if (
+      (await readFile(path, 'utf8')) !==
+      `${owner}\n${attempt[1]}\n${attempt[2]}\n`
+    ) {
       throw new Error('Malformed pilot attempt');
     }
     entries.push({ name, path, day, archive: Boolean(archive) });
@@ -65,8 +86,19 @@ async function inventory(directory, owner, today) {
 
 // The directory must be private to the supervisor; the lock is deliberately not
 // stolen after a crash. An operator must inspect it before removing it.
-export async function runPilotDay({ directory, owner, capture, clock = Date.now, triggerUtcMinute = 0 }) {
-  if (typeof capture !== 'function' || !Number.isInteger(triggerUtcMinute) || triggerUtcMinute < 0 || triggerUtcMinute >= 1440)
+export async function runPilotDay({
+  directory,
+  owner,
+  capture,
+  clock = Date.now,
+  triggerUtcMinute = 0,
+}) {
+  if (
+    typeof capture !== 'function' ||
+    !Number.isInteger(triggerUtcMinute) ||
+    triggerUtcMinute < 0 ||
+    triggerUtcMinute >= 1440
+  )
     throw new Error('Invalid pilot configuration');
   await owned(directory, owner);
   const lockPath = join(directory, LOCK);
@@ -78,14 +110,25 @@ export async function runPilotDay({ directory, owner, capture, clock = Date.now,
     const now = currentTime(clock);
     const date = new Date(now).toISOString().slice(0, 10);
     const today = dayTime(date);
-    if (now < today + triggerUtcMinute * 60_000) return { status: 'waiting', day: date };
+    if (now < today + triggerUtcMinute * 60_000)
+      return { status: 'waiting', day: date };
     let entries = await inventory(directory, owner, today);
     const archiveName = `daily-${date}.archive`;
     if (!entries.some((entry) => entry.name === archiveName)) {
-      const attempts = entries.filter((entry) => entry.name.startsWith(`attempt-${date}-`));
-      if (attempts.length >= MAX_ATTEMPTS) return { status: 'exhausted', day: date };
-      const next = [1, 2, 3].find((number) => !attempts.some((entry) => entry.name === `attempt-${date}-${number}`));
-      const attempt = await open(join(directory, `attempt-${date}-${next}`), 'wx', 0o600);
+      const attempts = entries.filter((entry) =>
+        entry.name.startsWith(`attempt-${date}-`),
+      );
+      if (attempts.length >= MAX_ATTEMPTS)
+        return { status: 'exhausted', day: date };
+      const next = [1, 2, 3].find(
+        (number) =>
+          !attempts.some((entry) => entry.name === `attempt-${date}-${number}`),
+      );
+      const attempt = await open(
+        join(directory, `attempt-${date}-${next}`),
+        'wx',
+        0o600,
+      );
       try {
         await attempt.writeFile(`${owner}\n${date}\n${next}\n`);
         await attempt.sync();
@@ -99,7 +142,8 @@ export async function runPilotDay({ directory, owner, capture, clock = Date.now,
       if (input?.marker !== owner) throw new Error('Foreign capture');
       await writeArchive(join(directory, archiveName), input);
       entries = await inventory(directory, owner, today);
-      if (!entries.some((entry) => entry.name === archiveName)) throw new Error('Archive validation failed');
+      if (!entries.some((entry) => entry.name === archiveName))
+        throw new Error('Archive validation failed');
     }
     // Validate the complete inventory before deleting anything. A failure leaves
     // today's archive and every not-yet-deleted file available for recovery.
@@ -127,13 +171,36 @@ export async function runPilotDay({ directory, owner, capture, clock = Date.now,
 // to the explicitly owned synthetic graph. This module never starts a graph.
 // Inspect a stale .pilot-lock and any partial archive before manual recovery.
 // A pruning I/O failure can leave a partially pruned inventory; it is reported.
-export async function supervisePilot({ directory, owner, capture, clock = Date.now, sleep = delay, triggerUtcMinute = 0, retryMs = 900_000, signal, onError }) {
-  if (typeof onError !== 'function' || !Number.isFinite(retryMs) || retryMs <= 0 || !signal)
-    throw new Error('Supervisor requires error reporting, retry interval and abort signal');
+export async function supervisePilot({
+  directory,
+  owner,
+  capture,
+  clock = Date.now,
+  sleep = delay,
+  triggerUtcMinute = 0,
+  retryMs = 900_000,
+  signal,
+  onError,
+}) {
+  if (
+    typeof onError !== 'function' ||
+    !Number.isFinite(retryMs) ||
+    retryMs <= 0 ||
+    !signal
+  )
+    throw new Error(
+      'Supervisor requires error reporting, retry interval and abort signal',
+    );
   while (!signal.aborted) {
     let result;
     try {
-      result = await runPilotDay({ directory, owner, capture, clock, triggerUtcMinute });
+      result = await runPilotDay({
+        directory,
+        owner,
+        capture,
+        clock,
+        triggerUtcMinute,
+      });
     } catch (error) {
       await onError(error);
     }
@@ -141,7 +208,12 @@ export async function supervisePilot({ directory, owner, capture, clock = Date.n
     const now = currentTime(clock);
     const today = dayTime(new Date(now).toISOString().slice(0, 10));
     const trigger = today + triggerUtcMinute * 60_000;
-    const next = now < trigger ? trigger : result?.status === 'success' || result?.status === 'exhausted' ? trigger + DAY : Math.min(now + retryMs, trigger + DAY);
+    const next =
+      now < trigger
+        ? trigger
+        : result?.status === 'success' || result?.status === 'exhausted'
+          ? trigger + DAY
+          : Math.min(now + retryMs, trigger + DAY);
     try {
       await sleep(Math.max(1, next - now), undefined, { signal });
     } catch (error) {
