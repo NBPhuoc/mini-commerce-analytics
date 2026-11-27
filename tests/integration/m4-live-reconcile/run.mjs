@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { lstat, open, rm } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import { createRun } from '../aspire-recovery/runtime.mjs';
+import {
+  acquireRecoveryLock,
+  releaseRecoveryLock,
+} from '../aspire-recovery/recovery-lock.mjs';
 
 const lockPath = new URL(
   '../../../infra/apphost/.aspire/mec-recovery.lock',
@@ -11,7 +15,7 @@ assert(
   (await lstat(new URL('../../../.git', import.meta.url))).isFile(),
   'Run from a dedicated Git worktree',
 );
-const lock = await open(lockPath, 'wx');
+const lock = await acquireRecoveryLock(lockPath);
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
 function checked(result, status, path) {
@@ -266,10 +270,5 @@ try {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
-  try {
-    await run?.cleanup();
-  } finally {
-    await lock.close();
-    await rm(lockPath, { force: true });
-  }
+  await releaseRecoveryLock(lock, [() => run?.cleanup()]);
 }

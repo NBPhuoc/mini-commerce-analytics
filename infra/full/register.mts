@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import {
   CertificateTrustScope,
   EndpointProperty,
@@ -25,13 +25,17 @@ export async function registerFull(
   fixtureLabel?: string,
   traceConnection?: ReferenceExpression,
   traceCollector?: { origin: string; credential: ReferenceExpression },
+  pilotOwner?: string,
+  pilotSecret?: string,
 ) {
   const recoveryArgs = recoveryRunId
     ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
     : [];
   const secret = (name: string) =>
     builder.addParameter(name, {
-      value: randomBytes(24).toString('hex'),
+      value: pilotOwner
+        ? createHmac('sha256', pilotSecret!).update(name).digest('hex')
+        : randomBytes(24).toString('hex'),
       secret: true,
     });
   const adminPassword = await secret('analytics-admin-password');
@@ -51,7 +55,13 @@ export async function registerFull(
       'The synthetic BI password requires the isolated Full acceptance graph.',
     );
   const biPassword = await builder.addParameter('analytics-bi-password', {
-    value: testBiPassword || randomBytes(24).toString('hex'),
+    value:
+      testBiPassword ||
+      (pilotOwner
+        ? createHmac('sha256', pilotSecret!)
+            .update('analytics-bi-password')
+            .digest('hex')
+        : randomBytes(24).toString('hex')),
     secret: true,
   });
   const dagsterPassword = await secret('analytics-dagster-password');
@@ -69,10 +79,10 @@ export async function registerFull(
     process.env.MEC_S3_VOLUME ?? '',
   );
   const stopSchedule =
-    recoveryRunId ||
+    (recoveryRunId && !pilotOwner) ||
     loadRunId ||
     (postgresArgs.length > 0 && !scheduledFixture);
-  const database = `analytics_${randomBytes(12).toString('hex')}`;
+  const database = `analytics_${pilotOwner?.slice(0, 24) ?? randomBytes(12).toString('hex')}`;
 
   const pg = await builder
     .addContainer('analytics-postgres', {
@@ -84,6 +94,12 @@ export async function registerFull(
     .withEnvironment('POSTGRES_DB', database)
     .withContainerRuntimeArgs([...recoveryArgs, ...postgresArgs])
     .withEndpoint({ name: 'postgres', targetPort: 5432 });
+  if (pilotOwner) {
+    await pg.withEnvironment('PGDATA', '/var/lib/postgresql/data/pgdata');
+    await pg.withVolume('/var/lib/postgresql/data', {
+      name: 'mec-analytics-pilot-' + pilotOwner,
+    });
+  }
   const endpoint = pg.getEndpoint('postgres');
   const port = await endpoint.property(EndpointProperty.Port);
   const host = await endpoint.property(EndpointProperty.Host);
@@ -94,7 +110,14 @@ export async function registerFull(
   ) => refExpr`postgresql://${user}:${password}@${host}:${port}/${database}`;
 
   const init = await builder
-    .addExecutable('analytics-init', 'node', root, ['infra/full/init.mjs'])
+    .addExecutable(
+      'analytics-init',
+      'node',
+      root,
+      pilotOwner && process.env.MEC_PILOT_RESUME === '1'
+        ? ['infra/apphost/pilot-verify.mjs', 'barrier']
+        : ['infra/full/init.mjs'],
+    )
     .withEnvironment('APP_ENV', 'development')
     .withEnvironment(
       'ANALYTICS_ADMIN_DATABASE_URL',
@@ -208,5 +231,5 @@ export async function registerFull(
     .withHttpHealthCheck({ path: '/server_info' })
     .waitFor(code);
 
-  return { biConnection: url('analytics_bi', biPassword, database) };
+  return { biConnection: url('analytics_bi', biPassword, database), init };
 }

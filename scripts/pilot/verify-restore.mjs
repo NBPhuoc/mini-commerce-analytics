@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { lstat, open, unlink } from 'node:fs/promises';
-import { dirname, isAbsolute, join } from 'node:path';
+import { lstat } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { readArchive } from '../../tests/integration/aspire-recovery/archive.mjs';
 import { catalogProductMedia } from '../../tests/integration/aspire-recovery/business.mjs';
 import {
   restorePostgres,
@@ -11,6 +10,10 @@ import {
   verifyPostgres,
 } from '../../tests/integration/aspire-recovery/postgres.mjs';
 import { createRun } from '../../tests/integration/aspire-recovery/runtime.mjs';
+import {
+  acquireRecoveryLock,
+  releaseRecoveryLock,
+} from '../../tests/integration/aspire-recovery/recovery-lock.mjs';
 import { verifyFreshServices } from '../../tests/integration/aspire-recovery/services.mjs';
 import {
   restoreProductMedia,
@@ -20,7 +23,7 @@ import {
   verifyProductMediaStorage,
   verifyStorage,
 } from '../../tests/integration/aspire-recovery/storage.mjs';
-import { assertPrivateAccess } from './private-access.mjs';
+import { readPilotArchiveForRestore } from './schedule.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -46,12 +49,13 @@ assert(
   customerHmacKey && /^[a-f0-9]{64}$/u.test(customerHmacKey),
   'MEC_CUSTOMER_HMAC_KEY requires the source pilot key as 64 lower-case hexadecimal characters',
 );
-await assertPrivateAccess(dirname(values.archive), { kind: 'directory' });
-await assertPrivateAccess(values.archive, { kind: 'file' });
-const archive = await readArchive(values.archive);
+const archive = await readPilotArchiveForRestore(
+  values.archive,
+  customerHmacKey,
+);
 assert(Array.isArray(archive.productMedia), 'catalog media inventory required');
 const lockPath = join(root, 'infra', 'apphost', '.aspire', 'mec-recovery.lock');
-const lock = await open(lockPath, 'wx', 0o600);
+const lock = await acquireRecoveryLock(lockPath);
 let run;
 try {
   run = createRun({ customerHmacKey });
@@ -157,10 +161,5 @@ try {
     `PASS independent restore: OLTP schemas, analytics, Dagster, Metabase, private marker and ${archive.productMedia.length} catalog images`,
   );
 } finally {
-  try {
-    await run?.cleanup();
-  } finally {
-    await lock.close();
-    await unlink(lockPath);
-  }
+  await releaseRecoveryLock(lock, [() => run?.cleanup()]);
 }
