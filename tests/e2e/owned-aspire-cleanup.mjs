@@ -87,6 +87,7 @@ export async function closeProofCollector(child, timeoutMs = 10_000) {
       } catch {
         // Keep the lock even if the channel cannot be disconnected.
       }
+      child.channel?.unref();
       for (const stream of child.stdio ?? []) {
         try {
           stream?.destroy();
