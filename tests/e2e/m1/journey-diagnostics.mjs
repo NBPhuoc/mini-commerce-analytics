@@ -19,12 +19,22 @@ const stages = new Set([
   'browser-cleanup',
 ]);
 
-export async function closeJourneyBrowser(browser, stage, journeyFailed) {
+export async function closeJourneyBrowser(
+  browser,
+  stage,
+  journeyFailed,
+  reportCleanupFailure = console.error,
+) {
   try {
     if (!journeyFailed) stage('browser-cleanup');
     await browser.close();
   } catch (error) {
     if (!journeyFailed) throw error;
+    try {
+      await reportCleanupFailure('M1 browser cleanup failure: category=other');
+    } catch {
+      // Preserve the original journey failure if diagnostics are unavailable.
+    }
   }
 }
 

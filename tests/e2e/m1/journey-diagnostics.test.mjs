@@ -133,14 +133,10 @@ test('cleanup failure cannot replace a journey failure or its stage', async () =
   await assert.rejects(
     withJourneyDiagnostics(
       async (stage) => {
-        let journeyFailed = false;
+        stage('password-reset');
         try {
-          stage('password-reset');
           throw journeyError;
         } catch (error) {
-          journeyFailed = true;
-          throw error;
-        } finally {
           await closeJourneyBrowser(
             {
               async close() {
@@ -149,8 +145,13 @@ test('cleanup failure cannot replace a journey failure or its stage', async () =
               },
             },
             stage,
-            journeyFailed,
+            true,
+            async (line) => {
+              lines.push(line);
+              throw new Error('private diagnostic sink detail');
+            },
           );
+          throw error;
         }
       },
       (line) => lines.push(line),
@@ -159,6 +160,7 @@ test('cleanup failure cannot replace a journey failure or its stage', async () =
   );
   assert.equal(closeAttempts, 1);
   assert.deepEqual(lines, [
+    'M1 browser cleanup failure: category=other',
     'M1 browser failure: stage=password-reset category=other',
   ]);
 });
