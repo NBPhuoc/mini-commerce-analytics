@@ -97,7 +97,10 @@ test('matches named Dagster sensor messages without accepting malformed or unrel
   assert(!containsSignal(line.replace(' - dagster - ', ' - other - '), signal));
   assert(!containsSignal(`${line} trailing`, signal));
   assert.throws(
-    () => inspectLogs(JSON.stringify([{ content: `${line} ${secret}` }]), signal, [secret]),
+    () =>
+      inspectLogs(JSON.stringify([{ content: `${line} ${secret}` }]), signal, [
+        secret,
+      ]),
     /secret leaked/,
   );
 });
