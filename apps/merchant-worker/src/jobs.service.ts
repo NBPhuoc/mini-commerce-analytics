@@ -492,7 +492,10 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   }
 
   private startDiagnosticsPurge(): void {
-    if (this.diagnosticsPurge) return;
+    if (this.diagnosticsPurge) {
+      this.warnDiagnosticsPurge('Pilot diagnostics purge still running; tick skipped');
+      return;
+    }
     this.diagnosticsPurge = this.runDiagnosticsPurge().finally(() => {
       this.diagnosticsPurge = undefined;
     });
@@ -504,7 +507,10 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
       if (!url) throw new Error('Missing database URL');
       for (let batch = 0; batch < diagnosticsPurgeBatchLimit; batch++) {
         if (this.diagnosticsStopping) return;
-        if ((await purgePilotDiagnostics(url)) < 1000) return;
+        if ((await purgePilotDiagnostics(url)) < 1000) {
+          this.warnDiagnosticsPurge('Pilot diagnostics purge completed');
+          return;
+        }
       }
       this.warnDiagnosticsPurge(
         'Pilot diagnostics purge may have a retention backlog',

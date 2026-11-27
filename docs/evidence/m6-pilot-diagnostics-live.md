@@ -51,3 +51,15 @@ Inspect the retained state under the runbook's ownership and shutdown procedure
 before a separately authorized recovery; do not reuse the interrupted
 initialization. O-11, continuous 30-day observation, external sink retention
 and the other limitations above remain open.
+
+## Retention monitoring follow-up
+
+The worker reports bounded purge completion, failure, a possible backlog after
+100 full batches and overlapping skipped ticks through its warning stream.
+These messages do not themselves deliver alerts; operators must collect and
+monitor them, including missing completion heartbeats. A short batch can still
+leave locked expired rows. Payment process warnings contain only event names;
+validated correlation identifiers remain in the selected best-effort database
+sink when enabled. The sink can drop records and is disabled outside the pilot.
+These changes do not establish live scheduled purge, alert delivery, full
+30-day retention, or redaction and retention of other sinks.

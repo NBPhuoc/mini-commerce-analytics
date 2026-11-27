@@ -1,8 +1,18 @@
+import { recordPilotDiagnostic } from '@mec/config';
+import * as config from '@mec/config';
 import { trace, TraceFlags, type Span } from '@opentelemetry/api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paymentSignal } from '../src/modules/payment-attempts/payment-signals.js';
 
-afterEach(() => vi.restoreAllMocks());
+vi.mock('@mec/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof config>()),
+  recordPilotDiagnostic: vi.fn(),
+}));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
 
 describe('payment operational signals', () => {
   it('correlates safe identifiers with the active trace without provider data', () => {
@@ -22,6 +32,10 @@ describe('payment operational signals', () => {
     expect(warn).toHaveBeenCalledOnce();
     expect(JSON.parse(warn.mock.calls[0][0] as string)).toEqual({
       event: 'payment.capture_late',
+    });
+    expect(recordPilotDiagnostic).toHaveBeenCalledWith({
+      source: 'application',
+      event: 'payment.capture_late',
       orderId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
       attemptId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
       traceId: '12345678901234567890123456789012',
@@ -39,6 +53,10 @@ describe('payment operational signals', () => {
     } as Span);
     paymentSignal('payment.outcome_unknown', 'https://secret', 'private token');
     expect(JSON.parse(warn.mock.calls[0][0] as string)).toEqual({
+      event: 'payment.outcome_unknown',
+    });
+    expect(recordPilotDiagnostic).toHaveBeenCalledWith({
+      source: 'application',
       event: 'payment.outcome_unknown',
     });
   });

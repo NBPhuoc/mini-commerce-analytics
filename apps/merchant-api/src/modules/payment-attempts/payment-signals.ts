@@ -26,7 +26,7 @@ export function paymentSignal(
   }
   // Logging must not change the request outcome.
   try {
-    console.warn(JSON.stringify(fields));
+    console.warn(JSON.stringify({ event }));
   } catch {
     // Best-effort diagnostics.
   }

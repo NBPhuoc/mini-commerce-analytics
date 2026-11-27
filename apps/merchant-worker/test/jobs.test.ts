@@ -1,4 +1,4 @@
-import { recordPilotDiagnostic } from '@mec/config';
+import { purgePilotDiagnostics, recordPilotDiagnostic } from '@mec/config';
 import * as config from '@mec/config';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import {
@@ -9,10 +9,15 @@ import {
 
 vi.mock('@mec/config', async (importOriginal) => ({
   ...(await importOriginal<typeof config>()),
+  purgePilotDiagnostics: vi.fn(),
   recordPilotDiagnostic: vi.fn(),
 }));
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+});
 
 describe('M4 worker destination and notification identity', () => {
   it.each([
@@ -80,4 +85,45 @@ describe('notification diagnostics', () => {
       );
     },
   );
+});
+
+describe('pilot retention monitoring', () => {
+  it.each([
+    ['completed', [0], 'Pilot diagnostics purge completed'],
+    ['backlogged', Array(100).fill(1000), 'Pilot diagnostics purge may have a retention backlog'],
+  ])('reports a %s purge without database details', async (_name, batches, message) => {
+    vi.stubEnv('MERCHANT_DATABASE_URL', 'postgres://private');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const purge = vi.mocked(purgePilotDiagnostics);
+    for (const count of batches as number[]) purge.mockResolvedValueOnce(count);
+    const service = Object.create(JobsService.prototype) as {
+      runDiagnosticsPurge: () => Promise<void>;
+    };
+    await service.runDiagnosticsPurge();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(message);
+  });
+
+  it('reports purge failure without exposing the error', async () => {
+    vi.stubEnv('MERCHANT_DATABASE_URL', 'postgres://private');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(purgePilotDiagnostics).mockRejectedValueOnce(new Error('secret'));
+    const service = Object.create(JobsService.prototype) as {
+      runDiagnosticsPurge: () => Promise<void>;
+    };
+    await service.runDiagnosticsPurge();
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Pilot diagnostics purge failed');
+  });
+
+  it('reports a skipped tick while a purge is still running', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const service = Object.create(JobsService.prototype) as {
+      diagnosticsPurge: Promise<void>;
+      startDiagnosticsPurge: () => void;
+    };
+    service.diagnosticsPurge = Promise.resolve();
+    service.startDiagnosticsPurge();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      'Pilot diagnostics purge still running; tick skipped',
+    );
+  });
 });
