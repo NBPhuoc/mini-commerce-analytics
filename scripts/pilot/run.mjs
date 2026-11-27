@@ -120,7 +120,10 @@ try {
     let services = pilot.serviceEvidence;
     await runPilotStartup(stop.signal, [
       () => {
-        run = createRun({ pilot: { ...config, fresh: Boolean(values.init) } });
+        run = createRun({
+          pilot: { ...config, fresh: Boolean(values.init) },
+          diagnostics: true,
+        });
       },
       async () => {
         if (values.resume) {

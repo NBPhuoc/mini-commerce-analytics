@@ -35,6 +35,62 @@ The source capture stops the fixture's merchant worker and API, Dagster daemon, 
 
 The coordination applies to the dedicated synthetic graph. Pilot scheduling and retention require separate evidence. Fixture RPO is the conservative interval from before capture to the simulated incident. RTO runs from the incident to verified target readiness. Independent rollback and cleanup follow the measurement.
 
+## Pilot diagnostics
+
+The isolated pilot enables selected payment, provider and worker diagnostics in
+`merchant.pilot_diagnostics` on both initialization and resume. Writers use the
+existing merchant runtime connection and store only allowlisted fields. Audit,
+receipt, event and ledger identities are not purge targets.
+
+When `MEC_PILOT_DIAGNOSTICS_PURGE=1`, the worker starts a purge on
+initialization and schedules another every hour. Each database batch deletes
+at most 1,000 rows with `occurred_at` strictly earlier than the database
+transaction time minus 30 days, oldest first; locked rows are skipped. A run
+stops when a batch deletes fewer than 1,000 rows or after 100 batches, so it
+can remove at most 100,000 rows per run. This is a ceiling, not guaranteed
+throughput: locks, errors, shutdown, and overlapping scheduled ticks can reduce
+it. A tick is skipped while the previous run is still in progress.
+With a healthy worker and no backlog or locks, an eligible row normally waits
+up to the next hourly tick plus execution time; scheduling and database delays
+can extend that interval.
+
+After each bounded run the worker reports either `Pilot diagnostics purge
+completed; retention backlog remains` or `Pilot diagnostics purge completed;
+no expired rows observed`. The latter is only a non-locking database snapshot:
+concurrent transactions or newly expired rows can change the result. A skipped
+overlapping tick emits `Pilot diagnostics purge still running; tick skipped`,
+and an error, including a failed backlog check, emits `Pilot diagnostics purge
+failed`. These messages omit database details and depend on worker warning
+output being collected and monitored. Alert on failure, backlog, skipped ticks
+and missing completion heartbeats; alert delivery is not established here.
+Investigate failures and persistent backlog, including database availability,
+locks and ingest rate.
+
+Missed ticks are not replayed. A worker restart initiates a new bounded run
+against the available database, then resumes the hourly schedule. A stopped
+worker, disabled purge, repeated failures or sustained backlog can leave rows
+older than 30 days indefinitely: there is no hard maximum retention age.
+
+Run `pnpm test:pilot:diagnostics` after building to exercise the isolated
+PostgreSQL sink and purge. New OLTP archives exclude diagnostic table rows while
+retaining its schema and all business records. Previously created archives,
+PostgreSQL WAL and other physical backups may still contain diagnostics.
+Archive encryption, access, deletion and actual pilot scheduling require
+independent verification.
+
+The retained pilot volumes support clean launcher stop and resume. A
+[synthetic persistent Full exercise](../evidence/m6-pilot-diagnostics-live.md)
+observed one current diagnostic row surviving a clean resume, alongside
+correlated worker signals and direct purge. An aged row disappeared after a
+65-minute wait, but no specific scheduled purge invocation was captured; this
+does not establish crash recovery or general persistence. Archive restores do
+not recover excluded diagnostic rows.
+
+O-11 remains open: API stderr, inventory alerts, worker, Dagster, Aspire,
+container and OS logs, and OTLP destinations need independent redaction,
+access controls and retention. The database purge does not control these sinks,
+PostgreSQL WAL, backups, replicas, or physical storage reclamation.
+
 ## Isolated pilot dataset
 
 The pilot requires an exclusively controlled Docker daemon and operator: Docker
