@@ -493,7 +493,9 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
 
   private startDiagnosticsPurge(): void {
     if (this.diagnosticsPurge) {
-      this.warnDiagnosticsPurge('Pilot diagnostics purge still running; tick skipped');
+      this.warnDiagnosticsPurge(
+        'Pilot diagnostics purge still running; tick skipped',
+      );
       return;
     }
     this.diagnosticsPurge = this.runDiagnosticsPurge().finally(() => {
