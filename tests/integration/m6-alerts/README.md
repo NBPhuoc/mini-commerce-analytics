@@ -7,6 +7,13 @@ resource-log inspection, and the missing-alert deadline. Log inspection includes
 both redaction and format assertions; no raw output or assertion values are
 reported. These stages localize a future failure but do not establish its cause.
 
+Inventory diagnostics distinguish SKU validation, baseline validation, adjustment
+response, resource-log inspection, alert deadline and rollback verification.
+Log inspection includes CLI, session ownership, JSON format and redaction
+assertions. The inventory invariant stage covers fault injection; restoration
+errors may retain the preceding stage. A stage does not establish the cause.
+No response values, identifiers, logs or assertion details are emitted.
+
 At the pipeline alert deadline the wrapper also reports a fixed-schema snapshot:
 the exact injected run's persisted status, failure-delivery sensor state and
 latest tick relative to injection, and independently observed correlated alerts

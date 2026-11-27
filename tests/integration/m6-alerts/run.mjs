@@ -397,8 +397,9 @@ try {
     'Missing pipeline failure alert correlated to injected run',
   );
   pass('injected Dagster failure reached its correlated redacted alert');
-  stage = 'inventory invariant';
+  stage = 'inventory identifier';
   assert.match(sku.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
+  stage = 'inventory baseline';
   const before = JSON.parse(
     sql(
       `SELECT json_build_object('physical',physical,'version',version::text) FROM merchant.inventory_balances WHERE sku_id='${sku.id}';`,
@@ -412,6 +413,7 @@ try {
   const correlation = randomUUID();
   const canary = 'm6-alert-' + randomBytes(16).toString('hex');
   let attempted = false;
+  stage = 'inventory invariant';
   try {
     await forwardSql(
       `BEGIN; ALTER TABLE merchant.inventory_balances DROP CONSTRAINT inventory_balances_quantities_check; UPDATE merchant.inventory_balances SET physical=-1 WHERE sku_id='${sku.id}'; COMMIT;`,
@@ -441,6 +443,7 @@ try {
       { mutating: true },
     );
     cancellation.signal.throwIfAborted();
+    stage = 'inventory adjustment response';
     assert.equal(
       response.status,
       500,
@@ -449,6 +452,7 @@ try {
     const deadline = Date.now() + 30000;
     let matched = false;
     do {
+      stage = 'inventory alert log inspection';
       matched = inspectLogs(
         logs('merchant-api'),
         {
@@ -460,7 +464,9 @@ try {
       );
       if (!matched) await wait(500);
     } while (!matched && Date.now() < deadline);
+    stage = 'inventory alert deadline';
     assert(matched, 'Missing correlated inventory invariant resource log');
+    stage = 'inventory rollback';
     assert.equal(
       sql(
         `SELECT physical || ':' || version::text FROM merchant.inventory_balances WHERE sku_id='${sku.id}';`,

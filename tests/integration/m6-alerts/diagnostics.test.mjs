@@ -82,6 +82,32 @@ test('pipeline failure stages survive the safe wrapper without assertion data', 
   );
 });
 
+test('inventory failure stages survive the safe wrapper without assertion data', () => {
+  const secret = 'synthetic-inventory-secret';
+  const checks = [
+    ['inventory identifier', () => assert.match(secret, /^[0-9a-f-]+$/u)],
+    ['inventory baseline', () => assert.equal(secret, 0)],
+    ['inventory adjustment response', () => assert.equal(409, 500, secret)],
+    [
+      'inventory alert log inspection',
+      () => inspectLogs(JSON.stringify([{ message: secret }]), {}, [secret]),
+    ],
+    ['inventory alert deadline', () => assert(false, secret)],
+    ['inventory rollback', () => assert.equal(secret, '-1:1')],
+  ];
+  for (const [stage, check] of checks) {
+    assert.throws(check, (error) => {
+      const output = safeOutput(failureDiagnostic(stage, error));
+      assert.equal(
+        output,
+        `M6_ALERT_FAILURE ${JSON.stringify({ stage, category: 'assertion failed' })}`,
+      );
+      assert(!output.includes(secret));
+      return true;
+    });
+  }
+});
+
 test('unauthorized fixture sends only structured failure and safe cleanup events', async () => {
   const { fork } = await import('node:child_process');
   const child = fork('tests/integration/m6-alerts/run.mjs', [], {
