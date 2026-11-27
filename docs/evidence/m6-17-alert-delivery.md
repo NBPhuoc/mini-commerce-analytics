@@ -100,3 +100,48 @@ inconsistency and database outage were not injected in this repeat. Match each
 injection to its signal and sensitive markers in the authenticated destination;
 test ordinary Dagster scheduling separately. The CLI snapshots above do not
 prove comprehensive live-log redaction or alert retention.
+
+## Scheduled persistent Full investigation
+
+At source commit `f06943e`, Aspire CLI 13.6.5 was downloaded from the
+`microsoft/aspire` release and its SHA-512 matched the published checksum.
+Before launch, `aspire ps --format Json --non-interactive --nologo` returned
+`[]` and `docker ps` returned no running containers. The isolated fixture
+owned its graph and volume; no other graph was controlled. Node 24.22.3, pnpm
+10.27.0 and Docker server 29.8.2 matched the pins. Offline frozen install,
+Aspire restore and `pnpm build` passed.
+
+With `MEC_TEST_MEMORY_STORAGE=0`, `pnpm test:m5:schedule` completed
+successfully. The ordinary 15-minute Dagster schedule published the synthetic
+completed order and exact cash and delivery figures, with a reported lag of
+321945 ms. During startup, authenticated Aspire CLI resource logs for
+`dagster-code` contained `pipeline_freshness_check_failed`; `dagster-daemon`
+and `merchant-api` did not contain that event at that snapshot. The cause of
+the check failure was not established. A later snapshot contained no matching
+signal; this is not a retention measurement.
+
+This observation establishes that a scheduled sensor evaluation can reach the
+authenticated resource log, unlike the earlier separate `docker exec`
+evaluations. It does not establish delivery of a failed scheduled run, stale
+publication, payment exception, inventory inconsistency or an induced
+database outage. No complete log-redaction claim follows from this inspection.
+
+### Failed fault-injection attempt
+
+A second persistent `pnpm test:m5:schedule` run used an experimental
+run-failure sensor. After its synthetic checkout completed, the operator
+stopped that fixture's `oltp-postgres` resource and launched the operational
+job through the fixture's Dagster daemon with a random run UUID. Launch
+returned exit 0, but the authenticated code-resource log did not show a
+matching `pipeline_failure` before the fixture timed out on an application
+request and stopped its own graph. The attempted source restart then returned
+exit 1 because the fixture had already removed its graph. Afterwards Aspire
+reported zero sessions; three unrelated stopped containers were left untouched.
+This experiment did not demonstrate failure delivery or an outage alert.
+
+Independent review found that Dagster's run-status sensor initializes its
+cursor after existing failure events, so that experimental sensor can miss a
+failure before its first tick. It was removed rather than presented as a
+complete delivery solution. Future fault injection needs a fixture that keeps
+its owned graph alive independently of application-request timeouts and
+restores the stopped resource before graph cleanup.
