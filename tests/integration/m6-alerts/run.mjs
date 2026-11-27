@@ -335,7 +335,9 @@ try {
       ['exec', '-i', ctx.containers.dagsterCode, 'python', '-'],
       { input: source, captureOutput: true },
     );
+    stage = 'pipeline command output redaction';
     assertNoSecretsInOutput(output, [canary]);
+    stage = 'pipeline run identifier';
     const runId = output.stdout.match(
       /^M6_ALERT_RUN_ID=([0-9a-f-]{36})$/mu,
     )?.[1];
@@ -349,6 +351,7 @@ try {
   const pipelineDeadline = Date.now() + 60000;
   let pipelineAlert = false;
   do {
+    stage = 'pipeline alert log inspection';
     pipelineAlert = inspectLogs(
       logs('dagster-code'),
       { event: 'pipeline_failure', run_id: pipelineRunId },
@@ -356,6 +359,7 @@ try {
     );
     if (!pipelineAlert) await wait(500);
   } while (!pipelineAlert && Date.now() < pipelineDeadline);
+  stage = 'pipeline alert deadline';
   assert(
     pipelineAlert,
     'Missing pipeline failure alert correlated to injected run',

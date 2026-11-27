@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { failureDiagnostic } from './diagnostics.mjs';
+import { safeOutput } from './safe-output.mjs';
+import { assertNoSecretsInOutput, inspectLogs } from './signals.mjs';
 
 test('classifies failures using bounded fields and never emits error data', () => {
   const secret = 'private-' + Math.random();
@@ -39,6 +41,41 @@ test('classifies failures using bounded fields and never emits error data', () =
     assert(!JSON.stringify(event).includes(secret));
   }
   assert.equal(failureDiagnostic(secret, new Error(secret)).stage, 'unknown');
+});
+
+test('pipeline failure stages survive the safe wrapper without assertion data', () => {
+  const secret = 'synthetic-secret-canary';
+  const checks = [
+    [
+      'pipeline command output redaction',
+      () => assertNoSecretsInOutput({ stdout: '', stderr: secret }, [secret]),
+    ],
+    ['pipeline run identifier', () => assert(undefined, secret)],
+    [
+      'pipeline alert log inspection',
+      () => inspectLogs(JSON.stringify([{ message: secret }]), {}, [secret]),
+    ],
+    ['pipeline alert deadline', () => assert(false, secret)],
+  ];
+  for (const [stage, check] of checks) {
+    let error;
+    try {
+      check();
+    } catch (caught) {
+      error = caught;
+    }
+    assert.equal(error?.code, 'ERR_ASSERTION');
+    const output = safeOutput(failureDiagnostic(stage, error));
+    assert.equal(
+      output,
+      `M6_ALERT_FAILURE ${JSON.stringify({ stage, category: 'assertion failed' })}`,
+    );
+    assert(!output.includes(secret));
+  }
+  assert.equal(
+    safeOutput({ type: 'failure', stage: secret, category: 'assertion failed' }),
+    null,
+  );
 });
 
 test('unauthorized fixture sends only structured failure and safe cleanup events', async () => {

@@ -2,6 +2,11 @@
 
 Run `node tests/integration/m6-alerts/run-safe.mjs` from the dedicated worktree, with `MEC_M6_ALERT_FULL=1` explicitly set only during an authorized, isolated Full window. The fixture owns the graph and lock. The wrapper discards all fixture stdout and stderr; only fixed-schema fixture IPC diagnostics are displayed. A zero exit requires all seven fixture completion markers and confirmed safe cleanup.
 
+Pipeline failure diagnostics distinguish command-output redaction, run-ID parsing,
+resource-log inspection, and the missing-alert deadline. Log inspection includes
+both redaction and format assertions; no raw output or assertion values are
+reported. These stages localize a future failure but do not establish its cause.
+
 On a catchable SIGINT or SIGTERM, the wrapper requests cancellation over IPC and waits for the fixture to finish cleanup; it never force-kills it. Windows console and process-manager termination behavior varies: a forced termination, closing a console, or an uncatchable termination may prevent the wrapper or fixture from handling cancellation. Do not assume that Windows termination is graceful. If cancellation cannot complete, the wrapper may wait indefinitely; do not start another run or remove its lock without independently inspecting the owned graph and lock state.
 
 `M6_ALERT_CLEANUP unsafe`, a missing cleanup report, a forced termination, or loss of the wrapper is not proof of cleanup. Treat the graph and lock as potentially still owned, inspect them using the established ownership procedure, and preserve unrelated resources. The wrapper never retries automatically. Safe cleanup alone does not mean the fixture passed: inspect its exit status and diagnostics.
