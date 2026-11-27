@@ -459,15 +459,18 @@ commit, but failures in that transition or a process exit can prevent the
 response or signal. A reset alone cannot distinguish these cases or prove
 whether the attempt committed.
 
-On a future failed payment request the fixture makes bounded read-only
-Storefront and API liveness requests, then queries the synthetic order and
-original operation key for a committed attempt. If found, it checks the
+On a future failed payment request the fixture first attempts to restore and
+verify `mock_runtime` login, before best-effort diagnostics. A restore failure
+is reported separately without replacing the original failure. It then makes
+read-only Storefront and API liveness requests and queries the synthetic order
+and original operation key for a committed attempt. If found, it checks the
 authenticated resource log for the exact `payment.outcome_unknown` order and
 attempt identity. It emits only fixed states and validated synthetic UUIDs;
-no key, raw logs, body, URL, token, payload or error detail is emitted. An
-absent row or alert is only a snapshot: the original request may still commit
-or log afterward. The diagnostic does not repeat the payment or establish
-end-to-end availability. No source fix is justified by the retained evidence.
+no key, raw logs, body, URL, token, payload or error detail is emitted. These
+post-restore observations are point-in-time snapshots and may change; the
+original request may still commit or log afterward. The diagnostic does not
+repeat the payment or establish end-to-end availability. No source fix is
+justified by the retained evidence.
 Any output capture must retain the new `M6_ALERT_PAYMENT_DIAGNOSTIC` record
 and the optional allowlisted `causeCode` field without forwarding other output.
 No Full run or alert acceptance is claimed by this preparation.

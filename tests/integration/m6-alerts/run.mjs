@@ -20,6 +20,7 @@ import {
 } from './ownership.mjs';
 import { failureDiagnostic } from './diagnostics.mjs';
 import { paymentDiagnostic } from './payment-diagnostic.mjs';
+import { withProviderRestore } from './provider-restore.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const apphost = resolve(root, 'infra/apphost/apphost.mts');
@@ -153,95 +154,99 @@ try {
     't',
     'Mock provider must be enabled before payment injection',
   );
-  let providerDisabled = false;
+  let restoreStage = 'payment provider login restore';
   const paymentKey = randomUUID();
-  try {
-    providerDisabled = true;
-    stage = 'payment provider disable';
-    sql(
-      "ALTER ROLE mock_runtime NOLOGIN; SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='mock_runtime' AND pid <> pg_backend_pid();",
-    );
-    stage = 'payment attempt request';
-    const payment = await call(
-      shop,
-      'POST',
-      `/orders/${placed.id}/payment-attempts`,
-      {
-        token: customer.accessToken,
-        body: { expectedVersion: paymentOrderVersion },
-        key: paymentKey,
-      },
-    );
-    stage = 'payment attempt response';
-    assert.equal(
-      payment.status,
-      201,
-      'Payment attempt should remain recoverable',
-    );
-    assert.equal(payment.data.attempt.status, 'VERIFYING');
-    const paymentSignal = {
-      event: 'payment.outcome_unknown',
-      orderId: placed.id,
-      attemptId: payment.data.attempt.id,
-    };
-    stage = 'payment alert log inspection';
-    const deadline = Date.now() + 30000;
-    let matched = false;
-    do {
-      matched = inspectLogs(logs('merchant-api'), paymentSignal, [
-        cookie,
-        guestCartToken,
-        credentials.password,
-        customer.accessToken,
-        staff.accessToken,
-        ctx.adminPassword,
-      ]);
-      if (!matched) await delay(500);
-    } while (!matched && Date.now() < deadline);
-    assert(
-      matched,
-      'Missing payment-exception alert correlated to the injected attempt',
-    );
-    console.log(
-      'PASS mock-provider outage produced a correlated payment alert',
-    );
-  } catch (error) {
-    if (stage === 'payment attempt request') {
-      console.error(
-        await paymentDiagnostic({
-          shop,
-          api: ctx.urls.api,
-          orderId: placed.id,
+  await withProviderRestore({
+    run: async () => {
+      stage = 'payment provider disable';
+      sql(
+        "ALTER ROLE mock_runtime NOLOGIN; SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='mock_runtime' AND pid <> pg_backend_pid();",
+      );
+      stage = 'payment attempt request';
+      const payment = await call(
+        shop,
+        'POST',
+        `/orders/${placed.id}/payment-attempts`,
+        {
+          token: customer.accessToken,
+          body: { expectedVersion: paymentOrderVersion },
           key: paymentKey,
-          sql,
-          logs,
-          secrets: [
-            cookie,
-            guestCartToken,
-            credentials.password,
-            customer.accessToken,
-            staff.accessToken,
-            ctx.adminPassword,
-          ],
-        }),
+        },
       );
-    }
-    console.error(failureDiagnostic(stage, error));
-    throw error;
-  } finally {
-    if (providerDisabled) {
-      const failureStage = stage;
-      stage = 'payment provider login restore';
-      sql('ALTER ROLE mock_runtime LOGIN;');
-      stage = 'payment provider login restore verification';
+      stage = 'payment attempt response';
       assert.equal(
-        sql("SELECT rolcanlogin FROM pg_roles WHERE rolname='mock_runtime';"),
-        't',
-        'Mock provider login was not restored',
+        payment.status,
+        201,
+        'Payment attempt should remain recoverable',
       );
-      stage = failureStage;
-    }
-  }
+      assert.equal(payment.data.attempt.status, 'VERIFYING');
+      const paymentSignal = {
+        event: 'payment.outcome_unknown',
+        orderId: placed.id,
+        attemptId: payment.data.attempt.id,
+      };
+      stage = 'payment alert log inspection';
+      const deadline = Date.now() + 30000;
+      let matched = false;
+      do {
+        matched = inspectLogs(logs('merchant-api'), paymentSignal, [
+          cookie,
+          guestCartToken,
+          credentials.password,
+          customer.accessToken,
+          staff.accessToken,
+          ctx.adminPassword,
+        ]);
+        if (!matched) await delay(500);
+      } while (!matched && Date.now() < deadline);
+      assert(
+        matched,
+        'Missing payment-exception alert correlated to the injected attempt',
+      );
+      console.log(
+        'PASS mock-provider outage produced a correlated payment alert',
+      );
+    },
+    restore: (failed) => {
+      try {
+        sql('ALTER ROLE mock_runtime LOGIN;');
+        restoreStage = 'payment provider login restore verification';
+        assert.equal(
+          sql("SELECT rolcanlogin FROM pg_roles WHERE rolname='mock_runtime';"),
+          't',
+          'Mock provider login was not restored',
+        );
+      } catch (error) {
+        if (!failed) stage = restoreStage;
+        throw error;
+      }
+    },
+    reportRestoreFailure: (error) =>
+      console.error(failureDiagnostic(restoreStage, error)),
+    diagnose: async (error) => {
+      if (stage === 'payment attempt request') {
+        console.error(
+          await paymentDiagnostic({
+            shop,
+            api: ctx.urls.api,
+            orderId: placed.id,
+            key: paymentKey,
+            sql,
+            logs,
+            secrets: [
+              cookie,
+              guestCartToken,
+              credentials.password,
+              customer.accessToken,
+              staff.accessToken,
+              ctx.adminPassword,
+            ],
+          }),
+        );
+      }
+      console.error(failureDiagnostic(stage, error));
+    },
+  });
   stage = 'pipeline failure';
   function failPipeline(canary) {
     const source = [
