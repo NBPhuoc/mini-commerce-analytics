@@ -73,7 +73,11 @@ test('pipeline failure stages survive the safe wrapper without assertion data', 
     assert(!output.includes(secret));
   }
   assert.equal(
-    safeOutput({ type: 'failure', stage: secret, category: 'assertion failed' }),
+    safeOutput({
+      type: 'failure',
+      stage: secret,
+      category: 'assertion failed',
+    }),
     null,
   );
 });
