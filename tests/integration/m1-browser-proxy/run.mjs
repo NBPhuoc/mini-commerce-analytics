@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { after, before, test } from 'node:test';
 import { proxyBrowserRequest } from '../../../packages/contracts/dist/browser-proxy.js';
 
@@ -245,8 +245,9 @@ test('upstream redirects are denied and not followed', async () => {
   assert.equal(upstreamRequests.length, beforeCount + 1);
 });
 
-test('private provider, tester, and diagnostic paths are denied before the upstream', async () => {
-  for (const path of [
+test('private routes, wrong methods and evasive paths are denied before upstream', async () => {
+  const id = randomUUID();
+  const paths = [
     '/api/v1/mock-payment/checkout-sessions',
     '/api/v1/mock-payment/transactions/synthetic',
     '/api/v1/mock-payment/refunds/synthetic',
@@ -255,13 +256,53 @@ test('private provider, tester, and diagnostic paths are denied before the upstr
     '/api/v1/health/ready',
     '/api/v1/internal/v1/mock-payment/checkout-sessions',
     '/api/v1/admin/private-diagnostics',
+    '/api/v1/products%2f..%2finternal/v1/mock-payment/checkout-sessions',
+    '/api/v1/products/../internal/v1/mock-payment/checkout-sessions',
+    '/api/v1/products/%2e%2e/internal/v1/mock-payment/checkout-sessions',
+  ];
+  for (const [method, path] of [
+    ...paths.flatMap((path) => [
+      ['GET', path],
+      ['POST', path],
+    ]),
+    ['POST', '/api/v1/products'],
+    ['GET', '/api/v1/auth/login'],
+    ['POST', `/api/v1/products/${id}`],
+    ['GET', `/api/v1/admin/orders/${id}/actions/cancel`],
   ]) {
     const beforeCount = upstreamRequests.length;
-    const response = await fetch(`${proxyOrigin}${path}`, {
-      method: 'POST',
+    const response = await new Promise((resolve, reject) => {
+      const request = httpRequest(
+        proxyOrigin + '/',
+        { method, path, headers: { origin: browserOrigin } },
+        resolve,
+      );
+      request.on('error', reject);
+      request.end();
     });
-    assert.equal(response.status, 404, path);
-    assert.equal(upstreamRequests.length, beforeCount, path);
+    assert.equal(response.statusCode, 404, `${method} ${path}`);
+    response.resume();
+    assert.equal(upstreamRequests.length, beforeCount, `${method} ${path}`);
+  }
+});
+
+test('allowlisted routes forward their method and query to upstream', async () => {
+  const id = randomUUID();
+  for (const [method, path] of [
+    ['GET', '/api/v1/products?search=synthetic%20item&limit=2'],
+    ['GET', `/api/v1/products/${id}?view=full`],
+    ['POST', '/api/v1/auth/login?source=fixture'],
+  ]) {
+    const beforeCount = upstreamRequests.length;
+    const response = await fetch(proxyOrigin + path, {
+      method,
+      headers: { origin: browserOrigin },
+    });
+    assert.equal(response.status, 200, `${method} ${path}`);
+    assert.equal(upstreamRequests.length, beforeCount + 1);
+    assert.equal(upstreamRequests.at(-1).method, method);
+    assert.equal(upstreamRequests.at(-1).url, path);
+    await response.arrayBuffer();
   }
 });
 
