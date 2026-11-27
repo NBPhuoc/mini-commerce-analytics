@@ -52,3 +52,33 @@ alert delivery or inspect all live logs for secrets. Existing separate signal
 evidence is summarized in [M6 readiness](m6.md); the remaining dashboard,
 alert-delivery and live-log redaction checks remain open. NFR-06 is not marked
 complete.
+
+## Persistent Full signal repeat · 27 November 2026
+
+At `6c04076`, the pinned Aspire CLI 13.6.5 reported `[]` from
+`aspire ps --format Json --non-interactive --nologo` before the run. Other
+Docker services were already running and were not stopped or accessed. Node
+24.22.3, pnpm 10.27.0 and Docker client/server 29.8.2 matched the lock. The
+installed default Aspire CLI was 17.0.0, so the 13.6.5 Windows x64 release was
+downloaded separately from `microsoft/aspire`, checked against its published
+SHA-512, and placed first on PATH for this run. The frozen offline pnpm install,
+`pnpm build`, and pinned `aspire restore --apphost infra/apphost/apphost.mts
+--non-interactive --nologo` succeeded.
+
+With `MEC_TEST_MEMORY_STORAGE=0`, `pnpm test:m5:full` passed on its isolated
+persistent Full fixture. The fixture creates random credentials and its own
+RustFS volume and stops its graph on exit. It exercised a synthetic prepaid
+order, signed callback, fulfillment and same-cutoff BI. A deliberately broken
+pipeline retained the previous stale publication; the fixture asserted a
+`pipeline_failure` signal and absence of the injected connection string in its
+captured failure diagnostics. Its explicit freshness-sensor evaluation reported
+the stale publication and cleared after recovery. These are scoped signal and
+redaction checks, not proof of an independently delivered notification or of
+redaction across all runtime logs.
+
+This run did not inspect the Aspire dashboard, establish the collected span
+identities, or verify TLS export. It did not exercise payment-exception or
+inventory-inconsistency alert delivery, nor inspect all live log sinks. The
+earlier connected assertion used a separate test collector. Dashboard/TLS,
+end-to-end alert delivery and broader live-log redaction remain open; NFR-06
+is not complete.
