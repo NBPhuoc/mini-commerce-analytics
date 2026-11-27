@@ -39,13 +39,14 @@ while (!available && Date.now() < deadline) {
   if (!available) await wait(500);
 }
 assert(available, 'Dagster could not load the operational job');
-function runPipeline({ broken = false, fullRefresh = false } = {}) {
+function runPipeline({ brokenDependency, fullRefresh = false } = {}) {
+  const broken = !!brokenDependency;
   const args = [
     'exec',
     ...(broken
       ? [
           '--env',
-          'MEC_ANALYTICS_DBT_DSN=postgresql://127.0.0.1:1/fixture?connect_timeout=2',
+          `${brokenDependency}=postgresql://127.0.0.1:1/fixture?connect_timeout=2`,
         ]
       : []),
     codeContainer,
@@ -96,6 +97,48 @@ function runPipeline({ broken = false, fullRefresh = false } = {}) {
       resolve(code);
     });
   });
+}
+
+function interruptAfterExtraction(orderId, priorRevision) {
+  const result = spawnSync(
+    'docker',
+    ['exec', '-i', codeContainer, 'python', '-', orderId, priorRevision],
+    {
+      input: String.raw`import os, sys
+import psycopg
+from psycopg import sql
+from mec_elt import pipeline
+from mec_elt.publication import PublicationBusy
+
+order_id, prior_revision = sys.argv[1:]
+
+def interrupt(dsn, schema, _):
+    with psycopg.connect(dsn, connect_timeout=5) as db:
+        row = db.execute(sql.SQL("select source_revision, payload->>'status' from {}.entities where entity='order' and source_id=%s").format(sql.Identifier(schema)), (order_id,)).fetchone()
+        assert row and row[0] > int(prior_revision) and row[1] == 'CANCELLED'
+    try:
+        pipeline.run_pipeline(full_refresh=True)
+    except PublicationBusy:
+        print('Candidate persisted; overlapping backfill rejected', flush=True)
+        os._exit(91)
+    raise RuntimeError('Backfill acquired an active publication lease')
+
+pipeline._run_dbt = interrupt
+pipeline.run_pipeline()`,
+      encoding: 'utf8',
+      timeout: 25000,
+      windowsHide: true,
+    },
+  );
+  assert.equal(
+    result.status,
+    91,
+    'The isolated extractor did not terminate before publication',
+  );
+  assert.equal(
+    result.stdout.trim(),
+    'Candidate persisted; overlapping backfill rejected',
+  );
 }
 
 function freshnessSignal() {
@@ -614,7 +657,56 @@ await until(
 );
 await history?.move();
 
-const rejected = await runPipeline({ broken: true });
+if (process.env.MEC_TEST_ELT_CRASH === '1') {
+  const readPrior = async () => {
+    const response = await call(
+      admin,
+      'GET',
+      '/analytics/orders?' + range,
+      staffAccess,
+    );
+    assert.equal(response.status, 200);
+    return response.data;
+  };
+  const prior = await readPrior();
+  assert.equal(prior.publication.version, publication.version);
+  interruptAfterExtraction(oldOrder.id, publication.cutoffRevision);
+  assert.deepEqual(await readPrior(), prior);
+  console.log(
+    'PASS AX-05 process exit after durable extraction retained the prior publication and overlapping backfill was rejected',
+  );
+  assert.equal(
+    await runPipeline({ brokenDependency: 'MEC_MERCHANT_EXTRACT_DSN' }),
+    1,
+  );
+  const unavailable = await readPrior();
+  assert.equal(unavailable.state, 'stale');
+  assert.deepEqual(unavailable.publication, prior.publication);
+  assert.deepEqual(unavailable.items, prior.items);
+  const invalidRange = new URLSearchParams(range);
+  invalidRange.set('skuId', sku.id);
+  assert.equal(
+    (await call(admin, 'GET', '/analytics/orders?' + invalidRange, staffAccess))
+      .status,
+    400,
+  );
+  invalidRange.set('dataset', 'orders');
+  assert.equal(
+    (
+      await fetch(new URL('/api/v1/analytics/export?' + invalidRange, admin), {
+        headers: { Authorization: `Bearer ${staffAccess.token}` },
+      })
+    ).status,
+    400,
+  );
+  console.log(
+    'PASS AX-06 unreachable source preserves marked-stale cutoff and Orders rejects incompatible SKU filters for JSON and CSV',
+  );
+}
+
+const rejected = await runPipeline({
+  brokenDependency: 'MEC_ANALYTICS_DBT_DSN',
+});
 assert.equal(
   rejected,
   1,

@@ -52,7 +52,12 @@ const env = {
   MEC_PROXY_TEST_JWT_KEY:
     suite === 'm6-proxy' ? randomBytes(32).toString('hex') : '',
   MEC_TEST_CATALOG_HISTORY:
-    suite === 'm5-full' && process.argv[3] === '--history' ? '1' : '',
+    suite === 'm5-full' &&
+    ['--history', '--acceptance'].includes(process.argv[3])
+      ? '1'
+      : '',
+  MEC_TEST_ELT_CRASH:
+    suite === 'm5-full' && process.argv[3] === '--acceptance' ? '1' : '',
   MEC_TEST_BI_PASSWORD:
     suite === 'm5-full' ? randomBytes(32).toString('hex') : '',
   MEC_TEST_PROVIDER_SECRET: tester ? randomBytes(32).toString('hex') : '',
