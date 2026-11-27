@@ -16,6 +16,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setPrivateFixtureAcl } from '../../tests/integration/retention/windows-private-fixture.mjs';
+import { acquireRecoveryLock } from '../../tests/integration/aspire-recovery/recovery-lock.mjs';
+import { releasePilotLock } from './lifecycle.mjs';
 import { openPilot } from './ownership.mjs';
 
 const unsupported = process.platform === 'win32';
@@ -437,6 +439,49 @@ test('clean state is private, single-use, and survives a separate process restar
   await assert.rejects(openPilot({ directory, mode: 'resume' }), /lock/i);
   await unlink(join(directory, '.pilot-ownership.lock'));
   await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
+});
+
+test('uncertain marker cleanup leaves both locks unavailable after owner process exits', async (t) => {
+  const directory = await privateDirectory(t);
+  if (process.platform === 'win32') setPrivateFixtureAcl(directory);
+  const pilotDirectory = join(directory, 'pilot');
+  await mkdir(pilotDirectory);
+  if (process.platform === 'win32') setPrivateFixtureAcl(pilotDirectory);
+  const worktreeLock = join(directory, 'worktree.lock');
+  const script = `
+    import { acquireRecoveryLock } from ${JSON.stringify(new URL('../../tests/integration/aspire-recovery/recovery-lock.mjs', import.meta.url).href)};
+    import { releasePilotLock } from ${JSON.stringify(new URL('./lifecycle.mjs', import.meta.url).href)};
+    import { openPilot } from ${JSON.stringify(new URL('./ownership.mjs', import.meta.url).href)};
+    const lock = await acquireRecoveryLock(process.argv[1]);
+    const pilot = await openPilot({ directory: process.argv[2], mode: 'init' });
+    try {
+      await releasePilotLock(lock, {
+        run: { async cleanup() { throw new Error('marker write uncertain'); } },
+        pilot,
+        completedNormally: false,
+      });
+    } catch (error) {
+      if (!/worktree lock retained/u.test(error.message)) throw error;
+      process.exit(0);
+    }
+    process.exit(2);
+  `;
+  execFileSync(
+    process.execPath,
+    ['--input-type=module', '-e', script, worktreeLock, pilotDirectory],
+    { cwd: process.cwd() },
+  );
+
+  await assert.rejects(acquireRecoveryLock(worktreeLock), { code: 'EEXIST' });
+  await assert.rejects(
+    openPilot({ directory: pilotDirectory, mode: 'init' }),
+    /lock/i,
+  );
+  assert.equal((await readFile(worktreeLock)).length, 0);
+  assert.equal(
+    (await readFile(join(pilotDirectory, '.pilot-ownership.lock'))).length,
+    0,
+  );
 });
 
 test(

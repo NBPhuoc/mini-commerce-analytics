@@ -119,8 +119,10 @@ An uncertain ownership or readiness marker write also retains both locks and
 any existing guard. The named container may appear after the client times out.
 Preserve all volumes and the pilot directory; do not retry, release locks, or
 remove a container based only on its name. Establish that the original daemon
-request has settled, then verify its ownership labels, mounts, termination and
-detachment before any separately reviewed recovery.
+request has settled and verify its ownership labels, mounts, termination and
+detachment before any separately reviewed recovery. Remove stale locks only
+after all pilot processes have exited and these checks are complete; removing
+them does not resolve marker uncertainty or make `--init` or `--resume` safe.
 
 The read-only volume seal scanner requires the pinned Docker image
 `python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`
