@@ -444,7 +444,7 @@ test('uncertain marker cleanup leaves both locks unavailable after owner process
   const directory = await privateDirectory(t);
   if (process.platform === 'win32') setPrivateFixtureAcl(directory);
   const pilotDirectory = join(directory, 'pilot');
-  await mkdir(pilotDirectory);
+  await mkdir(pilotDirectory, { mode: 0o700 });
   if (process.platform === 'win32') setPrivateFixtureAcl(pilotDirectory);
   const worktreeLock = join(directory, 'worktree.lock');
   const script = `
