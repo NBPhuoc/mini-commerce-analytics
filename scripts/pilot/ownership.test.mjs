@@ -35,7 +35,7 @@ function evidence(owner) {
 }
 
 test(
-  'initialization and explicit resume retain credentials and service evidence',
+  'initialization preserves credentials and refuses unverified retained contents',
   { skip: unsupported },
   async (t) => {
     const directory = await privateDirectory(t);
@@ -56,13 +56,20 @@ test(
       `${first.config.owner}\n`,
     );
     const expected = evidence(first.config.owner);
+    const archive = join(first.archiveDirectory, 'retained-archive');
+    await writeFile(archive, 'retained bytes', { mode: 0o600 });
     await first.markReady(expected);
     await first.release();
 
-    const resumed = await openPilot({ directory, mode: 'resume' });
-    assert.deepEqual(resumed.config, first.config);
-    assert.deepEqual(resumed.serviceEvidence, expected);
-    await resumed.release();
+    await assert.rejects(
+      openPilot({ directory, mode: 'resume' }),
+      /content identity cannot be verified/i,
+    );
+    assert.equal(await readFile(archive, 'utf8'), 'retained bytes');
+    const retained = await openPilot({ directory, mode: 'destroy' });
+    assert.deepEqual(retained.config, first.config);
+    assert.deepEqual(retained.serviceEvidence, expected);
+    await retained.release();
     await assert.rejects(
       openPilot({ directory, mode: 'init' }),
       /empty|existing/i,
@@ -153,12 +160,12 @@ test(
     );
     await first.markReady(evidence(first.config.owner));
     await first.release();
-    const resumed = await openPilot({ directory, mode: 'resume' });
+    const retained = await openPilot({ directory, mode: 'destroy' });
     await assert.rejects(
       openPilot({ directory, mode: 'resume' }),
       /lock|EEXIST/i,
     );
-    await resumed.release();
+    await retained.release();
   },
 );
 
@@ -315,7 +322,7 @@ test(
 );
 
 test(
-  'Windows resumes marked private state after a process crash and manual stale-lock recovery',
+  'Windows preserves private state and refuses unverified resume after stale-lock recovery',
   { skip: process.platform !== 'win32' },
   async (t) => {
     const directory = await privateDirectory(t);
@@ -362,10 +369,14 @@ test(
       /stale lock/i,
     );
     await unlink(lockPath);
-    const resumed = await openPilot({ directory, mode: 'resume' });
-    assert.deepEqual(resumed.config, JSON.parse(config));
-    assert.deepEqual(resumed.serviceEvidence, evidence(resumed.config.owner));
-    await resumed.release();
+    await assert.rejects(
+      openPilot({ directory, mode: 'resume' }),
+      /content identity cannot be verified/i,
+    );
+    const retained = await openPilot({ directory, mode: 'destroy' });
+    assert.deepEqual(retained.config, JSON.parse(config));
+    assert.deepEqual(retained.serviceEvidence, evidence(retained.config.owner));
+    await retained.release();
     await unlink(join(directory, '.pilot-ready.json'));
     await assert.rejects(
       openPilot({ directory, mode: 'resume' }),

@@ -4,7 +4,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { config, request } from '../object-storage/s3.mjs';
 
-const require = createRequire(new URL('../../packages/merchant-db/package.json', import.meta.url));
+const require = createRequire(
+  new URL('../../packages/merchant-db/package.json', import.meta.url),
+);
 
 export function assertMarkerRows(rows, owner) {
   assert.equal(rows.length, 1, 'invalid pilot database marker');
@@ -24,7 +26,10 @@ async function connect(url) {
   assert(url, 'missing pilot database URL');
   const { Client } = require('pg');
   for (let attempt = 0; ; attempt++) {
-    const client = new Client({ connectionString: url, connectionTimeoutMillis: 1000 });
+    const client = new Client({
+      connectionString: url,
+      connectionTimeoutMillis: 1000,
+    });
     try {
       await client.connect();
       return client;
@@ -41,7 +46,9 @@ async function database(url, schemas, owner) {
   try {
     await client.query('BEGIN READ ONLY');
     for (const schema of schemas) {
-      const result = await client.query(`SELECT marker FROM ${schema}.recovery_${owner}`);
+      const result = await client.query(
+        `SELECT marker FROM ${schema}.recovery_${owner}`,
+      );
       assertMarkerRows(result.rows, owner);
     }
     await client.query('COMMIT');
@@ -51,7 +58,11 @@ async function database(url, schemas, owner) {
 }
 
 async function storage(owner, env) {
-  const response = await request(config(env), 'GET', `/mec-media/aspire-recovery/${owner}.bin`);
+  const response = await request(
+    config(env),
+    'GET',
+    `/mec-media/aspire-recovery/${owner}.bin`,
+  );
   assert.equal(response.status, 200, 'missing pilot storage marker');
   assertStorageMarker(Buffer.from(await response.arrayBuffer()), owner);
 }
@@ -72,12 +83,20 @@ async function admin(env) {
   }
 }
 
-export async function verifyPilot(mode, env = process.env, checks = { database, storage, admin }) {
+export async function verifyPilot(
+  mode,
+  env = process.env,
+  checks = { database, storage, admin },
+) {
   const owner = env.MEC_PILOT_OWNER;
   assert(/^[0-9a-f]{32}$/u.test(owner ?? ''), 'invalid pilot owner');
   switch (mode) {
     case 'oltp':
-      await checks.database(env.BOOTSTRAP_ADMIN_DATABASE_URL, ['merchant', 'mock_payment'], owner);
+      await checks.database(
+        env.BOOTSTRAP_ADMIN_DATABASE_URL,
+        ['merchant', 'mock_payment'],
+        owner,
+      );
       break;
     case 'storage':
       await checks.storage(owner, env);
@@ -86,8 +105,16 @@ export async function verifyPilot(mode, env = process.env, checks = { database, 
       await checks.admin(env);
       break;
     case 'barrier': {
-      await checks.database(env.BOOTSTRAP_ADMIN_DATABASE_URL, ['merchant', 'mock_payment'], owner);
-      await checks.database(env.ANALYTICS_ADMIN_DATABASE_URL, ['published'], owner);
+      await checks.database(
+        env.BOOTSTRAP_ADMIN_DATABASE_URL,
+        ['merchant', 'mock_payment'],
+        owner,
+      );
+      await checks.database(
+        env.ANALYTICS_ADMIN_DATABASE_URL,
+        ['published'],
+        owner,
+      );
       for (const name of ['dagster', 'metabase']) {
         const url = new URL(env.ANALYTICS_ADMIN_DATABASE_URL);
         url.pathname = '/' + name;

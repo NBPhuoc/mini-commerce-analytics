@@ -78,6 +78,7 @@ function result(bin, args, options) {
         (r.error?.code ?? r.status) +
         ')' +
         (dbCommand && category ? ': ' + category : ''),
+      { cause: r.error },
     );
   }
   return options?.encoding === null ? r.stdout : r.stdout.trim();
@@ -213,6 +214,16 @@ export function destroyPresentPilotVolumes(
     assert.equal(attachedTo(name).length, 0, 'pilot volume is attached');
     remove(name);
   }
+}
+export function assertPilotContentTrusted(pilot, action, present = []) {
+  if (action === 'start' && pilot?.fresh === false)
+    throw new Error(
+      'Pilot resume disabled: retained volume contents cannot be authenticated safely; preserve the volumes for forensic recovery',
+    );
+  if (action === 'destroy' && present.length > 0)
+    throw new Error(
+      'Pilot destruction disabled: retained volume contents cannot be authenticated safely; preserve the volumes for forensic recovery',
+    );
 }
 
 export function assertReconciledPilotSession(current, owned, described) {
@@ -532,6 +543,7 @@ export function createRun({
   return {
     id,
     async start() {
+      assertPilotContentTrusted(pilot, 'start');
       if (pendingReplay) {
         gate = await createGate();
         env.MEC_RECOVERY_GATE_ORIGIN = gate.origin;
@@ -556,12 +568,21 @@ export function createRun({
       launched = true;
       launchUncertain = true;
       const start = Date.now();
-      const detached = JSON.parse(
-        aspire(
-          ['run', '--detach', '--isolated', '--no-build', '--format', 'Json'],
-          env,
-        ),
-      );
+      let detached;
+      try {
+        detached = JSON.parse(
+          aspire(
+            ['run', '--detach', '--isolated', '--no-build', '--format', 'Json'],
+            env,
+          ),
+        );
+      } catch (error) {
+        if (error.cause?.code === 'ENOENT') {
+          launched = false;
+          launchUncertain = false;
+        }
+        throw error;
+      }
       assert(
         typeof detached.appHostPath === 'string' &&
           relative(resolve(root, apphost), detached.appHostPath) === '' &&
@@ -967,6 +988,11 @@ export function createRun({
         docker(['volume', 'ls', '--format', '{{.Name}}'])
           .split(/\r?\n/u)
           .filter(Boolean),
+      );
+      assertPilotContentTrusted(
+        pilot,
+        'destroy',
+        Object.values(pilotVolumes).filter((name) => existing.has(name)),
       );
       destroyPresentPilotVolumes(
         pilotVolumes,

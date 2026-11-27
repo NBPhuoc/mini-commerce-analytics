@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   assertPilotGuardAttachments,
   assertPilotVolume,
+  assertPilotContentTrusted,
   assertReconciledPilotSession,
   createRun,
   destroyPresentPilotVolumes,
@@ -23,6 +24,21 @@ const pilot = {
   mockWriter: '5'.repeat(64),
   mockReader: '6'.repeat(64),
 };
+
+test('retained pilot content cannot be started or destroyed based on root markers alone', () => {
+  assert.throws(
+    () => assertPilotContentTrusted({ ...pilot, fresh: false }, 'start'),
+    /resume disabled/u,
+  );
+  assert.throws(
+    () => assertPilotContentTrusted(pilot, 'destroy', ['volume']),
+    /destruction disabled/u,
+  );
+  assert.doesNotThrow(() =>
+    assertPilotContentTrusted({ ...pilot, fresh: true }, 'start'),
+  );
+  assert.doesNotThrow(() => assertPilotContentTrusted(pilot, 'destroy', []));
+});
 
 test('pilot creation requires explicit fresh or resume mode before Docker access', () => {
   assert.throws(() => createRun({ pilot }), /pilot fresh must be explicit/u);
@@ -228,6 +244,10 @@ test('detached launch reconciliation requires one session and owned graph eviden
     assertReconciledPilotSession([session], ['owned'], ['owned']),
   );
   assert.throws(() => assertReconciledPilotSession([], [], []), /unverified/u);
+  assert.throws(
+    () => assertReconciledPilotSession([], ['owned'], []),
+    /unverified/u,
+  );
   assert.throws(
     () =>
       assertReconciledPilotSession([session, session], ['owned'], ['owned']),

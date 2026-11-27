@@ -47,22 +47,30 @@ inheritance and grant access only to the current user and SYSTEM, with the
 current user's allow entry inheritable by files and directories. The launcher
 checks ACLs without changing them. On Windows, file contents are flushed, but
 directory-entry durability after sudden power loss has not been established.
+Until directory-entry durability is established on Windows, automatic pruning
+is disabled and completed temporary hard links are retained. This preserves
+older backups but can grow disk usage beyond seven days; monitor free space and
+arrange separately reviewed backup and retention procedures. Neither retention
+of the links nor a successful restart proves survival of sudden power loss.
 
 ```sh
 node scripts/pilot/run.mjs --isolated-pilot --pilot-directory /absolute/private/pilot --init
-node scripts/pilot/run.mjs --isolated-pilot --pilot-directory /absolute/private/pilot --resume
 ```
 
-The first command creates private credentials, a random owner and archive
-inventory. Stop it normally before running the second. Resume uses the same
-owned PostgreSQL and RustFS volumes and customer HMAC key; it does not restore
-the last archive or repeat fresh-only seeding. Preserve the private directory:
-losing its credentials prevents safe resumption. An interrupted initialization
-is not resumable. Stale ownership or worktree locks are never stolen; inspect
-the session and containers before manually removing them.
+The command creates private credentials, a random owner and archive inventory.
+Resume is currently disabled: volume-root markers do not establish the identity
+of PostgreSQL or RustFS contents before writable startup. Preserve the directory,
+credentials and volumes; do not rerun initialization over them. Stale ownership or
+worktree locks are never stolen; inspect the session and containers before
+manually removing them. An interrupted initialization is not resumable.
+
+The older `--archive-parent ... --once` interface is no longer supported. For a
+new pilot, create the private empty directory described above and use
+`--pilot-directory <absolute-path> --init --once`. Existing archives are not
+adopted; preserve them for a separately reviewed migration.
 
 After a process crash or reboot, stop all pilot processes and inspect the owned
-session, containers, locks and archive inventory before attempting resume.
+session, containers, locks and archive inventory. Resume remains disabled.
 Never steal a lock from a live process. Preserve the directory, credentials and
 all volumes while investigating; do not rerun initialization over them. These
 procedures do not establish durability through sudden power loss: storage,
@@ -86,18 +94,11 @@ to match the checkout's current pins. Do not change pins during a retention
 window; a pin change blocks new scheduled backups until the inventory is
 handled under a separately reviewed migration.
 
-To destroy only the stopped pilot's three volumes, inspect the owner in the
-private `.pilot-config.json`, then use the exact owner as confirmation:
-
-```sh
-node scripts/pilot/run.mjs --isolated-pilot --pilot-directory /absolute/private/pilot --destroy --confirm-owner OWNER
-```
-
-This preserves the private directory and archives. Destruction can stop after
-partially removing volumes; inspect the owned resources before any manual
-recovery. Do not use Docker volume pruning as a substitute. Live restart,
-post-backup writes, authorization, and seven-day retention still require
-independent verification.
+Automatic destruction refuses retained pilot volumes because root markers alone
+cannot prove their contents are owned. Preserve the volumes and consult a Docker
+expert for a separately reviewed recovery or disposal procedure. Do not use
+Docker volume pruning as a substitute. Live restart, post-backup writes,
+authorization, and seven-day retention still require independent verification.
 
 The independent verifier is available for a trusted daily archive. Supply the
 original `customerHmacKey` from the private `.pilot-config.json` as
@@ -114,9 +115,12 @@ writers during restore, resumes them, and checks PostgreSQL roles and markers,
 private objects and catalog image bytes, public-image eligibility, the Dagster
 run and Metabase collection metadata. It cleans up its own graph. It does not
 prove post-backup writes, business reconciliation, callback replay or Metabase
-login. The operator must supply the original key: the archive does not
-authenticate it. Losing or changing that key loses pseudonym continuity and
-requires a full analytics rebuild, which this verifier does not perform.
+login. The operator must supply the original key: the verifier authenticates it
+against a commitment in the archive before creating the restore graph. Legacy
+archives without that commitment are refused for keyed pilot resume and restore;
+retain them and capture a new archive from the verified source pilot. Losing or
+changing the key loses pseudonym continuity and requires a full analytics
+rebuild, which this verifier does not perform.
 
 Keep the archive, its path and ancestors under the operator's control throughout
 the run; privacy checks are point-in-time and cannot prevent privileged access
@@ -124,3 +128,8 @@ or concurrent replacement. Checksums detect corruption, not malicious
 substitution. Without `--once`, the pilot supervises a UTC daily schedule; it
 is not an OS scheduled task. Monitor stderr and alert on failures. Inspect
 stale locks, temporary files and partial retention before manual recovery.
+After an interrupted archive write, a complete journal-matched temporary is
+validated and published without overwriting an existing daily archive.
+Unreadable, incomplete, foreign, conflicting or key-mismatched files stop
+recovery and must be preserved for inspection. Do not remove a stale lock until
+confirming that no supervisor still owns it.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { verifyServices } from './services.mjs';
+import { captureWithVerifiedServices, verifyServices } from './services.mjs';
 
 const expected = {
   marker: 'a'.repeat(32),
@@ -171,4 +171,71 @@ test('non-loopback service URLs are rejected before credentials are sent', async
     /Service request failed/u,
   );
   assert(!calls.some(({ path }) => path === '/api/session'));
+});
+
+test('capture verifies both service records after writers stop and before producing backup', async () => {
+  const events = [];
+  const context = {
+    containers: { analytics: 'analytics-container' },
+    async captureWithWritersStopped(action) {
+      events.push('stopped');
+      try {
+        return await action();
+      } finally {
+        events.push('resumed');
+      }
+    },
+    async docker(args, { input }) {
+      const database = args[args.indexOf('-d') + 1];
+      events.push(database);
+      assert.match(input, database === 'dagster' ? /run_tags/u : /collection/u);
+      return '1';
+    },
+  };
+  const result = await captureWithVerifiedServices(
+    context,
+    expected,
+    async () => {
+      events.push('backup');
+      return 'archive input';
+    },
+  );
+  assert.equal(result, 'archive input');
+  assert.deepEqual(events, [
+    'stopped',
+    'dagster',
+    'metabase',
+    'backup',
+    'resumed',
+  ]);
+});
+
+test('service evidence removed before quiescence prevents backup and resumes writers', async () => {
+  for (const missing of ['dagster', 'metabase']) {
+    const events = [];
+    const context = {
+      containers: { analytics: 'analytics-container' },
+      async captureWithWritersStopped(action) {
+        events.push('stopped');
+        try {
+          return await action();
+        } finally {
+          events.push('resumed');
+        }
+      },
+      async docker(args) {
+        const database = args[args.indexOf('-d') + 1];
+        events.push(database);
+        return database === missing ? '0' : '1';
+      },
+    };
+    await assert.rejects(
+      captureWithVerifiedServices(context, expected, async () => {
+        events.push('backup');
+      }),
+      /service evidence/u,
+    );
+    assert(!events.includes('backup'));
+    assert.equal(events.at(-1), 'resumed');
+  }
 });

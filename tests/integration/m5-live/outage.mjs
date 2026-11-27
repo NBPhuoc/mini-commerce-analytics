@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
-import { lstat, open, rm } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import { createRun } from '../aspire-recovery/runtime.mjs';
+import {
+  acquireRecoveryLock,
+  releaseRecoveryLock,
+} from '../aspire-recovery/recovery-lock.mjs';
 
 const lockPath = new URL(
   '../../../infra/apphost/.aspire/mec-recovery.lock',
@@ -10,7 +14,7 @@ assert(
   (await lstat(new URL('../../../.git', import.meta.url))).isFile(),
   'Dedicated worktree required',
 );
-const lock = await open(lockPath, 'wx');
+const lock = await acquireRecoveryLock(lockPath);
 let run;
 try {
   run = createRun();
@@ -82,10 +86,5 @@ try {
     'PASS T46 real BI database outage left catalog, checkout, verified payment and paid fulfillment available',
   );
 } finally {
-  try {
-    await run?.cleanup();
-  } finally {
-    await lock.close();
-    await rm(lockPath, { force: true });
-  }
+  await releaseRecoveryLock(lock, [() => run?.cleanup()]);
 }

@@ -30,11 +30,10 @@ The 2026-11-27 coordinated physical run at source commit `5b73cedc83a8ca025fb66f
 
 ## Pilot restart verification
 
-The pilot launcher has separate initialization and resume modes with a private
-owner directory, persistent isolated volumes, stable credentials and a retained
-archive inventory. Resume verifies the owned targets rather than restoring the
-last daily archive, which would lose later writes. The operator must have
-exclusive control of the Docker daemon; see the [runbook](../runbooks/recovery.md#isolated-pilot-dataset).
-PR #40's customer HMAC continuity requirement is met by the pilot's stable
-private key. An actual isolated Aspire restart, post-backup write preservation,
-authorization and seven-day retention proof remain unexecuted.
+The launcher creates a private owner directory, isolated volumes, credentials
+and archive inventory. Resume is currently disabled because the retained
+PostgreSQL and RustFS content identity cannot be verified before writable startup.
+Automatic destruction also refuses retained volumes. Preserve the directory and
+volumes; see the [runbook](../runbooks/recovery.md#isolated-pilot-dataset).
+Actual restart, post-backup write preservation, authorization and seven-day
+retention proof remain unexecuted.

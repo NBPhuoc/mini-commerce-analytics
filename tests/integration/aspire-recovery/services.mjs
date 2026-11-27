@@ -241,3 +241,43 @@ export async function verifyServices(ctx, expected, password) {
     }
   });
 }
+
+// Service APIs are stopped during capture. Check the backing records after
+// writers drain so the subsequently dumped databases contain the evidence.
+export async function captureWithVerifiedServices(ctx, expected, action) {
+  evidence(expected);
+  return ctx.captureWithWritersStopped(async () => {
+    const queries = [
+      [
+        'dagster',
+        `SELECT count(*) FROM runs r WHERE r.run_id = '${expected.runId}' AND r.pipeline_name = 'synthetic_runtime_job' AND r.status = 'SUCCESS' AND EXISTS (SELECT 1 FROM run_tags t WHERE t.run_id = r.run_id AND t.key = '${tagKey}' AND t.value = '${expected.marker}');`,
+      ],
+      [
+        'metabase',
+        `SELECT count(*) FROM collection WHERE id = ${expected.metabaseId} AND name = 'recovery-${expected.marker}' AND archived IS NOT TRUE;`,
+      ],
+    ];
+    for (const [database, input] of queries) {
+      const count = await ctx.docker(
+        [
+          'exec',
+          '-i',
+          ctx.containers.analytics,
+          'psql',
+          '-X',
+          '-v',
+          'ON_ERROR_STOP=1',
+          '-U',
+          'postgres',
+          '-d',
+          database,
+          '-qAt',
+        ],
+        { input },
+      );
+      if (count !== '1')
+        throw new Error(`Missing or changed ${database} service evidence`);
+    }
+    return action();
+  });
+}

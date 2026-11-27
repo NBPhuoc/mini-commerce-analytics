@@ -8,7 +8,7 @@ import {
   realpath,
   unlink,
 } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   readArchive,
@@ -88,7 +88,50 @@ async function owned(directory, owner) {
     throw new Error('Foreign pilot directory');
 }
 
-async function inventory(directory, owner, today) {
+// A second link is accepted only for the scheduler's journaled publication.
+export async function readPilotArchiveForRestore(path, customerHmacKey) {
+  const directory = dirname(path);
+  await assertPrivateAccess(directory, { kind: 'directory' });
+  await assertPrivateAccess(path, { kind: 'file', maxLinks: 2 });
+  const info = await lstat(path);
+  if (info.nlink === 1) return readArchive(path, { customerHmacKey });
+
+  const archive = ARCHIVE.exec(basename(path));
+  if (!archive) throw new Error('Invalid linked pilot archive');
+  const ownerPath = join(directory, OWNER);
+  await regular(ownerPath);
+  const owner = await readFile(ownerPath, 'utf8');
+  if (!/^[a-f0-9]{32}\n$/u.test(owner)) throw new Error('Invalid pilot owner');
+  const candidates = (await readdir(directory))
+    .map((name) => ({
+      name,
+      match: TEMP.exec(name),
+    }))
+    .filter(({ match }) => match && match[1] === archive[1]);
+  const matching = [];
+  for (const { name, match } of candidates) {
+    const temporary = join(directory, name);
+    const tempInfo = await lstat(temporary);
+    if (tempInfo.dev !== info.dev || tempInfo.ino !== info.ino) continue;
+    await assertPrivateAccess(temporary, { kind: 'file', maxLinks: 2 });
+    if (tempInfo.nlink !== 2) throw new Error('Invalid linked pilot archive');
+    const attempt = join(directory, `attempt-${match[1]}-${match[2]}`);
+    await regular(attempt);
+    if (
+      (await readFile(attempt, 'utf8')) !==
+      `${owner}${match[1]}\n${match[2]}\n${match[3]}\n`
+    )
+      throw new Error('Invalid pilot archive journal');
+    matching.push(temporary);
+  }
+  if (matching.length !== 1)
+    throw new Error('Unjournaled linked pilot archive');
+  const decoded = await readArchive(path, { customerHmacKey });
+  if (`${decoded.marker}\n` !== owner) throw new Error('Foreign pilot archive');
+  return decoded;
+}
+
+async function inventory(directory, owner, today, customerHmacKey) {
   const entries = [];
   const temporaries = [];
   for (const name of await readdir(directory)) {
@@ -123,7 +166,7 @@ async function inventory(directory, owner, today) {
       entries.push({ name, path, day, archive: false, nonce: nonce.trim() });
       continue;
     }
-    if ((await readArchive(path)).marker !== owner)
+    if ((await readArchive(path, { customerHmacKey })).marker !== owner)
       throw new Error('Foreign pilot archive');
     entries.push({ name, path, day, archive: true, info });
   }
@@ -148,7 +191,14 @@ async function inventory(directory, owner, today) {
       )
     )
       throw new Error('Invalid pilot temporary');
+    const decoded = await readArchive(temporary.path, { customerHmacKey });
+    if (decoded.marker !== owner) throw new Error('Foreign pilot temporary');
+    if (archive && temporary.info.nlink === 1)
+      throw new Error('Conflicting pilot temporary');
   }
+  const validDates = temporaries.map((item) => item.match[1]);
+  if (new Set(validDates).size !== validDates.length)
+    throw new Error('Conflicting pilot temporaries');
   for (const archive of entries.filter((entry) => entry.archive)) {
     if (
       archive.info.nlink !== 1 &&
@@ -162,8 +212,22 @@ async function inventory(directory, owner, today) {
     )
       throw new Error('Invalid pilot entry');
   }
-  for (const temporary of temporaries) await unlink(temporary.path);
-  if (temporaries.length) await syncDirectory(directory);
+  for (const temporary of temporaries) {
+    if (temporary.info.nlink === 2) continue;
+    const archivePath = join(directory, `daily-${temporary.match[1]}.archive`);
+    await link(temporary.path, archivePath);
+    await syncDirectory(directory);
+    entries.push({
+      name: `daily-${temporary.match[1]}.archive`,
+      path: archivePath,
+      day: temporary.day,
+      archive: true,
+      info: await lstat(archivePath),
+    });
+  }
+  const removable = process.platform === 'win32' ? [] : temporaries;
+  for (const temporary of removable) await unlink(temporary.path);
+  if (removable.length) await syncDirectory(directory);
   return entries;
 }
 
@@ -173,6 +237,7 @@ export async function runPilotDay({
   directory,
   owner,
   capture,
+  customerHmacKey,
   clock = Date.now,
   triggerUtcMinute = 0,
 }) {
@@ -202,7 +267,7 @@ export async function runPilotDay({
     if (now < today + triggerUtcMinute * 60_000)
       return { status: 'waiting', day: date };
     await assertLock(lock, lockPath, owner);
-    let entries = await inventory(directory, owner, today);
+    let entries = await inventory(directory, owner, today, customerHmacKey);
     const archiveName = `daily-${date}.archive`;
     if (!entries.some((entry) => entry.name === archiveName)) {
       const attempts = entries.filter((entry) =>
@@ -236,15 +301,17 @@ export async function runPilotDay({
       const temporary = join(directory, `.pilot-tmp-${date}-${next}-${nonce}`);
       await writeArchive(temporary, input);
       await assertPrivateAccess(temporary, { kind: 'file' });
-      if ((await readArchive(temporary)).marker !== owner)
+      if ((await readArchive(temporary, { customerHmacKey })).marker !== owner)
         throw new Error('Archive validation failed');
       await assertLock(lock, lockPath, owner);
       await link(temporary, join(directory, archiveName));
       await syncDirectory(directory);
       await assertPrivateAccess(temporary, { kind: 'file', maxLinks: 2 });
-      await unlink(temporary);
-      await syncDirectory(directory);
-      entries = await inventory(directory, owner, today);
+      if (process.platform !== 'win32') {
+        await unlink(temporary);
+        await syncDirectory(directory);
+      }
+      entries = await inventory(directory, owner, today, customerHmacKey);
       if (!entries.some((entry) => entry.name === archiveName))
         throw new Error('Archive validation failed');
     }
@@ -252,7 +319,9 @@ export async function runPilotDay({
     // today's archive and every not-yet-deleted file available for recovery.
     await assertLock(lock, lockPath, owner);
     const removed = [];
-    for (const entry of entries.filter((item) => item.day < today - 6 * DAY)) {
+    for (const entry of entries.filter(
+      (item) => process.platform !== 'win32' && item.day < today - 6 * DAY,
+    )) {
       await assertLock(lock, lockPath, owner);
       await regular(entry.path);
       await unlink(entry.path);
@@ -287,6 +356,7 @@ export async function runPilotDay({
 export async function supervisePilot({
   directory,
   owner,
+  customerHmacKey,
   capture,
   clock = Date.now,
   sleep = delay,
@@ -310,6 +380,7 @@ export async function supervisePilot({
       result = await runPilotDay({
         directory,
         owner,
+        customerHmacKey,
         capture,
         clock,
         triggerUtcMinute,

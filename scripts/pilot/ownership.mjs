@@ -223,6 +223,13 @@ export async function openPilot({ directory, mode }) {
             serviceEvidence: undefined,
           }
         : await resume(directory, archiveDirectory, mode === 'destroy');
+    // Directory and volume-root markers do not identify the database or object
+    // store contents. Never start retained stores without an offline identity
+    // check of every volume; preserve them for operator recovery instead.
+    if (mode === 'resume')
+      throw new Error(
+        'Pilot resume is unavailable: retained PostgreSQL and RustFS content identity cannot be verified before startup. Preserve all volumes and the pilot directory and consult the recovery runbook.',
+      );
     let marked = mode !== 'init';
     async function markReady(serviceEvidence) {
       if (released || marked)

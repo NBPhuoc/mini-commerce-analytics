@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstat, open, unlink } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -14,6 +14,11 @@ import {
 } from '../../tests/integration/aspire-recovery/postgres.mjs';
 import { createRun } from '../../tests/integration/aspire-recovery/runtime.mjs';
 import {
+  acquireRecoveryLock,
+  releaseRecoveryLock,
+} from '../../tests/integration/aspire-recovery/recovery-lock.mjs';
+import {
+  captureWithVerifiedServices,
   seedServices,
   verifyServices,
 } from '../../tests/integration/aspire-recovery/services.mjs';
@@ -31,6 +36,7 @@ const { values } = parseArgs({
   options: {
     'isolated-pilot': { type: 'boolean' },
     'pilot-directory': { type: 'string' },
+    'archive-parent': { type: 'string' },
     init: { type: 'boolean' },
     resume: { type: 'boolean' },
     destroy: { type: 'boolean' },
@@ -38,6 +44,10 @@ const { values } = parseArgs({
     once: { type: 'boolean' },
   },
 });
+assert(
+  values['archive-parent'] === undefined,
+  '--archive-parent is no longer supported. Create a private empty directory outside Git and use --pilot-directory <absolute-path> --init --once; existing archives are not adopted. See docs/runbooks/recovery.md.',
+);
 assert(values['isolated-pilot'], 'explicit --isolated-pilot required');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 assert(
@@ -59,8 +69,7 @@ await assertPrivateAccess(values['pilot-directory'], {
 });
 
 const lockPath = join(root, 'infra', 'apphost', '.aspire', 'mec-recovery.lock');
-const lock = await open(lockPath, 'wx', 0o600);
-const lockIdentity = await lock.stat();
+const lock = await acquireRecoveryLock(lockPath);
 const stop = new AbortController();
 const requestStop = () => stop.abort();
 process.once('SIGINT', requestStop);
@@ -68,7 +77,7 @@ process.once('SIGTERM', requestStop);
 let run;
 let pilot;
 try {
-  await lock.sync();
+  await lock.handle.sync();
   await syncDirectory(dirname(lockPath));
   pilot = await openPilot({
     directory: values['pilot-directory'],
@@ -104,19 +113,24 @@ try {
       });
       await assertPrivateAccess(directory, { kind: 'directory' });
       await verifyServices(context, services, config.servicePassword);
-      const result = await context.captureWithWritersStopped(async () => {
-        const files = await backupPostgres(context);
-        const object = await backupStorage(context, owner);
-        const productMedia = [];
-        for (const media of await catalogProductMedia(context))
-          productMedia.push(await backupProductMedia(context, media));
-        return {
-          marker: owner,
-          files: { ...files, object },
-          serviceEvidence: services,
-          productMedia,
-        };
-      });
+      const result = await captureWithVerifiedServices(
+        context,
+        services,
+        async () => {
+          const files = await backupPostgres(context);
+          const object = await backupStorage(context, owner);
+          const productMedia = [];
+          for (const media of await catalogProductMedia(context))
+            productMedia.push(await backupProductMedia(context, media));
+          return {
+            marker: owner,
+            files: { ...files, object },
+            serviceEvidence: services,
+            customerHmacKey: config.customerHmacKey,
+            productMedia,
+          };
+        },
+      );
       await assertPrivateAccess(values['pilot-directory'], {
         kind: 'directory',
         protectedAcl: true,
@@ -124,7 +138,12 @@ try {
       await assertPrivateAccess(directory, { kind: 'directory' });
       return result;
     };
-    const schedule = { directory, owner, capture };
+    const schedule = {
+      directory,
+      owner,
+      capture,
+      customerHmacKey: config.customerHmacKey,
+    };
     console.log(`Pilot archives ${directory}`);
     console.log(`Pilot Storefront ${context.urls.storefront}`);
     console.log(`Pilot Admin ${context.urls.admin}`);
@@ -146,17 +165,11 @@ try {
 } finally {
   process.removeListener('SIGINT', requestStop);
   process.removeListener('SIGTERM', requestStop);
-  await run?.cleanup();
-  await pilot?.release();
-  await lock.close();
-  const current = await lstat(lockPath);
-  assert(
-    current.isFile() &&
-      !current.isSymbolicLink() &&
-      current.dev === lockIdentity.dev &&
-      current.ino === lockIdentity.ino,
-    'worktree recovery lock changed; refusing to remove it',
-  );
-  await unlink(lockPath);
+  await releaseRecoveryLock(lock, [
+    async () => {
+      await run?.cleanup();
+      await pilot?.release();
+    },
+  ]);
   await syncDirectory(dirname(lockPath));
 }

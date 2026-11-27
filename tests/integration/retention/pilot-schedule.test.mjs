@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { readArchive, writeArchive } from '../aspire-recovery/archive.mjs';
 import {
+  readPilotArchiveForRestore,
   runPilotDay,
   supervisePilot,
 } from '../../../scripts/pilot/schedule.mjs';
@@ -358,7 +359,7 @@ durableTest(
 );
 
 durableTest(
-  'interrupted process leaves a lock and a recoverable journaled partial archive',
+  'interrupted process leaves a lock and preserves an ambiguous partial archive',
   { timeout: 20_000 },
   async (t) => {
     const directory = await fixture(t);
@@ -404,13 +405,10 @@ durableTest(
     const temporary = join(directory, `.pilot-tmp-2026-11-10-1-${nonce}`);
     await writeFile(temporary, 'interrupted archive', { mode: 0o600 });
     await rm(join(directory, '.pilot-lock'));
-    assert.equal((await runPilotDay(options)).status, 'success');
+    await assert.rejects(runPilotDay(options));
+    assert.equal(await readFile(temporary, 'utf8'), 'interrupted archive');
     assert.equal(
-      (await readArchive(join(directory, 'daily-2026-11-10.archive'))).marker,
-      owner,
-    );
-    assert.equal(
-      (await readdir(directory)).includes(temporary.split(/[\\/]/u).pop()),
+      (await readdir(directory)).includes('daily-2026-11-10.archive'),
       false,
     );
   },
@@ -445,6 +443,102 @@ durableTest(
       (await readdir(directory)).includes(`.pilot-tmp-2026-11-10-1-${nonce}`),
       false,
     );
+  },
+);
+
+durableTest(
+  'publishes a completed third-attempt temporary before checking the retry budget',
+  async (t) => {
+    const directory = await fixture(t);
+    const nonce = 'a'.repeat(32);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await writeFile(
+        join(directory, `attempt-2026-11-10-${attempt}`),
+        `${owner}\n2026-11-10\n${attempt}\n${attempt === 3 ? nonce : String(attempt).repeat(32)}\n`,
+        { mode: 0o600 },
+      );
+    }
+    const temporary = join(directory, `.pilot-tmp-2026-11-10-3-${nonce}`);
+    await writeArchive(temporary, input());
+    const bytes = await readFile(temporary);
+    const result = await runPilotDay({
+      directory,
+      owner,
+      clock: clock('2026-11-10T12:00:00Z'),
+      capture: async () => {
+        throw new Error('unexpected capture');
+      },
+    });
+    assert.equal(result.status, 'success');
+    assert.deepEqual(
+      await readFile(join(directory, 'daily-2026-11-10.archive')),
+      bytes,
+    );
+  },
+);
+
+durableTest(
+  'preserves a complete temporary when its source key or owner does not match',
+  async (t) => {
+    for (const mismatch of ['key', 'owner']) {
+      await t.test(mismatch, async (t) => {
+        const directory = await fixture(t);
+        const nonce = 'a'.repeat(32);
+        const key = 'ab'.repeat(32);
+        const temporary = join(directory, `.pilot-tmp-2026-11-10-1-${nonce}`);
+        await writeFile(
+          join(directory, 'attempt-2026-11-10-1'),
+          `${owner}\n2026-11-10\n1\n${nonce}\n`,
+          { mode: 0o600 },
+        );
+        await writeArchive(temporary, {
+          ...input(mismatch === 'owner' ? foreign : owner),
+          customerHmacKey: key,
+        });
+        const bytes = await readFile(temporary);
+        await assert.rejects(
+          runPilotDay({
+            directory,
+            owner,
+            customerHmacKey: mismatch === 'key' ? 'cd'.repeat(32) : key,
+            clock: clock('2026-11-10T12:00:00Z'),
+            capture: async () => {
+              throw new Error('unexpected capture');
+            },
+          }),
+        );
+        assert.deepEqual(await readFile(temporary), bytes);
+        assert.equal(
+          (await readdir(directory)).includes('daily-2026-11-10.archive'),
+          false,
+        );
+      });
+    }
+  },
+);
+
+durableTest(
+  'restore preflight accepts only a journal-matched hard link',
+  async (t) => {
+    const directory = await fixture(t);
+    const nonce = 'a'.repeat(32);
+    const key = 'ab'.repeat(32);
+    const archive = join(directory, 'daily-2026-11-10.archive');
+    const temporary = join(directory, `.pilot-tmp-2026-11-10-1-${nonce}`);
+    const attempt = join(directory, 'attempt-2026-11-10-1');
+    await writeArchive(archive, { ...input(), customerHmacKey: key });
+    await link(archive, temporary);
+    await assert.rejects(readPilotArchiveForRestore(archive, key));
+    await writeFile(attempt, `${owner}\n2026-11-10\n1\n${nonce}\n`, {
+      mode: 0o600,
+    });
+    assert.equal(
+      (await readPilotArchiveForRestore(archive, key)).marker,
+      owner,
+    );
+    await assert.rejects(readPilotArchiveForRestore(archive, 'cd'.repeat(32)));
+    await writeFile(attempt, `${owner}\n2026-11-10\n1\n${'b'.repeat(32)}\n`);
+    await assert.rejects(readPilotArchiveForRestore(archive, key));
   },
 );
 
@@ -585,7 +679,12 @@ test(
       captures++;
       return input();
     };
-    for (const date of ['2026-11-10', '2026-11-10', '2026-11-11']) {
+    for (const date of [
+      '2026-11-01',
+      '2026-11-10',
+      '2026-11-10',
+      '2026-11-11',
+    ]) {
       await runPilotDay({
         directory,
         owner,
@@ -593,7 +692,7 @@ test(
         capture,
       });
     }
-    assert.equal(captures, 2);
+    assert.equal(captures, 3);
     assert.equal(
       (
         await readArchive(join(directory, 'daily-2026-11-10.archive'))
@@ -601,5 +700,19 @@ test(
       'graph-oltp',
     );
     assert.ok((await readdir(directory)).includes('daily-2026-11-11.archive'));
+    assert.ok((await readdir(directory)).includes('daily-2026-11-01.archive'));
+    assert.equal(
+      (
+        await readPilotArchiveForRestore(
+          join(directory, 'daily-2026-11-11.archive'),
+        )
+      ).marker,
+      owner,
+    );
+    assert.ok(
+      (await readdir(directory)).some((name) =>
+        name.startsWith('.pilot-tmp-2026-11-11-'),
+      ),
+    );
   },
 );
