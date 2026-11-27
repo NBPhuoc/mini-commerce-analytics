@@ -374,6 +374,7 @@ export async function supervisePilot({
     throw new Error(
       'Supervisor requires error reporting, retry interval and abort signal',
     );
+  let unresolvedError = false;
   while (!signal.aborted) {
     let result;
     try {
@@ -385,7 +386,10 @@ export async function supervisePilot({
         clock,
         triggerUtcMinute,
       });
+      if (result.status === 'success') unresolvedError = false;
+      if (result.status === 'exhausted') unresolvedError = true;
     } catch (error) {
+      unresolvedError = true;
       await onError(error);
     }
     if (signal.aborted) break;
@@ -404,4 +408,5 @@ export async function supervisePilot({
       if (!signal.aborted) throw error;
     }
   }
+  return { unresolvedError };
 }

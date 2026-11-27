@@ -31,9 +31,15 @@ The 2026-11-27 coordinated physical run at source commit `5b73cedc83a8ca025fb66f
 ## Pilot restart verification
 
 The launcher creates a private owner directory, isolated volumes, credentials
-and archive inventory. Resume is currently disabled because the retained
-PostgreSQL and RustFS content identity cannot be verified before writable startup.
-Automatic destruction also refuses retained volumes. Preserve the directory and
-volumes; see the [runbook](../runbooks/recovery.md#isolated-pilot-dataset).
-Actual restart, post-backup write preservation, authorization and seven-day
-retention proof remain unexecuted.
+and archive inventory. After a successful normal stop and cleanup, it seals the
+retained volumes and records private clean-stop evidence. Resume consumes that
+evidence and verifies the retained contents offline before writable startup.
+Interrupted provisioning, missing or consumed clean evidence, and unverifiable
+contents fail closed. Automatic destruction still refuses retained volumes;
+preserve the directory and volumes and follow the
+[runbook](../runbooks/recovery.md#isolated-pilot-dataset). Windows directory
+entry durability after sudden power loss remains unproven.
+
+Actual live restart, post-backup write preservation, authorization and
+seven-day retention proof remain unexecuted. This implementation does not close
+the production or release acceptance gates above.

@@ -35,7 +35,7 @@ function evidence(owner) {
 }
 
 test(
-  'initialization preserves credentials and refuses unverified retained contents',
+  'initialization preserves credentials and consumes clean state on resume',
   { skip: unsupported },
   async (t) => {
     const directory = await privateDirectory(t);
@@ -59,12 +59,16 @@ test(
     const archive = join(first.archiveDirectory, 'retained-archive');
     await writeFile(archive, 'retained bytes', { mode: 0o600 });
     await first.markReady(expected);
+    const manifest = { version: 1, volumes: { postgres: 'digest' } };
+    await first.markClean(manifest);
     await first.release();
 
-    await assert.rejects(
-      openPilot({ directory, mode: 'resume' }),
-      /content identity cannot be verified/i,
-    );
+    const resumed = await openPilot({ directory, mode: 'resume' });
+    assert.deepEqual(resumed.volumeManifest, manifest);
+    assert.deepEqual(resumed.config, first.config);
+    assert.deepEqual(resumed.serviceEvidence, expected);
+    await resumed.release();
+    await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
     assert.equal(await readFile(archive, 'utf8'), 'retained bytes');
     const retained = await openPilot({ directory, mode: 'destroy' });
     assert.deepEqual(retained.config, first.config);
@@ -78,11 +82,33 @@ test(
 );
 
 test(
+  'failed destruction preserves clean state; successful destruction invalidates it',
+  { skip: unsupported },
+  async (t) => {
+    const directory = await privateDirectory(t);
+    const initial = await openPilot({ directory, mode: 'init' });
+    await initial.markReady(evidence(initial.config.owner));
+    await initial.markClean({ version: 1, digest: 'sealed' });
+    await initial.release();
+    const destroying = await openPilot({ directory, mode: 'destroy' });
+    await assert.rejects(
+      destroying.destroyVolumes(async () => { throw new Error('refused'); }),
+      /refused/i,
+    );
+    assert.ok(await readFile(join(directory, '.pilot-clean.json'), 'utf8'));
+    await destroying.destroyVolumes(async () => {});
+    await destroying.release();
+    await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
+  },
+);
+
+test(
   'incomplete initialization cannot be resumed or initialized over',
   { skip: unsupported },
   async (t) => {
     const directory = await privateDirectory(t);
     const first = await openPilot({ directory, mode: 'init' });
+    await assert.rejects(first.markClean({ version: 1 }), /clean/i);
     await first.release();
     await assert.rejects(
       openPilot({ directory, mode: 'resume' }),
@@ -322,7 +348,7 @@ test(
 );
 
 test(
-  'Windows preserves private state and refuses unverified resume after stale-lock recovery',
+  'Windows refuses interrupted runs even after stale-lock recovery',
   { skip: process.platform !== 'win32' },
   async (t) => {
     const directory = await privateDirectory(t);
@@ -371,7 +397,7 @@ test(
     await unlink(lockPath);
     await assert.rejects(
       openPilot({ directory, mode: 'resume' }),
-      /content identity cannot be verified/i,
+      /clean/i,
     );
     const retained = await openPilot({ directory, mode: 'destroy' });
     assert.deepEqual(retained.config, JSON.parse(config));
@@ -386,5 +412,74 @@ test(
       await readFile(join(directory, '.pilot-config.json'), 'utf8'),
       config,
     );
+  },
+);
+
+test(
+  'clean state is private, single-use, and survives a separate process restart',
+  async (t) => {
+    const directory = await privateDirectory(t);
+    if (process.platform === 'win32') {
+      const sid = execFileSync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command',
+          '[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value'],
+        { encoding: 'utf8' },
+      ).trim();
+      execFileSync('icacls.exe', [
+        directory, '/inheritance:r', '/grant:r',
+        `*${sid}:(OI)(CI)F`, '*S-1-5-18:(OI)(CI)F',
+      ]);
+    }
+    const script = `
+      import { openPilot } from './scripts/pilot/ownership.mjs';
+      const pilot = await openPilot({ directory: process.argv[1], mode: 'init' });
+      await pilot.markReady({
+        marker: pilot.config.owner,
+        runId: '12345678-1234-1234-1234-123456789abc',
+        metabaseId: '123',
+      });
+      await pilot.markClean({ version: 1, digest: 'sealed' });
+      await pilot.release();
+    `;
+    execFileSync(process.execPath, ['--input-type=module', '-e', script, directory]);
+    const resumeAndCrash = `
+      import assert from 'node:assert/strict';
+      import { openPilot } from './scripts/pilot/ownership.mjs';
+      const pilot = await openPilot({ directory: process.argv[1], mode: 'resume' });
+      assert.deepEqual(pilot.volumeManifest, { version: 1, digest: 'sealed' });
+      process.exit(0);
+    `;
+    execFileSync(process.execPath, ['--input-type=module', '-e', resumeAndCrash, directory]);
+    await assert.rejects(openPilot({ directory, mode: 'resume' }), /lock/i);
+    await unlink(join(directory, '.pilot-ownership.lock'));
+    await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
+  },
+);
+
+test(
+  'clean state is refused when missing, malformed, foreign, or linked',
+  { skip: unsupported },
+  async (t) => {
+    const directory = await privateDirectory(t);
+    const pilot = await openPilot({ directory, mode: 'init' });
+    await pilot.markReady(evidence(pilot.config.owner));
+    await assert.rejects(pilot.markClean(null), /manifest/i);
+    await pilot.markClean({ version: 1, digest: 'sealed' });
+    await assert.rejects(pilot.markClean({ version: 1 }), /clean/i);
+    await pilot.release();
+    const clean = join(directory, '.pilot-clean.json');
+    const contents = await readFile(clean, 'utf8');
+    await writeFile(clean, '{bad');
+    await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
+    await writeFile(clean, JSON.stringify({ owner: '0'.repeat(32), manifest: {} }));
+    await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
+    await unlink(clean);
+    const other = join(pilot.archiveDirectory, 'linked-clean');
+    await writeFile(other, contents, { mode: 0o600 });
+    await link(other, clean);
+    await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
+    await unlink(clean);
+    await assert.rejects(openPilot({ directory, mode: 'resume' }), /clean/i);
   },
 );

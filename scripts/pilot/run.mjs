@@ -12,7 +12,11 @@ import {
   seedPilotMetadataPostgres,
   seedPostgres,
 } from '../../tests/integration/aspire-recovery/postgres.mjs';
-import { createRun } from '../../tests/integration/aspire-recovery/runtime.mjs';
+import {
+  createRun,
+  preflightPilotResume,
+  preflightPilotScanner,
+} from '../../tests/integration/aspire-recovery/runtime.mjs';
 import {
   acquireRecoveryLock,
   releaseRecoveryLock,
@@ -76,9 +80,12 @@ process.once('SIGINT', requestStop);
 process.once('SIGTERM', requestStop);
 let run;
 let pilot;
+let completedNormally = false;
 try {
   await lock.handle.sync();
   await syncDirectory(dirname(lockPath));
+  if (!values.destroy) preflightPilotScanner();
+  if (values.resume) preflightPilotResume();
   pilot = await openPilot({
     directory: values['pilot-directory'],
     mode: values.init ? 'init' : values.destroy ? 'destroy' : 'resume',
@@ -92,9 +99,11 @@ try {
       owner,
       'exact --confirm-owner required',
     );
-    await run.destroyPilot(owner);
+    await pilot.destroyVolumes(() => run.destroyPilot(owner));
     console.log('Destroyed isolated pilot volumes; archive directory retained');
   } else {
+    if (values.resume)
+      await run.verifyPilotSeal(pilot.volumeManifest, config.customerHmacKey);
     const context = await run.start();
     let services = pilot.serviceEvidence;
     if (values.init) {
@@ -152,15 +161,18 @@ try {
       assert.equal(result.status, 'success');
       console.log(`PASS pilot archive ${result.day}`);
     } else {
-      await supervisePilot({
+      const { unresolvedError } = await supervisePilot({
         ...schedule,
         signal: stop.signal,
-        onError: () =>
+        onError: () => {
           console.error(
             'Pilot backup failed. Inspect the owned pilot and archive directory.',
-          ),
+          );
+        },
       });
+      assert(!unresolvedError, 'Pilot backup failed during supervision');
     }
+    completedNormally = true;
   }
 } finally {
   process.removeListener('SIGINT', requestStop);
@@ -168,6 +180,10 @@ try {
   await releaseRecoveryLock(lock, [
     async () => {
       await run?.cleanup();
+      if (completedNormally) {
+        const manifest = await run.sealPilotVolumes(pilot.config.customerHmacKey);
+        await pilot.markClean(manifest);
+      }
       await pilot?.release();
     },
   ]);

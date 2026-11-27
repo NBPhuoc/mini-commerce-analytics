@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  assertPilotCleanupSafe,
   assertPilotGuardAttachments,
+  assertPilotVolumesDetached,
   assertPilotVolume,
   assertPilotContentTrusted,
   assertReconciledPilotSession,
@@ -38,6 +40,22 @@ test('retained pilot content cannot be started or destroyed based on root marker
     assertPilotContentTrusted({ ...pilot, fresh: true }, 'start'),
   );
   assert.doesNotThrow(() => assertPilotContentTrusted(pilot, 'destroy', []));
+});
+
+test('pilot cleanup refuses missing sessions and force removal while recovery fixtures retain their existing fallback', () => {
+  assert.doesNotThrow(() => assertPilotCleanupSafe(pilot, true));
+  assert.throws(() => assertPilotCleanupSafe(pilot, false), /retain the pilot lock/u);
+  assert.doesNotThrow(() => assertPilotCleanupSafe(undefined, false));
+});
+
+test('cleanup rejects every remaining pilot volume attachment, even before launch', () => {
+  const volumes = { storage: 's', oltp: 'o', analytics: 'a' };
+  assert.doesNotThrow(() => assertPilotVolumesDetached(volumes, () => []));
+  for (const attached of Object.values(volumes))
+    assert.throws(
+      () => assertPilotVolumesDetached(volumes, (name) => name === attached ? ['scanner'] : []),
+      /remains attached/u,
+    );
 });
 
 test('pilot creation requires explicit fresh or resume mode before Docker access', () => {

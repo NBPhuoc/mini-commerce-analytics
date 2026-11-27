@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createGate } from './gate.mjs';
 import { withQuiescedSource } from './quiescence.mjs';
+import { assertMatchingVolumeSeal, assertVolumeSeal, captureVolumeSeal, requirePilotScannerImage } from './volume-seal.mjs';
 import lock from '../../../infra/versions.lock.json' with { type: 'json' };
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -55,6 +56,16 @@ function execute(
     windowsHide: true,
     maxBuffer: 64 * 1024 * 1024,
   });
+}
+
+export function preflightPilotScanner() {
+  requirePilotScannerImage((image) => execute('docker', ['image', 'inspect', image]).status === 0);
+}
+
+export function preflightPilotResume() {
+  const image = lock.images.postgres.repository + '@' + lock.images.postgres.digest;
+  assert(execute('docker', ['image', 'inspect', image]).status === 0,
+    'Pinned PostgreSQL image must be present locally before pilot resume; retained state has not been changed');
 }
 
 function result(bin, args, options) {
@@ -139,6 +150,11 @@ export function assertPilotGuardAttachments(attached, guard) {
   );
 }
 
+export function assertPilotVolumesDetached(pilotVolumes, attachedTo) {
+  for (const name of Object.values(pilotVolumes))
+    assert.equal(attachedTo(name).length, 0, 'pilot volume remains attached after cleanup');
+}
+
 export function pilotVolumeMarkerCommand(
   pilotVolumes,
   owner,
@@ -176,6 +192,7 @@ export function pilotVolumeMarkerCommand(
       : [];
   return [
     'run',
+    '--pull=never',
     '--rm',
     '--network',
     'none',
@@ -215,8 +232,8 @@ export function destroyPresentPilotVolumes(
     remove(name);
   }
 }
-export function assertPilotContentTrusted(pilot, action, present = []) {
-  if (action === 'start' && pilot?.fresh === false)
+export function assertPilotContentTrusted(pilot, action, present = [], verified = false) {
+  if (action === 'start' && pilot?.fresh === false && !verified)
     throw new Error(
       'Pilot resume disabled: retained volume contents cannot be authenticated safely; preserve the volumes for forensic recovery',
     );
@@ -224,6 +241,10 @@ export function assertPilotContentTrusted(pilot, action, present = []) {
     throw new Error(
       'Pilot destruction disabled: retained volume contents cannot be authenticated safely; preserve the volumes for forensic recovery',
     );
+}
+
+export function assertPilotCleanupSafe(pilot, graceful) {
+  assert(!pilot || graceful, 'pilot graph did not stop gracefully; preserve the volumes and retain the pilot lock for recovery');
 }
 
 export function assertReconciledPilotSession(current, owned, described) {
@@ -319,10 +340,14 @@ export function createRun({
     assert(!preexisting.has(volume), 'recovery volume already exists');
   const volumes = new Set();
   let guard;
+  let verifiedSeal;
+  let cleanupSucceeded = false;
+  let startSucceeded = false;
   const guardToken = token();
   function verifyPilotVolume(name, role) {
     const inspected = JSON.parse(docker(['volume', 'inspect', name]))[0];
     assertPilotVolume(inspected, name, role, id);
+    return inspected;
   }
   function attachedTo(name) {
     return docker([
@@ -340,8 +365,10 @@ export function createRun({
     if (!pilot) return;
     const image =
       lock.images.postgres.repository + '@' + lock.images.postgres.digest;
-    if (execute('docker', ['image', 'inspect', image]).status !== 0)
+    if (execute('docker', ['image', 'inspect', image]).status !== 0) {
+      if (!pilot.fresh) throw new Error('Pinned PostgreSQL image must be present locally for pilot resume');
       docker(['pull', image], { timeout: 240000 });
+    }
     for (const [role, name] of Object.entries(pilotVolumes)) {
       assert.equal(
         preexisting.has(name),
@@ -369,29 +396,36 @@ export function createRun({
       if (pilot.fresh)
         docker(pilotVolumeMarkerCommand({ [role]: name }, id, image, true));
     }
+    makePilotGuard(image);
+  }
+
+  function makePilotGuard(image) {
     guard = docker([
       'container',
       'create',
+      '--pull=never',
       '--label',
       'com.mec.pilot-guard=' + guardToken,
       '--mount',
       'type=tmpfs,dst=/var/lib/postgresql/data',
       ...Object.entries(pilotVolumes).flatMap(([role, name]) => [
         '--mount',
-        `type=volume,src=${name},dst=/guard/${role},volume-nocopy`,
+        `type=volume,src=${name},dst=/guard/${role},volume-nocopy${pilot.fresh && !startSucceeded ? '' : ',readonly'}`,
       ]),
       image,
     ]);
     assert(/^[a-f0-9]{64}$/u.test(guard), 'invalid pilot guard container');
     const container = inspect(guard);
     assert.equal(container.Config.Labels?.['com.mec.pilot-guard'], guardToken);
+    assert(!container.State.Running, 'pilot guard must be stopped');
     for (const [role, name] of Object.entries(pilotVolumes)) {
       assert(
         container.Mounts.some(
           (mount) =>
             mount.Type === 'volume' &&
             mount.Name === name &&
-            mount.Destination === '/guard/' + role,
+            mount.Destination === '/guard/' + role &&
+            mount.RW === (pilot.fresh && !startSucceeded),
         ),
         'wrong pilot guard mount',
       );
@@ -543,7 +577,10 @@ export function createRun({
   return {
     id,
     async start() {
-      assertPilotContentTrusted(pilot, 'start');
+      cleanupSucceeded = false;
+      startSucceeded = false;
+      assertPilotContentTrusted(pilot, 'start', [], Boolean(verifiedSeal));
+      if (pilot) preflightPilotScanner();
       if (pendingReplay) {
         gate = await createGate();
         env.MEC_RECOVERY_GATE_ORIGIN = gate.origin;
@@ -564,7 +601,13 @@ export function createRun({
         0,
         'refusing to take over an existing AppHost session',
       );
-      preparePilotVolumes();
+      if (!guard) preparePilotVolumes();
+      if (pilot && !pilot.fresh) {
+        assertMatchingVolumeSeal(verifiedSeal, await captureVolumeSeal({
+          volumes: pilotVolumes, verifyIdentity: verifyPilotVolume, attachedTo, guard,
+          key: pilot.customerHmacKey,
+        }));
+      }
       launched = true;
       launchUncertain = true;
       const start = Date.now();
@@ -649,6 +692,7 @@ export function createRun({
         );
         ownedContainer(containerId, id);
       }
+      startSucceeded = true;
       console.log(
         'Aspire full ready in ' +
           ((Date.now() - start) / 1000).toFixed(1) +
@@ -972,6 +1016,47 @@ export function createRun({
         },
       };
     },
+    async verifyPilotSeal(manifest, key) {
+      assert(pilot && !pilot.fresh && !launched && !launchUncertain, 'seal verification requires a stopped pilot resume');
+      assert(key === pilot.customerHmacKey, 'invalid pilot seal key');
+      assertVolumeSeal(manifest);
+      preflightPilotScanner();
+      assert.equal(sessions().length, 0, 'pilot graph must be stopped before verification');
+      assert.equal(ownedIds().length, 0, 'pilot containers remain before verification');
+      verifiedSeal = undefined;
+      if (!guard) preparePilotVolumes();
+      const actual = await captureVolumeSeal({
+        volumes: pilotVolumes, verifyIdentity: verifyPilotVolume, attachedTo, guard, key,
+      });
+      assertMatchingVolumeSeal(manifest, actual);
+      verifiedSeal = actual;
+    },
+    async sealPilotVolumes(key) {
+      assert(pilot && startSucceeded && cleanupSucceeded && !launched && !launchUncertain && !guard,
+        'pilot graph must be successfully cleaned up before sealing');
+      assert(key === pilot.customerHmacKey, 'invalid pilot seal key');
+      preflightPilotScanner();
+      assert.equal(sessions().length, 0, 'pilot graph must be stopped before sealing');
+      assert.equal(ownedIds().length, 0, 'pilot containers remain before sealing');
+      for (const [role, name] of Object.entries(pilotVolumes)) {
+        verifyPilotVolume(name, role);
+        assert.equal(attachedTo(name).length, 0, 'pilot volume is attached');
+      }
+      const image = lock.images.postgres.repository + '@' + lock.images.postgres.digest;
+      assert.equal(execute('docker', ['image', 'inspect', image]).status, 0, 'Pinned PostgreSQL image must be present locally for pilot sealing');
+      try {
+        makePilotGuard(image);
+        return await captureVolumeSeal({
+          volumes: pilotVolumes, verifyIdentity: verifyPilotVolume, attachedTo, guard, key,
+        });
+      } finally {
+        if (guard) {
+          assert.equal(inspect(guard).Config.Labels?.['com.mec.pilot-guard'], guardToken);
+          docker(['container', 'rm', guard]);
+          guard = undefined;
+        }
+      }
+    },
     async destroyPilot(confirmation) {
       assert(
         pilot && confirmation === id,
@@ -1018,6 +1103,7 @@ export function createRun({
     },
     async cleanup() {
       try {
+        cleanupSucceeded = false;
         if (launchUncertain) reconcileLaunch();
         if (guard) {
           assert.equal(
@@ -1036,6 +1122,7 @@ export function createRun({
             }
           }
           const current = sessions();
+          assertPilotCleanupSafe(pilot, current.length > 0);
           if (current.length) {
             verifySession(current);
             aspire(['stop'], env);
@@ -1052,6 +1139,7 @@ export function createRun({
               25,
             );
           } catch {
+            assertPilotCleanupSafe(pilot, false);
             for (const containerId of ownedIds()) {
               try {
                 record(ownedContainer(containerId, id));
@@ -1100,6 +1188,12 @@ export function createRun({
             40,
           );
         }
+        if (pilot) {
+          assert.equal(sessions().length, 0, 'pilot graph remains after cleanup');
+          assert.equal(ownedIds().length, 0, 'owned containers remain after cleanup');
+          assertPilotVolumesDetached(pilotVolumes, attachedTo);
+        }
+        cleanupSucceeded = true;
       } finally {
         await gate?.close();
         gate = undefined;

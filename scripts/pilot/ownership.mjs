@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import {
   lstat,
+  link,
   mkdir,
   open,
   readdir,
@@ -14,6 +15,7 @@ import { assertPrivateAccess } from './private-access.mjs';
 
 const CONFIG = '.pilot-config.json';
 const READY = '.pilot-ready.json';
+const CLEAN = '.pilot-clean.json';
 const LOCK = '.pilot-ownership.lock';
 const ARCHIVES = 'archives';
 const OWNER = '.pilot-owner';
@@ -147,7 +149,7 @@ async function initialize(directory, archiveDirectory) {
 
 async function resume(directory, archiveDirectory, allowMissingReady) {
   const entries = await readdir(directory);
-  const allowed = new Set([CONFIG, READY, LOCK, ARCHIVES]);
+  const allowed = new Set([CONFIG, READY, CLEAN, LOCK, ARCHIVES]);
   if (entries.some((name) => !allowed.has(name)))
     throw new Error('Foreign entry in pilot directory');
   const config = await readState(join(directory, CONFIG), 'config');
@@ -223,14 +225,26 @@ export async function openPilot({ directory, mode }) {
             serviceEvidence: undefined,
           }
         : await resume(directory, archiveDirectory, mode === 'destroy');
-    // Directory and volume-root markers do not identify the database or object
-    // store contents. Never start retained stores without an offline identity
-    // check of every volume; preserve them for operator recovery instead.
-    if (mode === 'resume')
-      throw new Error(
-        'Pilot resume is unavailable: retained PostgreSQL and RustFS content identity cannot be verified before startup. Preserve all volumes and the pilot directory and consult the recovery runbook.',
-      );
+    let volumeManifest;
+    if (mode === 'resume') {
+      const clean = await readState(join(directory, CLEAN), 'clean');
+      if (
+        clean === null ||
+        typeof clean !== 'object' ||
+        Array.isArray(clean) ||
+        Object.keys(clean).length !== 2 ||
+        clean.owner !== state.config.owner ||
+        clean.manifest === null ||
+        typeof clean.manifest !== 'object' ||
+        Array.isArray(clean.manifest)
+      )
+        throw new Error('Invalid pilot clean state');
+      volumeManifest = clean.manifest;
+      await unlink(join(directory, CLEAN));
+      await syncDirectory(directory);
+    }
     let marked = mode !== 'init';
+    let cleanPublished = false;
     async function markReady(serviceEvidence) {
       if (released || marked)
         throw new Error('Pilot initialization cannot be marked ready');
@@ -243,7 +257,38 @@ export async function openPilot({ directory, mode }) {
       await syncDirectory(directory);
       marked = true;
     }
-    return { directory, archiveDirectory, ...state, markReady, release };
+    async function markClean(manifest) {
+      if (released || mode === 'destroy' || !marked || cleanPublished)
+        throw new Error('Pilot clean state cannot be marked');
+      if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest))
+        throw new Error('Invalid pilot volume manifest');
+      const contents = `${JSON.stringify({ owner: state.config.owner, manifest })}\n`;
+      if (Buffer.byteLength(contents, 'utf8') > 8192)
+        throw new Error('Pilot volume manifest is too large');
+      const temporary = join(directory, `.pilot-clean-tmp-${randomBytes(16).toString('hex')}`);
+      await writeNew(temporary, contents);
+      await assertPrivateAccess(temporary, { kind: 'file' });
+      await link(temporary, join(directory, CLEAN));
+      await syncDirectory(directory);
+      await unlink(temporary);
+      await syncDirectory(directory);
+      cleanPublished = true;
+    }
+    async function destroyVolumes(destroy) {
+      if (released || mode !== 'destroy' || typeof destroy !== 'function')
+        throw new Error('Pilot volumes cannot be destroyed');
+      await destroy();
+      try {
+        await unlink(join(directory, CLEAN));
+        await syncDirectory(directory);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+    return {
+      directory, archiveDirectory, ...state, volumeManifest,
+      markReady, markClean, destroyVolumes, release,
+    };
   } catch (error) {
     await release();
     throw error;

@@ -58,11 +58,26 @@ node scripts/pilot/run.mjs --isolated-pilot --pilot-directory /absolute/private/
 ```
 
 The command creates private credentials, a random owner and archive inventory.
-Resume is currently disabled: volume-root markers do not establish the identity
-of PostgreSQL or RustFS contents before writable startup. Preserve the directory,
-credentials and volumes; do not rerun initialization over them. Stale ownership or
+After a successful normal stop, the launcher stops the graph, seals the owned
+volumes, and records private clean-stop evidence. To resume the same dataset:
+
+```sh
+node scripts/pilot/run.mjs --isolated-pilot --pilot-directory /absolute/private/pilot --resume
+```
+
+Resume consumes that evidence before startup and verifies the retained volume
+contents offline before any writable services start. Missing, changed, or
+unverifiable evidence is refused; preserve the directory, credentials and
+volumes. An interrupted initialization is not resumable. Stale ownership or
 worktree locks are never stolen; inspect the session and containers before
-manually removing them. An interrupted initialization is not resumable.
+manually removing a confirmed stale lock.
+
+The read-only volume seal scanner requires the pinned Docker image
+`python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`
+to be present locally; the launcher does not pull it automatically. Provision
+that exact image before starting the pilot, so sealing and resume verification
+can run. The pinned PostgreSQL image is also required locally for resume and
+sealing. Missing images fail closed; preserve the pilot state and volumes.
 
 The older `--archive-parent ... --once` interface is no longer supported. For a
 new pilot, create the private empty directory described above and use
@@ -70,11 +85,13 @@ new pilot, create the private empty directory described above and use
 adopted; preserve them for a separately reviewed migration.
 
 After a process crash or reboot, stop all pilot processes and inspect the owned
-session, containers, locks and archive inventory. Resume remains disabled.
-Never steal a lock from a live process. Preserve the directory, credentials and
-all volumes while investigating; do not rerun initialization over them. These
-procedures do not establish durability through sudden power loss: storage,
-filesystem and Docker volume guarantees and power-loss recovery remain
+session, containers, locks and archive inventory. A consumed or absent clean
+record prevents automatic resume; manually removing a stale lock does not
+recreate it. Never steal a lock from a live process. Preserve the directory,
+credentials and all volumes while investigating; do not rerun initialization
+over them. File and directory operations do not establish durability through
+sudden power loss, particularly on Windows where directory-entry flushing is
+unavailable. Storage, filesystem and Docker volume power-loss recovery remain
 unverified.
 
 If startup reports a missing volume ownership marker, including a crash between
