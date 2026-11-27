@@ -169,7 +169,6 @@ def run_pipeline(*, full_refresh: bool = False, dagster_run_id: str | None = Non
                 since = current[1] if previous else None
                 with psycopg.connect(source_dsn) as source:
                     snapshot = extract_snapshot(source, customer_hmac_key=secret, since_revision=since)
-                emit_snapshot_span(snapshot, dagster_run_id)
                 with psycopg.connect(dbt_dsn, autocommit=True) as db:
                     with db.transaction():
                         _create_raw(db, schema, previous, snapshot, current[0] if current else None)
@@ -186,7 +185,8 @@ def run_pipeline(*, full_refresh: bool = False, dagster_run_id: str | None = Non
                     cutoff_at=snapshot.snapshot_at, candidate_schema=schema,
                     manifest={"since_revision": since, "mode": "full" if previous is None else "incremental", "source_controls": snapshot.controls, "daily_controls": snapshot.daily_controls, "history": "only retained successful snapshots; inventory before first successful run unavailable", "dagster_run_id": dagster_run_id},
                     views={name: name + "_materialized" for name in VIEWS}, comparisons=comparisons)
-                return result.version
             except Exception:
                 publisher.execute("UPDATE ops.publication_state SET stale=true, last_error='pipeline_failed' WHERE singleton")
                 raise
+    emit_snapshot_span(snapshot, dagster_run_id)
+    return result.version

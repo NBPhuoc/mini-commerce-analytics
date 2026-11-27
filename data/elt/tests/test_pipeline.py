@@ -1,4 +1,10 @@
 from datetime import date
+from contextlib import contextmanager
+from types import SimpleNamespace
+
+import pytest
+
+from mec_elt import pipeline
 
 from mec_elt.extract import DAILY_METRICS, PROJECTIONS
 from mec_elt.pipeline import _comparisons, _daily_comparisons
@@ -49,3 +55,65 @@ def test_daily_controls_detect_moved_money_despite_matching_global_totals():
         "day.receipts.2026-11-26.amount_vnd": -100,
         "day.receipts.2026-11-27.amount_vnd": 100,
     }
+
+
+def test_telemetry_runs_only_after_success_and_publisher_exit(monkeypatch):
+    events = []
+    snapshot = SimpleNamespace(
+        since_revision=3, cutoff_revision=8, snapshot_at="cutoff", controls={}, daily_controls={}
+    )
+
+    class Connection:
+        def __init__(self, name):
+            self.name = name
+
+        def __enter__(self):
+            events.append(f"enter-{self.name}")
+            return self
+
+        def __exit__(self, *args):
+            events.append(f"exit-{self.name}")
+
+        def execute(self, *args):
+            return Result(None)
+
+        def transaction(self):
+            return self
+
+    @contextmanager
+    def lease(*args, **kwargs):
+        events.append("lease-acquired")
+        yield
+        events.append("lease-released")
+
+    for name in ("MEC_MERCHANT_EXTRACT_DSN", "MEC_ANALYTICS_DBT_DSN", "MEC_ANALYTICS_PUBLISHER_DSN", "MEC_CUSTOMER_HMAC_KEY"):
+        monkeypatch.setenv(name, name)
+    monkeypatch.setattr(pipeline.psycopg, "connect", lambda dsn, **kwargs: Connection(dsn))
+    monkeypatch.setattr(pipeline, "publication_lease", lease)
+    monkeypatch.setattr(pipeline, "ensure_publication_schema", lambda conn: None)
+    monkeypatch.setattr(pipeline, "extract_snapshot", lambda *args, **kwargs: snapshot)
+    monkeypatch.setattr(pipeline, "_create_raw", lambda *args: None)
+    monkeypatch.setattr(pipeline, "_run_dbt", lambda *args: None)
+    monkeypatch.setattr(pipeline, "_comparisons", lambda *args: [])
+    monkeypatch.setattr(pipeline, "_daily_comparisons", lambda *args: [])
+    monkeypatch.setattr(pipeline, "VIEWS", {})
+    monkeypatch.setattr(pipeline, "publish", lambda *args, **kwargs: SimpleNamespace(version="durable"))
+
+    def emit(actual_snapshot, run_id):
+        assert actual_snapshot is snapshot
+        assert run_id == "dagster-id"
+        assert events[-2:] == ["lease-released", "exit-MEC_ANALYTICS_PUBLISHER_DSN"]
+        events.append("telemetry")
+
+    monkeypatch.setattr(pipeline, "emit_snapshot_span", emit)
+    assert pipeline.run_pipeline(dagster_run_id="dagster-id") == "durable"
+    assert events[-1] == "telemetry"
+
+    events.clear()
+    def fail_publish(*args, **kwargs):
+        raise ValueError("publication failed")
+
+    monkeypatch.setattr(pipeline, "publish", fail_publish)
+    with pytest.raises(ValueError, match="publication failed"):
+        pipeline.run_pipeline(dagster_run_id="dagster-id")
+    assert "telemetry" not in events

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+from threading import get_ident
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -71,17 +73,26 @@ def emit_snapshot_span(snapshot, dagster_run_id: str | None) -> None:
                 OTLPSpanExporter(endpoint=endpoint.rstrip("/") + "/v1/traces", timeout=2)
             )
         )
+        exporter_logger = logging.getLogger(
+            "opentelemetry.exporter.otlp.proto.http.trace_exporter"
+        )
+        thread_id = get_ident()
+        suppress_current_thread = lambda record: record.thread != thread_id
+        exporter_logger.addFilter(suppress_current_thread)
         try:
-            with provider.get_tracer("mec_elt").start_as_current_span(
-                "dagster.operational_pipeline.extract",
-                context=Context(),
-                links=links,
-                attributes=attributes,
-                record_exception=False,
-                set_status_on_exception=False,
-            ):
-                pass
+            try:
+                with provider.get_tracer("mec_elt").start_as_current_span(
+                    "dagster.operational_pipeline.extract",
+                    context=Context(),
+                    links=links,
+                    attributes=attributes,
+                    record_exception=False,
+                    set_status_on_exception=False,
+                ):
+                    pass
+            finally:
+                provider.shutdown()
         finally:
-            provider.shutdown()
+            exporter_logger.removeFilter(suppress_current_thread)
     except Exception:
         pass

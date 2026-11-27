@@ -19,8 +19,11 @@ and `MEC_ELT_TRACING_DSN` (a separate `merchant_tracing` login with only the
 The dedicated connection queries at most 100 non-NULL OrderPlaced contexts in
 the actual extracted revision window, with two-second connection, statement and
 export timeouts. The span carries only the Dagster run ID and validated links;
-contexts are never part of analytics data or manifests. Tracing failures are
-ignored. Configure TLS through the normal libpq and OTLP settings; do not disable
+contexts are never part of analytics data or manifests. After successful publication
+and release of the publisher lease and connection, tracing failures are ignored.
+The synchronous OTLP export suppresses its own exporter logger on the exporting
+thread to avoid logging untrusted collector responses and exceptions.
+Configure TLS through the normal libpq and OTLP settings; do not disable
 certificate verification. AppHost must provision the restricted role/secret and
 pass both variables to the Dagster run process.
 
