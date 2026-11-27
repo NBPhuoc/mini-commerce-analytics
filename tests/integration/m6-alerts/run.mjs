@@ -13,16 +13,21 @@ import {
   signalIdentities,
 } from './signals.mjs';
 import {
+  cancellationCheckpoint,
   createCancellation,
   freshSensorFailure,
   freshSensorStale,
   releaseAfterCleanup,
+  trackForwardMutation,
   verifyOwnedSession,
 } from './ownership.mjs';
 import { failureDiagnostic } from './diagnostics.mjs';
 import { paymentDiagnostic } from './payment-diagnostic.mjs';
 import { withProviderRestore } from './provider-restore.mjs';
-import { setCommerceCancellation } from '../m3-live/cancellation.mjs';
+import {
+  setCommerceCancellation,
+  trackedCommerceFetch,
+} from '../m3-live/cancellation.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const apphost = resolve(root, 'infra/apphost/apphost.mts');
@@ -41,6 +46,9 @@ async function wait(ms) {
   cancellation.signal.throwIfAborted();
   await delay(ms, undefined, { signal: cancellation.signal });
   cancellation.signal.throwIfAborted();
+}
+async function checkpoint() {
+  await cancellationCheckpoint(cancellation);
 }
 function restoreSafely(action) {
   try {
@@ -140,38 +148,56 @@ try {
   const guestCartToken = /^guestCart=([^;]+)$/u.exec(cookie)?.[1];
   assert(guestCartToken, 'Expected the guest-cart cookie value');
   stage = 'initial pipeline publication';
-  const sql = (input) => {
-    authorize();
-    return ctx.docker(
-      [
-        'exec',
-        '-i',
-        ctx.containers.oltp,
-        'psql',
-        '-X',
-        '-U',
-        'postgres',
-        '-d',
-        'mec',
-        '-qAt',
-        '-v',
-        'ON_ERROR_STOP=1',
-      ],
-      { input },
+  async function forwardDocker(args, options, beforeDispatch = () => {}) {
+    return trackForwardMutation(cancellation, (markDispatched) =>
+      ctx.dockerForward(args, options, {
+        signal: cancellation.signal,
+        beforeDispatch: () => {
+          markDispatched();
+          beforeDispatch();
+        },
+      }),
     );
-  };
-  ctx.docker([
+  }
+  const sqlArgs = [
     'exec',
     '-i',
-    ctx.containers.dagsterCode,
-    'dagster',
-    'job',
-    'execute',
-    '-m',
-    'mec_elt.definitions',
-    '-j',
-    'operational_pipeline_job',
-  ]);
+    ctx.containers.oltp,
+    'psql',
+    '-X',
+    '-U',
+    'postgres',
+    '-d',
+    'mec',
+    '-qAt',
+    '-v',
+    'ON_ERROR_STOP=1',
+  ];
+  const sql = (input) => {
+    authorize();
+    return ctx.docker(sqlArgs, { input });
+  };
+  async function forwardSql(input, beforeDispatch = () => {}) {
+    authorize();
+    return forwardDocker(sqlArgs, { input }, beforeDispatch);
+  }
+  authorize();
+  await checkpoint();
+  await forwardDocker(
+    [
+      'exec',
+      '-i',
+      ctx.containers.dagsterCode,
+      'dagster',
+      'job',
+      'execute',
+      '-m',
+      'mec_elt.definitions',
+      '-j',
+      'operational_pipeline_job',
+    ],
+    undefined,
+  );
   const publicationCompletedAt = Date.now();
   stage = 'payment order identifier';
   assert.match(placed.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
@@ -187,13 +213,18 @@ try {
     'Mock provider must be enabled before payment injection',
   );
   let restoreStage = 'payment provider login restore';
+  let providerChanged = false;
   const paymentKey = randomUUID();
   await withProviderRestore({
     run: async () => {
       stage = 'payment provider disable';
-      sql(
+      await forwardSql(
         "ALTER ROLE mock_runtime NOLOGIN; SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='mock_runtime' AND pid <> pg_backend_pid();",
+        () => {
+          providerChanged = true;
+        },
       );
+      await checkpoint();
       stage = 'payment attempt request';
       const payment = await call(
         shop,
@@ -239,6 +270,7 @@ try {
       pass('mock-provider outage produced a correlated payment alert');
     },
     restore: (failed) => {
+      if (!providerChanged || cancellation.uncertain) return;
       try {
         sql('ALTER ROLE mock_runtime LOGIN;');
         restoreStage = 'payment provider login restore verification';
@@ -281,7 +313,7 @@ try {
   });
   cancellation.signal.throwIfAborted();
   stage = 'pipeline failure';
-  function failPipeline(canary) {
+  async function failPipeline(canary) {
     const source = [
       'import json',
       'from dagster import DagsterInstance',
@@ -295,7 +327,7 @@ try {
       'assert not result.success',
       'print("M6_ALERT_RUN_ID=" + result.run_id, flush=True)',
     ].join('\n');
-    const output = ctx.docker(
+    const output = await forwardDocker(
       ['exec', '-i', ctx.containers.dagsterCode, 'python', '-'],
       { input: source, captureOutput: true },
     );
@@ -307,7 +339,9 @@ try {
     return runId;
   }
   const pipelineCanary = 'm6-pipeline-' + randomBytes(16).toString('hex');
-  const pipelineRunId = failPipeline(pipelineCanary);
+  authorize();
+  await checkpoint();
+  const pipelineRunId = await failPipeline(pipelineCanary);
   const pipelineDeadline = Date.now() + 60000;
   let pipelineAlert = false;
   do {
@@ -339,11 +373,14 @@ try {
   const canary = 'm6-alert-' + randomBytes(16).toString('hex');
   let attempted = false;
   try {
-    attempted = true;
-    sql(
+    await forwardSql(
       `BEGIN; ALTER TABLE merchant.inventory_balances DROP CONSTRAINT inventory_balances_quantities_check; UPDATE merchant.inventory_balances SET physical=-1 WHERE sku_id='${sku.id}'; COMMIT;`,
+      () => {
+        attempted = true;
+      },
     );
-    const response = await fetch(
+    await checkpoint();
+    const response = await trackedCommerceFetch(
       new URL('/api/v1' + stockRoute + '/adjustments', admin),
       {
         method: 'POST',
@@ -359,11 +396,9 @@ try {
           expectedVersion: before.version,
           reason: canary,
         }),
-        signal: AbortSignal.any([
-          cancellation.signal,
-          AbortSignal.timeout(12000),
-        ]),
+        signal: AbortSignal.timeout(12000),
       },
+      { mutating: true },
     );
     cancellation.signal.throwIfAborted();
     assert.equal(
@@ -395,7 +430,7 @@ try {
     );
     pass('correlated inventory invariant signal and synthetic redaction');
   } finally {
-    if (attempted)
+    if (attempted && !cancellation.uncertain)
       restoreSafely(() => {
         sql(
           `BEGIN; UPDATE merchant.inventory_balances SET physical=${before.physical} WHERE sku_id='${sku.id}'; DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='merchant.inventory_balances'::regclass AND conname='inventory_balances_quantities_check') THEN ALTER TABLE merchant.inventory_balances ADD CONSTRAINT inventory_balances_quantities_check CHECK (physical >= 0 AND reserved >= 0 AND reserved <= physical); END IF; END $$; COMMIT;`,
@@ -415,26 +450,28 @@ try {
     /^analytics_[0-9a-f]{24}$/u,
     'Expected the owned Full graph analytics database',
   );
+  const analyticsSqlArgs = [
+    'exec',
+    '-i',
+    ctx.containers.analytics,
+    'psql',
+    '-X',
+    '-U',
+    'postgres',
+    '-d',
+    analyticsDatabase,
+    '-qAt',
+    '-v',
+    'ON_ERROR_STOP=1',
+  ];
   const analyticsSql = (input) => {
     authorize();
-    return ctx.docker(
-      [
-        'exec',
-        '-i',
-        ctx.containers.analytics,
-        'psql',
-        '-X',
-        '-U',
-        'postgres',
-        '-d',
-        analyticsDatabase,
-        '-qAt',
-        '-v',
-        'ON_ERROR_STOP=1',
-      ],
-      { input },
-    );
+    return ctx.docker(analyticsSqlArgs, { input });
   };
+  async function forwardAnalyticsSql(input, beforeDispatch = () => {}) {
+    authorize();
+    return forwardDocker(analyticsSqlArgs, { input }, beforeDispatch);
+  }
   async function freshnessState() {
     authorize();
     const response = await fetch(new URL('/graphql', ctx.urls.dagster), {
@@ -512,9 +549,11 @@ try {
   let staleChanged = false;
   try {
     const injectedAt = Date.now();
-    staleChanged = true;
-    analyticsSql(
+    await forwardAnalyticsSql(
       'UPDATE ops.publication_state SET stale = true WHERE singleton;',
+      () => {
+        staleChanged = true;
+      },
     );
     const deadline = Date.now() + 360000;
     let matched = false;
@@ -538,7 +577,7 @@ try {
     );
     pass('injected stale publication produced a fresh correlated alert');
   } finally {
-    if (staleChanged)
+    if (staleChanged && !cancellation.uncertain)
       restoreSafely(() => {
         analyticsSql(
           'UPDATE ops.publication_state SET stale = false WHERE singleton;',
@@ -568,9 +607,11 @@ try {
   let publisherChanged = false;
   try {
     const injectedAt = Date.now();
-    publisherChanged = true;
-    analyticsSql(
+    await forwardAnalyticsSql(
       "ALTER ROLE analytics_publisher NOLOGIN; SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='analytics_publisher' AND pid <> pg_backend_pid();",
+      () => {
+        publisherChanged = true;
+      },
     );
     const deadline = Date.now() + 360000;
     let matched = false;
@@ -596,7 +637,7 @@ try {
       'publisher outage produced a fresh Dagster alert without stopping event storage',
     );
   } finally {
-    if (publisherChanged)
+    if (publisherChanged && !cancellation.uncertain)
       restoreSafely(() => {
         analyticsSql('ALTER ROLE analytics_publisher LOGIN;');
         assert.equal(

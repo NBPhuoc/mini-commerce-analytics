@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { commerceCancellation } from './cancellation.mjs';
+import { commerceCall as call } from './cancellation.mjs';
 
 const shop = new URL(process.env.STOREFRONT_BASE_URL);
 const admin = new URL(process.env.ADMIN_BASE_URL);
@@ -10,49 +10,6 @@ assert(/^[0-9a-f]{64}$/u.test(process.env.MEC_DEMO_ADMIN_PASSWORD ?? ''));
 const nonce = randomBytes(7).toString('hex');
 const commerceQuantity =
   process.env.MEC_COMMERCE_FIXTURE_QUANTITY === '2' ? 2 : 1;
-
-async function call(origin, method, path, { token, cookie, body, key } = {}) {
-  const cancellation = commerceCancellation();
-  cancellation?.signal.throwIfAborted();
-  const multipart = body instanceof FormData;
-  const signal = cancellation
-    ? AbortSignal.any([cancellation.signal, AbortSignal.timeout(12_000)])
-    : AbortSignal.timeout(12_000);
-  const onAbort = () => {
-    if (method !== 'GET') cancellation?.markUncertain();
-  };
-  cancellation?.signal.addEventListener('abort', onAbort, { once: true });
-  let dispatched = false;
-  try {
-    dispatched = true;
-    const response = await fetch(new URL('/api/v1' + path, origin), {
-      method,
-      headers: {
-        Origin: origin.origin,
-        ...(token ? { Authorization: 'Bearer ' + token } : {}),
-        ...(cookie ? { Cookie: cookie } : {}),
-        ...(method === 'GET' ? {} : { 'Idempotency-Key': key ?? randomUUID() }),
-        ...(body === undefined || multipart
-          ? {}
-          : { 'Content-Type': 'application/json' }),
-      },
-      body: body === undefined || multipart ? body : JSON.stringify(body),
-      redirect: 'error',
-      signal,
-    });
-    const result = {
-      status: response.status,
-      headers: response.headers,
-      data: await response.json(),
-    };
-    return result;
-  } catch (error) {
-    if (dispatched && method !== 'GET') cancellation?.markUncertain();
-    throw error;
-  } finally {
-    cancellation?.signal.removeEventListener('abort', onAbort);
-  }
-}
 
 function expect(result, status) {
   assert.equal(result.status, status, result.data.code ?? 'Unexpected status');

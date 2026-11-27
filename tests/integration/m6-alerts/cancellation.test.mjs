@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createCancellation, releaseAfterCleanup } from './ownership.mjs';
+import {
+  cancellationCheckpoint,
+  createCancellation,
+  releaseAfterCleanup,
+  trackForwardMutation,
+} from './ownership.mjs';
 import { withProviderRestore } from './provider-restore.mjs';
 
 test('IPC cancellation interrupts a pending wait and restores before cleanup', async () => {
@@ -49,6 +54,67 @@ test('a cancellation arriving during an uninterruptible operation stops the next
   await assert.rejects(result, { name: 'AbortError' });
   assert.deepEqual(calls, ['restore']);
   cancellation.dispose();
+});
+
+test('queued cancellation after synchronous authorization blocks the next mutation', async () => {
+  const source = new EventEmitter();
+  const cancellation = createCancellation(source);
+  const calls = [];
+  try {
+    function authorize() {
+      calls.push('authorize');
+      setImmediate(() =>
+        source.emit('message', { type: 'cancel', signal: 'SIGTERM' }),
+      );
+    }
+    async function forward() {
+      authorize();
+      await cancellationCheckpoint(cancellation);
+      calls.push('mutation');
+    }
+    await assert.rejects(forward(), { name: 'AbortError' });
+    assert.deepEqual(calls, ['authorize']);
+  } finally {
+    cancellation.dispose();
+  }
+});
+
+test('failed dispatched SQL retains the lock without racing restoration', async () => {
+  const cancellation = createCancellation(new EventEmitter());
+  let finishServer;
+  const server = new Promise((resolve) => {
+    finishServer = resolve;
+  });
+  let restored = false;
+  let removed = false;
+  try {
+    await assert.rejects(
+      trackForwardMutation(cancellation, async (markDispatched) => {
+        markDispatched();
+        void server;
+        throw new Error('SQL client timed out');
+      }),
+      /timed out/u,
+    );
+    if (!cancellation.uncertain) restored = true;
+    const safe = await releaseAfterCleanup({
+      cleanup: async () => {},
+      close: async () => {},
+      remove: async () => {
+        removed = true;
+      },
+      launchAttempted: true,
+      launchCompleted: true,
+      retainLock: () => cancellation.uncertain,
+    });
+    assert.equal(restored, false);
+    assert.equal(safe, false);
+    assert.equal(removed, false);
+    finishServer();
+    await server;
+  } finally {
+    cancellation.dispose();
+  }
 });
 
 test('ignores malformed cancellation messages', () => {

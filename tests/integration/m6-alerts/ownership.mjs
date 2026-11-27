@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setImmediate as yieldToEvents } from 'node:timers/promises';
 
 // Cancellation stops forward work, but restoration and cleanup must not use this signal.
 export function createCancellation(source = process) {
@@ -43,6 +44,23 @@ export function createCancellation(source = process) {
       source.off('disconnect', onDisconnect);
     },
   };
+}
+
+export async function cancellationCheckpoint(cancellation) {
+  await yieldToEvents();
+  cancellation.signal.throwIfAborted();
+}
+
+export async function trackForwardMutation(cancellation, dispatch) {
+  let dispatched = false;
+  try {
+    return await dispatch(() => {
+      dispatched = true;
+    });
+  } catch (error) {
+    if (dispatched) cancellation.markUncertain();
+    throw error;
+  }
 }
 
 export function verifyOwnedSession(current, owned) {
