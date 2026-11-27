@@ -35,7 +35,7 @@ const jobNames = [
   'demo-admin-init',
 ];
 
-function syntheticDocker({ loseCreateResponse = false } = {}) {
+function syntheticDocker({ loseCreateResponse = false, loseMarker } = {}) {
   const owner = randomBytes(16).toString('hex');
   const secret = randomBytes(32).toString('hex');
   const pilot = {
@@ -57,6 +57,7 @@ function syntheticDocker({ loseCreateResponse = false } = {}) {
   const containers = new Map();
   const removals = [];
   let pendingGuard;
+  let pendingMarker;
   let running = false;
   const session = {
     appHostPath: fileURLToPath(
@@ -102,7 +103,42 @@ function syntheticDocker({ loseCreateResponse = false } = {}) {
     }
     if (args[0] === 'volume' && args[1] === 'inspect')
       return JSON.stringify([volumes.get(args[2])]);
-    if (args[0] === 'run') return '';
+    if (args[0] === 'run') {
+      const markerName = args[args.indexOf('--name') + 1];
+      const markerLabel = args.find((arg) =>
+        arg.startsWith('com.mec.pilot-marker='),
+      );
+      if (!markerLabel) return '';
+      assert.match(markerName, /^mec-pilot-marker-[a-f0-9]{32}$/u);
+      assert(args.includes('com.mec.pilot-owner=' + owner));
+      const mounts = args.filter((arg) => arg.startsWith('type=volume,'));
+      const marker = {
+        Id: 'b'.repeat(64),
+        Name: '/' + markerName,
+        Config: {
+          Labels: {
+            'com.mec.pilot-owner': owner,
+            'com.mec.pilot-marker': markerLabel.split('=')[1],
+          },
+        },
+        State: { Running: true },
+        Mounts: mounts.map((mount) => ({
+          Name: mount
+            .split(',')
+            .find((part) => part.startsWith('src='))
+            .slice(4),
+        })),
+      };
+      const readiness =
+        args[args.indexOf('-c') + 1].includes('.mec-pilot-ready');
+      if (loseMarker === (readiness ? 'readiness' : 'ownership')) {
+        pendingMarker = marker;
+        throw new Error('docker run timed out', {
+          cause: { code: 'ETIMEDOUT' },
+        });
+      }
+      return '';
+    }
     if (args[0] === 'container' && args[1] === 'create') {
       const label = args.find((arg) => arg.startsWith('com.mec.pilot-guard='));
       assert(label, 'guard creation must carry its ownership token');
@@ -137,14 +173,19 @@ function syntheticDocker({ loseCreateResponse = false } = {}) {
     }
     if (args[0] === 'container' && args[1] === 'ls') {
       const filter = args.find(
-        (arg) => arg.startsWith('volume=') || arg.startsWith('label='),
+        (arg) =>
+          arg.startsWith('volume=') ||
+          arg.startsWith('label=') ||
+          arg.startsWith('name='),
       );
       assert(filter, 'unexpected container list');
       return [...containers.values()]
         .filter((container) =>
           filter.startsWith('volume=')
             ? container.Mounts.some((mount) => mount.Name === filter.slice(7))
-            : container.Config.Labels?.['com.mec.recovery-run'] === owner,
+            : filter.startsWith('name=')
+              ? container.Name === filter.slice(7, -1)
+              : container.Config.Labels?.['com.mec.recovery-run'] === owner,
         )
         .map((container) => container.Id)
         .join('\n');
@@ -218,6 +259,11 @@ function syntheticDocker({ loseCreateResponse = false } = {}) {
       assert(pendingGuard, 'no guard creation was requested');
       containers.set(guardId, pendingGuard);
     },
+    completeDelayedMarker() {
+      assert(pendingMarker, 'no marker creation was requested');
+      containers.set(pendingMarker.Id, pendingMarker);
+      return pendingMarker;
+    },
   };
 }
 
@@ -287,3 +333,28 @@ test('lost guard create response retains locks before and after late daemon crea
   assert((await lstat(held.worktree.path)).isFile());
   assert((await lstat(held.pilot.path)).isFile());
 });
+
+for (const kind of ['ownership', 'readiness']) {
+  test(`lost ${kind} marker response retains both locks and any guard after late daemon creation`, async (t) => {
+    const fixture = syntheticDocker({ loseMarker: kind });
+    const held = await locks(t);
+    await assert.rejects(fixture.run.start(), /marker write uncertain/u);
+    const guard = fixture.containers.get(fixture.guardId);
+    if (kind === 'readiness')
+      assert(guard, 'started graph must retain its guard');
+    await assertLocksRetained(fixture.run, held);
+    const marker = fixture.completeDelayedMarker();
+    assert.match(
+      marker.Config.Labels['com.mec.pilot-marker'],
+      /^[a-f0-9]{32}$/u,
+    );
+    assert(marker.Mounts.length > 0);
+    await assert.rejects(fixture.run.cleanup(), /marker.*uncertain/u);
+    assert.equal(fixture.containers.get(marker.Id), marker);
+    if (guard) assert.equal(fixture.containers.get(fixture.guardId), guard);
+    assert(!fixture.removals.includes(marker.Id));
+    assert(!fixture.removals.includes(fixture.guardId));
+    assert((await lstat(held.worktree.path)).isFile());
+    assert((await lstat(held.pilot.path)).isFile());
+  });
+}

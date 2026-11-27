@@ -115,6 +115,13 @@ only on its name. An operator must establish that the original daemon request
 has settled and verify ownership, mounts and graph shutdown before any
 separately reviewed cleanup. A failed graph stop likewise retains the guard.
 
+An uncertain ownership or readiness marker write also retains both locks and
+any existing guard. The named container may appear after the client times out.
+Preserve all volumes and the pilot directory; do not retry, release locks, or
+remove a container based only on its name. Establish that the original daemon
+request has settled, then verify its ownership labels, mounts, termination and
+detachment before any separately reviewed recovery.
+
 The read-only volume seal scanner requires the pinned Docker image
 `python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`
 to be present locally; the launcher does not pull it automatically. Provision

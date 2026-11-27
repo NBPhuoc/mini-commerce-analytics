@@ -430,6 +430,7 @@ export function createRun({
   let guard;
   let guardWritable = false;
   let guardCreateUncertain = false;
+  let markerUncertain = false;
   let verifiedSeal;
   let cleanupSucceeded = false;
   let scannerUncertain = false;
@@ -456,6 +457,44 @@ export function createRun({
       .split(/\r?\n/u)
       .filter(Boolean);
   }
+  function writePilotMarkers(targets, image, fresh, ready) {
+    const markerToken = token();
+    const name = 'mec-pilot-marker-' + markerToken;
+    const args = pilotVolumeMarkerCommand(targets, id, image, fresh, ready);
+    args.splice(
+      1,
+      0,
+      '--name',
+      name,
+      '--label',
+      'com.mec.pilot-owner=' + id,
+      '--label',
+      'com.mec.pilot-marker=' + markerToken,
+    );
+    markerUncertain = true;
+    try {
+      docker(args);
+      assert.equal(
+        docker([
+          'container',
+          'ls',
+          '-aq',
+          '--no-trunc',
+          '--filter',
+          'name=^/' + name + '$',
+        ]),
+        '',
+        'pilot marker container remains attached',
+      );
+      markerUncertain = false;
+    } catch (cause) {
+      throw new Error(
+        `Pilot marker write uncertain; preserve all volumes, guards and locks for forensic recovery; marker name ${name}`,
+        { cause },
+      );
+    }
+  }
+
   function preparePilotVolumes() {
     if (!pilot) return;
     const image =
@@ -491,8 +530,7 @@ export function createRun({
         0,
         'pilot volume already attached to a container',
       );
-      if (pilot.fresh)
-        docker(pilotVolumeMarkerCommand({ [role]: name }, id, image, true));
+      if (pilot.fresh) writePilotMarkers({ [role]: name }, image, true);
     }
     makePilotGuard(image);
   }
@@ -720,6 +758,10 @@ export function createRun({
         !guardCreateUncertain,
         'pilot guard creation is uncertain; retain all guards and locks for forensic recovery',
       );
+      assert(
+        !markerUncertain,
+        'pilot marker creation or termination is uncertain; retain all guards and locks for forensic recovery',
+      );
       cleanupSucceeded = false;
       startSucceeded = false;
       assertPilotContentTrusted(pilot, 'start', [], Boolean(verifiedSeal));
@@ -823,9 +865,7 @@ export function createRun({
       if (pilot?.fresh) {
         const image =
           lock.images.postgres.repository + '@' + lock.images.postgres.digest;
-        docker(
-          pilotVolumeMarkerCommand(pilotVolumes, id, image, false, 'write'),
-        );
+        writePilotMarkers(pilotVolumes, image, false, 'write');
       }
       const urls = {
         storefront: urlFor(resources, 'storefront'),
@@ -1181,6 +1221,10 @@ export function createRun({
         !guardCreateUncertain,
         'pilot guard creation is uncertain; retain all guards and locks for forensic recovery',
       );
+      assert(
+        !markerUncertain,
+        'pilot marker creation or termination is uncertain; retain all guards and locks for forensic recovery',
+      );
       assert(key === pilot.customerHmacKey, 'invalid pilot seal key');
       assertVolumeSeal(manifest);
       preflightPilotScanner();
@@ -1272,7 +1316,12 @@ export function createRun({
           onScannerUncertain,
         });
       } finally {
-        if (guard && !scannerUncertain && !guardCreateUncertain)
+        if (
+          guard &&
+          !scannerUncertain &&
+          !guardCreateUncertain &&
+          !markerUncertain
+        )
           removePilotGuard();
       }
     },
@@ -1285,6 +1334,7 @@ export function createRun({
         !launched &&
           !guard &&
           !guardCreateUncertain &&
+          !markerUncertain &&
           sessions().length === 0 &&
           ownedIds().length === 0,
         'pilot graph must be stopped before destruction',
@@ -1331,6 +1381,10 @@ export function createRun({
         assert(
           !guardCreateUncertain,
           'pilot guard creation is uncertain; retain all guards and locks for forensic recovery',
+        );
+        assert(
+          !markerUncertain,
+          'pilot marker creation or termination is uncertain; retain all guards and locks for forensic recovery',
         );
         if (launchUncertain) reconcileLaunch();
         if (launched) {
