@@ -12,7 +12,98 @@ const methodByCategory = {
   orderPlacement: 'POST',
 };
 
-export async function startLoadCollector({ token }) {
+// Decode only the OTLP fields needed by the connected-trace proof.
+function fields(buffer) {
+  const result = [];
+  let offset = 0;
+  const varint = () => {
+    let value = 0n,
+      shift = 0n;
+    while (offset < buffer.length && shift < 70n) {
+      const byte = buffer[offset++];
+      value |= BigInt(byte & 127) << shift;
+      if (!(byte & 128)) return value;
+      shift += 7n;
+    }
+    throw new Error('Invalid protobuf varint');
+  };
+  while (offset < buffer.length) {
+    const tag = Number(varint()),
+      number = tag >>> 3,
+      wire = tag & 7;
+    if (!number) throw new Error('Invalid protobuf field');
+    let value;
+    if (wire === 0) value = varint().toString();
+    else if (wire === 2) {
+      const length = Number(varint());
+      if (!Number.isSafeInteger(length) || length > buffer.length - offset)
+        throw new Error('Invalid protobuf length');
+      value = buffer.subarray(offset, offset + length);
+      offset += length;
+    } else if (wire === 1 || wire === 5) {
+      const length = wire === 1 ? 8 : 4;
+      if (length > buffer.length - offset) throw new Error('Invalid protobuf');
+      value = buffer.subarray(offset, offset + length);
+      offset += length;
+    } else throw new Error('Unsupported protobuf wire type');
+    result.push([number, value]);
+  }
+  return result;
+}
+
+function protobufTraces(buffer) {
+  const all = (f, n) =>
+    f.filter(([key]) => key === n).map(([, value]) => value);
+  const one = (f, n) => all(f, n)[0];
+  const text = (value) =>
+    Buffer.isBuffer(value) ? value.toString('utf8') : value;
+  const hex = (value) => (Buffer.isBuffer(value) ? value.toString('hex') : '');
+  const attributes = (values) =>
+    values.map((value) => {
+      const entry = fields(value),
+        data = fields(one(entry, 2) ?? Buffer.alloc(0));
+      return {
+        key: text(one(entry, 1)),
+        value: {
+          stringValue: text(one(data, 1)),
+          intValue: one(data, 3),
+        },
+      };
+    });
+  return {
+    resourceSpans: all(fields(buffer), 1).map((resource) => {
+      const rs = fields(resource);
+      return {
+        resource: {
+          attributes: attributes(all(fields(one(rs, 1) ?? Buffer.alloc(0)), 1)),
+        },
+        scopeSpans: all(rs, 2).map((scope) => ({
+          spans: all(fields(scope), 2).map((item) => {
+            const span = fields(item);
+            return {
+              traceId: hex(one(span, 1)),
+              spanId: hex(one(span, 2)),
+              parentSpanId: hex(one(span, 4)),
+              name: text(one(span, 5)),
+              kind: Number(one(span, 6)),
+              attributes: attributes(all(span, 9)),
+              links: all(span, 13).map((item) => {
+                const link = fields(item);
+                return {
+                  traceId: hex(one(link, 1)),
+                  spanId: hex(one(link, 2)),
+                  attributes: attributes(all(link, 4)),
+                };
+              }),
+            };
+          }),
+        })),
+      };
+    }),
+  };
+}
+
+export async function startLoadCollector({ token, connectedProof = false }) {
   if (typeof token !== 'string' || token.length === 0)
     throw new TypeError('A non-empty collector token is required');
 
@@ -22,6 +113,7 @@ export async function startLoadCollector({ token }) {
     categories.map((category) => [category, new Set()]),
   );
   const seenSpans = new Set();
+  const proofSpans = [];
   const expectedAuthorization = Buffer.from(`Bearer ${token}`);
   const server = createServer((request, response) => {
     const reply = (status, body = '') => {
@@ -77,12 +169,18 @@ export async function startLoadCollector({ token }) {
       }
       let payload;
       try {
-        payload = JSON.parse(Buffer.concat(chunks, bytes).toString('utf8'));
+        const body = Buffer.concat(chunks, bytes);
+        payload =
+          request.headers['content-type']?.split(';', 1)[0] ===
+          'application/x-protobuf'
+            ? protobufTraces(body)
+            : JSON.parse(body.toString('utf8'));
       } catch {
         reply(400, '{}');
         return;
       }
       collect(payload, registrations, durations, receivedTraces, seenSpans);
+      if (connectedProof) collectProof(payload, proofSpans);
       reply(200, '{}');
     });
     request.on('error', () => {
@@ -90,7 +188,7 @@ export async function startLoadCollector({ token }) {
     });
   });
 
-  server.listen(0, '127.0.0.1');
+  server.listen(0, connectedProof ? '0.0.0.0' : '127.0.0.1');
   await new Promise((resolve, reject) => {
     server.once('listening', resolve);
     server.once('error', reject);
@@ -103,6 +201,9 @@ export async function startLoadCollector({ token }) {
 
   return {
     origin: `http://127.0.0.1:${address.port}`,
+    proofSpans() {
+      return proofSpans.slice();
+    },
     note(traceId, category) {
       if (!/^[0-9a-f]{32}$/iu.test(traceId) || /^0{32}$/u.test(traceId))
         throw new TypeError('traceId must be a non-zero 32-character hex ID');
@@ -134,6 +235,39 @@ export async function startLoadCollector({ token }) {
       });
     },
   };
+}
+
+function collectProof(payload, result) {
+  const names = new Set([
+    'HTTP POST',
+    'payment.attempt',
+    'mock-payment.hosted.outcome',
+    'mock-payment.webhook.dispatch',
+    'mock-payment.webhook.receive',
+    'OrderPlaced notification',
+    'dagster.operational_pipeline.extract',
+  ]);
+  for (const resource of payload?.resourceSpans ?? []) {
+    const service = attribute(resource.resource?.attributes, 'service.name');
+    if (!['merchant-api', 'merchant-worker', 'dagster-elt'].includes(service))
+      continue;
+    for (const scope of resource.scopeSpans ?? [])
+      for (const span of scope.spans ?? []) {
+        if (!names.has(span.name) || result.length >= 10000) continue;
+        result.push({
+          service,
+          name: span.name,
+          traceId: span.traceId?.toLowerCase(),
+          spanId: span.spanId?.toLowerCase(),
+          parentSpanId: span.parentSpanId?.toLowerCase(),
+          links: (span.links ?? []).map((link) => ({
+            traceId: link.traceId?.toLowerCase(),
+            spanId: link.spanId?.toLowerCase(),
+            revision: attribute(link.attributes, 'merchant.journal.revision'),
+          })),
+        });
+      }
+  }
 }
 
 function collect(payload, registrations, durations, receivedTraces, seenSpans) {
@@ -179,7 +313,7 @@ function attribute(attributes, key) {
   const entry = attributes.find((item) => item?.key === key);
   const value = entry?.value;
   if (!value || typeof value !== 'object') return undefined;
-  return value.stringValue;
+  return value.stringValue ?? value.intValue;
 }
 
 function nanos(value) {

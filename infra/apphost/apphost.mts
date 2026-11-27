@@ -43,9 +43,12 @@ const loadRunId = /^mec-rustfs-m6-load-([0-9a-f]{24})$/u.exec(
 )?.[1];
 const loadOtlpOrigin = process.env.MEC_LOAD_OTLP_ORIGIN;
 const loadOtlpToken = process.env.MEC_LOAD_OTLP_TOKEN;
+const traceFixture =
+  /^mec-rustfs-m5-full-[0-9a-f]{24}$/u.test(process.env.MEC_S3_VOLUME ?? '') &&
+  Boolean(loadOtlpOrigin || loadOtlpToken);
 if (
   (loadRunId || loadOtlpOrigin || loadOtlpToken) &&
-  (!loadRunId ||
+  (!(loadRunId || traceFixture) ||
     profile !== 'full' ||
     !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/u.test(loadOtlpOrigin ?? '') ||
     !/^[0-9a-f]{64}$/u.test(loadOtlpToken ?? ''))
@@ -241,14 +244,13 @@ const merchantApi = await merchant('merchant-api')
   .withEnvironment('S3_ACCESS_KEY', storageAccessKey)
   .withEnvironment('S3_SECRET_KEY', storageAppSecret)
   .withEnvironment('NODE_USE_SYSTEM_CA', '1');
-if (loadOtlpOrigin && loadOtlpToken) {
-  const collectorCredential = await builder.addParameter(
-    'load-otlp-credential',
-    {
+const collectorCredential = loadOtlpToken
+  ? await builder.addParameter('load-otlp-credential', {
       value: 'authorization=Bearer%20' + loadOtlpToken,
       secret: true,
-    },
-  );
+    })
+  : undefined;
+if (loadOtlpOrigin && collectorCredential) {
   await merchantApi
     .withEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', loadOtlpOrigin)
     .withEnvironment('OTEL_EXPORTER_OTLP_PROTOCOL', 'http/json')
@@ -262,8 +264,20 @@ if (loadOtlpOrigin && loadOtlpToken) {
 const merchantWorker = await merchant('merchant-worker')
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
   .withEnvironment('NODE_USE_SYSTEM_CA', '1')
-  .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf })
   .waitFor(redis);
+if (traceFixture && loadOtlpOrigin && collectorCredential) {
+  await merchantWorker
+    .withEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', loadOtlpOrigin)
+    .withEnvironment('OTEL_EXPORTER_OTLP_PROTOCOL', 'http/json')
+    .withEnvironment('OTEL_EXPORTER_OTLP_HEADERS', collectorCredential)
+    .withEnvironment('OTEL_METRICS_EXPORTER', 'none')
+    .withEnvironment('OTEL_LOGS_EXPORTER', 'none')
+    .withEnvironment('OTEL_BSP_SCHEDULE_DELAY', '500');
+} else {
+  await merchantWorker.withOtlpExporter({
+    protocol: OtlpProtocol.HttpProtobuf,
+  });
+}
 
 const storefront = await builder
   .addExecutable('storefront', 'node', root, [
@@ -428,6 +442,12 @@ if (profile === 'full') {
     fixtureLabel,
     merchantTracing &&
       refExpr`postgresql://merchant_tracing:${merchantTracing}@${source}/${database}`,
+    traceFixture && loadOtlpOrigin && collectorCredential
+      ? {
+          origin: `http://host.docker.internal:${new URL(loadOtlpOrigin).port}`,
+          credential: refExpr`${collectorCredential}`,
+        }
+      : undefined,
   );
   await merchantApi.withEnvironment('ANALYTICS_BI_DATABASE_URL', biConnection);
 }

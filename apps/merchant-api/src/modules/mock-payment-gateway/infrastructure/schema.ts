@@ -73,6 +73,7 @@ export const sessions = mockPayment.table(
       .references(() => transactions.id),
     tokenHash: id('token_hash').unique(),
     expiresAt: time('expires_at').notNull(),
+    traceparent: text('traceparent'),
     createdAt: time('created_at').notNull().defaultNow(),
   },
   (t) => [check('sessions_hash_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`)],

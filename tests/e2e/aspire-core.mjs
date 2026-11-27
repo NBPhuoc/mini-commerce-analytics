@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { fork, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -33,6 +33,8 @@ const suite = process.argv[2];
 assert(Object.hasOwn(suites, suite), 'Specify an Aspire Core test suite');
 const scheduled = suite === 'm5-scheduled';
 const load = suite === 'm6-load';
+const connectedAcceptance =
+  suite === 'm5-full' && process.argv[3] === '--acceptance';
 const pg26 = suite === 'm6-pg26';
 const full =
   suite === 'm5-full' ||
@@ -131,6 +133,37 @@ if (full) {
 }
 let launched = false;
 let collector;
+let proofCollector;
+function collectorMessage(child, command) {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      child.off('message', message);
+      child.off('error', error);
+      child.off('exit', exit);
+    };
+    const message = (value) => {
+      cleanup();
+      resolve(value);
+    };
+    const error = (value) => {
+      cleanup();
+      reject(value);
+    };
+    const exit = (code) => error(new Error(`Trace collector exited: ${code}`));
+    const timer = setTimeout(
+      () => error(new Error('Trace collector timed out')),
+      10_000,
+    );
+    child.once('message', message);
+    child.once('error', error);
+    child.once('exit', exit);
+    if (command)
+      child.send(command, (err) => {
+        if (err) error(err);
+      });
+  });
+}
 try {
   if (load) {
     const { startLoadCollector } =
@@ -138,6 +171,24 @@ try {
     env.MEC_LOAD_OTLP_TOKEN = randomBytes(32).toString('hex');
     collector = await startLoadCollector({ token: env.MEC_LOAD_OTLP_TOKEN });
     env.MEC_LOAD_OTLP_ORIGIN = collector.origin;
+  }
+  if (connectedAcceptance) {
+    env.MEC_LOAD_OTLP_TOKEN = randomBytes(32).toString('hex');
+    proofCollector = fork(
+      fileURLToPath(
+        new URL(
+          '../integration/m6-load/collector-process.mjs',
+          import.meta.url,
+        ),
+      ),
+      [],
+      {
+        env,
+        stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+      },
+    );
+    const ready = await collectorMessage(proofCollector);
+    env.MEC_LOAD_OTLP_ORIGIN = ready.origin;
   }
   launched = true;
   aspire('run', '--detach', '--isolated', '--no-build', '--format', 'Json');
@@ -223,7 +274,49 @@ try {
       oltpContainer: resources.get('oltp-postgres').name,
     });
   }
+  let tracedOrderId;
   for (const script of suites[suite]) {
+    if (connectedAcceptance) {
+      tracedOrderId = await new Promise((resolve, reject) => {
+        const child = fork(
+          fileURLToPath(
+            new URL(
+              '../integration/m6-load/full-trace-fixture.mjs',
+              import.meta.url,
+            ),
+          ),
+          [],
+          {
+            cwd: root,
+            env: browserEnv,
+            stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+            timeout: 240_000,
+          },
+        );
+        const messages = [];
+        child.on('message', (message) => messages.push(message));
+        child.once('error', reject);
+        child.once('close', (code, signal) => {
+          if (
+            code !== 0 ||
+            signal ||
+            messages.length !== 1 ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
+              messages[0]?.orderId ?? '',
+            )
+          ) {
+            reject(
+              new Error(
+                'Full trace fixture failed or did not identify exactly one order',
+              ),
+            );
+            return;
+          }
+          resolve(messages[0].orderId);
+        });
+      });
+      continue;
+    }
     run(process.execPath, [script], {
       env: browserEnv,
       stdio: 'inherit',
@@ -236,45 +329,50 @@ try {
             : 240_000,
     });
   }
-  if (suite === 'm5-full' && process.argv[3] === '--acceptance') {
-    const required = [
-      ['merchant-api', 'mock-payment.webhook.dispatch'],
-      ['merchant-worker', 'OrderPlaced notification'],
-      ['dagster-elt', 'dagster.operational_pipeline.extract'],
-    ];
-    const deadline = Date.now() + 20_000;
-    let missing;
+  if (connectedAcceptance) {
+    const { connectedTrace } =
+      await import('../integration/m6-load/connected-trace.mjs');
+    const container = resources.get('oltp-postgres').name;
+    assert(/^[a-z0-9][a-z0-9_.-]+$/iu.test(container));
+    const candidates = JSON.parse(
+      run('docker', [
+        'exec',
+        container,
+        'psql',
+        '-X',
+        '-U',
+        'postgres',
+        '-d',
+        'mec',
+        '-qAt',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-c',
+        `SELECT COALESCE(json_agg(json_build_object('traceparent', e.traceparent, 'revision', j.revision::text)), '[]'::json)
+       FROM merchant.business_events e JOIN merchant.change_journal j
+       ON j.entity='order' AND j.entity_key=e.order_id::text AND j.version=e.aggregate_version
+       WHERE e.event_type='OrderPlaced' AND e.traceparent IS NOT NULL
+         AND e.order_id='${tracedOrderId}'::uuid`,
+      ]),
+    );
+    assert.equal(
+      candidates.length,
+      1,
+      'The Full fixture order must have exactly one traced OrderPlaced journal revision',
+    );
+    const deadline = Date.now() + 30_000;
+    let connected = false;
     do {
-      const spans = JSON.parse(
-        aspire('otel', 'spans', '--format', 'Json', '--limit', '1000'),
-      );
-      const apiPosts = new Map();
-      for (const { source, name, traceId } of spans) {
-        if (source === 'merchant-api' && name === 'HTTP POST')
-          apiPosts.set(traceId, (apiPosts.get(traceId) ?? 0) + 1);
-      }
-      missing = required.filter(
-        ([service, expectedName]) =>
-          !spans.some(
-            ({ source, name, traceId, attributes }) =>
-              source === service &&
-              name === expectedName &&
-              /^[0-9a-f]{32}$/u.test(traceId) &&
-              (service === 'dagster-elt'
-                ? Number(attributes?.['linked.order_trace_count']) > 0
-                : (apiPosts.get(traceId) ?? 0) >=
-                  (service === 'merchant-api' ? 2 : 1)),
-          ),
-      );
-      if (missing.length) await delay(500);
-    } while (missing.length && Date.now() < deadline);
-    assert.deepEqual(
-      missing,
-      [],
-      'Full dashboard is missing expected trace spans',
+      const snapshot = collectorMessage(proofCollector, 'snapshot');
+      connected = connectedTrace((await snapshot).spans, candidates);
+      if (!connected) await delay(500);
+    } while (!connected && Date.now() < deadline);
+    assert(
+      connected,
+      'Full fixture did not export one connected checkout, worker, authenticated callback and exact Dagster journal revision',
     );
     console.log(
-      'PASS Full dashboard receives candidate API, worker and Dagster spans (identity linkage not verified)',
+      'PASS Full connected checkout, worker, provider callback and exact Dagster revision',
     );
   }
   if (suite === 'm4-browser') {
@@ -317,6 +415,10 @@ try {
   }
 } finally {
   await collector?.close();
+  if (proofCollector?.connected) {
+    proofCollector.send('close');
+    await new Promise((resolve) => proofCollector.once('exit', resolve));
+  }
   if (launched) {
     aspire('stop');
     const cleanupDeadline = Date.now() + 30_000;
