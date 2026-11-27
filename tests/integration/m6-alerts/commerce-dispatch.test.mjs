@@ -7,7 +7,11 @@ import {
   setCommerceCancellation,
   trackedCommerceFetch,
 } from '../m3-live/cancellation.mjs';
-import { createCancellation, releaseAfterCleanup } from './ownership.mjs';
+import {
+  createCancellation,
+  releaseAlertLock,
+  releaseAfterCleanup,
+} from './ownership.mjs';
 
 const origin = new URL('http://127.0.0.1:1234');
 
@@ -27,7 +31,7 @@ async function withCancellation(run) {
 
 async function assertLockRetained(cancellation) {
   let removed = false;
-  const safe = await releaseAfterCleanup({
+  const safe = await releaseAlertLock({
     cleanup: async () => {},
     close: async () => {},
     remove: async () => {
@@ -35,7 +39,8 @@ async function assertLockRetained(cancellation) {
     },
     launchAttempted: true,
     launchCompleted: true,
-    retainLock: () => cancellation.uncertain,
+    cancellation,
+    restorationSafe: () => true,
   });
   assert.equal(safe, false);
   assert.equal(removed, false);
@@ -52,6 +57,19 @@ test('ambiguous GET cart creation retains the lock without cancellation', async 
       commerceCall(origin, 'GET', '/cart'),
       /connection lost/u,
     );
+    await assertLockRetained(cancellation);
+  });
+});
+
+test('a timed-out mutation retains the production lock without cancellation', async () => {
+  await withCancellation(async ({ cancellation }) => {
+    globalThis.fetch = async () => {
+      throw new DOMException('timed out', 'TimeoutError');
+    };
+    await assert.rejects(commerceCall(origin, 'GET', '/cart'), {
+      name: 'TimeoutError',
+    });
+    assert.equal(cancellation.signal.aborted, false);
     await assertLockRetained(cancellation);
   });
 });

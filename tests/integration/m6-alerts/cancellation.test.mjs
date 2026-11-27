@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   cancellationCheckpoint,
   createCancellation,
+  releaseAlertLock,
   releaseAfterCleanup,
   trackForwardMutation,
 } from './ownership.mjs';
@@ -158,7 +159,7 @@ test('failed dispatched SQL retains the lock without racing restoration', async 
       /timed out/u,
     );
     if (!cancellation.uncertain) restored = true;
-    const safe = await releaseAfterCleanup({
+    const safe = await releaseAlertLock({
       cleanup: async () => {},
       close: async () => {},
       remove: async () => {
@@ -166,7 +167,8 @@ test('failed dispatched SQL retains the lock without racing restoration', async 
       },
       launchAttempted: true,
       launchCompleted: true,
-      retainLock: () => cancellation.uncertain,
+      cancellation,
+      restorationSafe: () => true,
     });
     assert.equal(restored, false);
     assert.equal(safe, false);

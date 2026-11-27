@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { commerceCall as call } from './cancellation.mjs';
+import { commerceCall as call, commerceCancellation } from './cancellation.mjs';
 
 const shop = new URL(process.env.STOREFRONT_BASE_URL);
 const admin = new URL(process.env.ADMIN_BASE_URL);
@@ -109,10 +109,28 @@ const guestChange = (quantity, version) =>
 const added = expect(await guestChange(1, cart.version), 200);
 const edited = expect(await guestChange(2, added.version), 200);
 assert.equal(edited.lines[0].quantity, 2);
-const raced = await Promise.all([
-  guestChange(3, edited.version),
-  guestChange(4, edited.version),
-]);
+let raceError;
+let raceFailed = false;
+const raceChange = async (quantity) => {
+  try {
+    const result = await guestChange(quantity, edited.version);
+    assert(
+      [200, 409].includes(result.status),
+      `Unexpected cart status: ${result.status}`,
+    );
+    return result;
+  } catch (error) {
+    if (!raceFailed) {
+      raceFailed = true;
+      raceError = error;
+      commerceCancellation()?.stop(error);
+    }
+    throw error;
+  }
+};
+const raceResults = await Promise.allSettled([raceChange(3), raceChange(4)]);
+if (raceFailed) throw raceError;
+const raced = raceResults.map((result) => result.value);
 assert.deepEqual(raced.map(({ status }) => status).sort(), [200, 409]);
 const winner = raced.find(({ status }) => status === 200).data;
 const stale = raced.find(({ status }) => status === 409).data;

@@ -44,6 +44,9 @@ export function createCancellation(source = process) {
   source.on('SIGTERM', onSignal);
   source.on('disconnect', onDisconnect);
   return {
+    stop(reason) {
+      controller.abort(reason);
+    },
     signal: controller.signal,
     async permit() {
       controller.signal.throwIfAborted();
@@ -150,6 +153,20 @@ export async function releaseAfterCleanup({
     return false;
   }
   return true;
+}
+
+export function releaseAlertLock({
+  cancellation,
+  restorationSafe,
+  ...options
+}) {
+  return releaseAfterCleanup({
+    ...options,
+    retainLock: () =>
+      !restorationSafe() ||
+      cancellation.signal.aborted ||
+      cancellation.uncertain,
+  });
 }
 
 export function freshSensorFailure(state, injectedAt) {

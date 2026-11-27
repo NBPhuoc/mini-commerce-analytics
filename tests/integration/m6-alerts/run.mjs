@@ -17,7 +17,7 @@ import {
   createCancellation,
   freshSensorFailure,
   freshSensorStale,
-  releaseAfterCleanup,
+  releaseAlertLock,
   trackForwardMutation,
   verifyOwnedSession,
 } from './ownership.mjs';
@@ -660,7 +660,7 @@ try {
   let safe = !lock;
   try {
     if (lock) {
-      safe = await releaseAfterCleanup({
+      safe = await releaseAlertLock({
         cleanup: () => run?.cleanup(),
         close: () => lock.close(),
         remove: () => rm(lockPath, { force: true }),
@@ -674,7 +674,8 @@ try {
         },
         launchCompleted,
         launchAttempted: run?.launchAttempted ?? false,
-        retainLock: () => !restorationSafe || cancellation.signal.aborted,
+        cancellation,
+        restorationSafe: () => restorationSafe,
       });
     }
   } catch (error) {
