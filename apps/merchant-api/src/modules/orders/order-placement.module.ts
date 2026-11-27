@@ -15,6 +15,7 @@ import {
   Res,
 } from '@nestjs/common';
 import pg, { type Pool, type PoolClient } from 'pg';
+import { activeTraceparent } from '../../telemetry.js';
 import {
   calculateCheckoutSnapshot,
   checkoutError,
@@ -350,8 +351,8 @@ export class OrderPlacementService {
           [actor.accountId, action, orderId, correlation],
         );
         const event = await client.query(
-          "INSERT INTO merchant.business_events (event_type,event_version,order_id,aggregate_version,actor_id,occurred_at,correlation_id) VALUES ('OrderPlaced',1,$1,1,$2,$3,$4) RETURNING id",
-          [orderId, actor.accountId, createdAt, correlation],
+          "INSERT INTO merchant.business_events (event_type,event_version,order_id,aggregate_version,actor_id,occurred_at,correlation_id,traceparent) VALUES ('OrderPlaced',1,$1,1,$2,$3,$4,$5) RETURNING id",
+          [orderId, actor.accountId, createdAt, correlation, activeTraceparent()],
         );
         await client.query(
           'INSERT INTO merchant.business_event_deliveries (event_id) VALUES ($1)',

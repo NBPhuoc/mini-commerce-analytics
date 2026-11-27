@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +10,17 @@ import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 import pg from '../../../apps/merchant-api/node_modules/pg/lib/index.js';
 import { verifyAmbiguousNotification } from './notification.mjs';
 
+const sdkRequire = createRequire(
+  new URL('../../../apps/merchant-api/node_modules/@opentelemetry/sdk-node/package.json', import.meta.url),
+);
+const { NodeSDK } = sdkRequire('@opentelemetry/sdk-node');
+const sdkDependencyRequire = createRequire(realpathSync(sdkRequire.resolve('@opentelemetry/sdk-node')));
+const { InMemorySpanExporter, SimpleSpanProcessor } = sdkDependencyRequire('@opentelemetry/sdk-trace-base');
+const exporter = new InMemorySpanExporter();
+const sdk = new NodeSDK({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+sdk.start();
+const traceId = '1234567890abcdef1234567890abcdef';
+const incomingParent = '1234567890abcdef';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const passwords = Object.fromEntries(
   [
@@ -163,6 +176,8 @@ try {
     await import('../../../apps/merchant-api/dist/modules/checkout/checkout.module.js');
   const { OrderPlacementModule } =
     await import('../../../apps/merchant-api/dist/modules/orders/order-placement.module.js');
+  const { traceRequests } =
+    await import('../../../apps/merchant-api/dist/telemetry.js');
   const { signAccessToken } =
     await import('../../../apps/merchant-api/dist/modules/identity/identity-token.js');
   const category = randomUUID(),
@@ -229,6 +244,7 @@ try {
   quoteApp = await NestFactory.create(CheckoutModule, { logger: false });
   await quoteApp.listen(0, '127.0.0.1');
   orderApp = await NestFactory.create(OrderPlacementModule, { logger: false });
+  orderApp.use(traceRequests);
   await orderApp.listen(0, '127.0.0.1');
   cartApp = await NestFactory.create(CartModule, { logger: false });
   await cartApp.listen(0, '127.0.0.1');
@@ -250,6 +266,9 @@ try {
     const response = await fetch(url, {
       method: body ? 'POST' : 'GET',
       headers: {
+        traceparent: `00-${traceId}-${incomingParent}-01`,
+        tracestate: 'test=private',
+        baggage: 'private=synthetic-secret',
         authorization: `Bearer ${customer.token}`,
         ...(body
           ? { 'content-type': 'application/json', 'idempotency-key': key }
@@ -401,6 +420,24 @@ try {
       assert.equal(fixtureRedis('exec', 'redis-cli', 'GET', lostKey), '');
     },
   });
+  const traceRow = await admin.query(
+    "SELECT traceparent, payload FROM merchant.business_events WHERE event_type='OrderPlaced' AND order_id=$1",
+    [created.id],
+  );
+  const persisted = traceRow.rows[0].traceparent;
+  assert.match(persisted, new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
+  assert.deepEqual(traceRow.rows[0].payload, {});
+  const consumerSpans = exporter.getFinishedSpans().filter((span) => span.name === 'OrderPlaced notification');
+  assert.equal(consumerSpans.length, 2);
+  for (const span of consumerSpans) {
+    assert.equal(span.spanContext().traceId, traceId);
+    assert.equal(span.parentSpanContext?.spanId, persisted.slice(36, 52));
+    assert.deepEqual(span.attributes, {});
+  }
+  const apiSpan = exporter.getFinishedSpans().find((span) => span.spanContext().spanId === persisted.slice(36, 52));
+  assert.equal(apiSpan?.parentSpanContext?.spanId, incomingParent);
+  assert.equal(apiSpan?.spanContext().traceId, traceId);
+  console.log('PASS OrderPlaced trace: API parent persisted and consumed by PostgreSQL fallback and BullMQ');
   // A fixture-only server error after stock and audit writes forces a real
   // transaction rollback; the sequence survives rollback to fault only once.
   const retrySkus = [randomUUID(), randomUUID()].sort();
@@ -719,5 +756,6 @@ try {
     if (started) docker('rm', '-f', '-v', container);
   } finally {
     if (redisContainer) fixtureRedis('rm');
+    await sdk.shutdown();
   }
 }

@@ -16,6 +16,13 @@ export function startTelemetry(): void {
   sdk.start();
 }
 
+// Persist only the active span identity, never the incoming carrier or tracestate.
+export function activeTraceparent(): string | null {
+  const span = trace.getSpanContext(context.active());
+  if (!span || !trace.isSpanContextValid(span)) return null;
+  return `00-${span.traceId}-${span.spanId}-${(span.traceFlags & 0xff).toString(16).padStart(2, '0')}`;
+}
+
 // Do not record URLs, headers, bodies or route parameters. Their contents may be secret.
 export function traceRequests(
   request: IncomingMessage,

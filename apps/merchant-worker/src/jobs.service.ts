@@ -8,6 +8,7 @@ import { Redis } from 'ioredis';
 import { createConnection } from 'node:net';
 import { createInterface } from 'node:readline';
 import pg from 'pg';
+import { propagation, ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api';
 
 const notificationQueueName = 'merchant-business-notifications';
 const redisCommandTimeoutMs = 2500;
@@ -24,6 +25,7 @@ type Delivery = {
   order_id: string;
   occurred_at: Date;
   lease_id: string;
+  traceparent: string | null;
 };
 type NotificationData = {
   id: string;
@@ -205,11 +207,35 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
           attempt_count = d.attempt_count + 1, updated_at = statement_timestamp()
       FROM candidate c, merchant.business_events e
       WHERE d.event_id = c.event_id AND e.id = d.event_id
-      RETURNING e.id AS event_id, e.event_type, e.order_id, e.occurred_at, d.lease_id`,
+      RETURNING e.id AS event_id, e.event_type, e.order_id, e.occurred_at, d.lease_id, e.traceparent`,
       [eventId],
     );
     const event = claimed.rows[0];
-    if (event) await this.processClaimedNotification(event);
+    if (!event) return;
+    if (event.event_type !== 'OrderPlaced') {
+      await this.processClaimedNotification(event);
+      return;
+    }
+    const value = event.traceparent;
+    const valid = value !== null &&
+      /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/u.test(value) &&
+      value.slice(3, 35) !== '0'.repeat(32) &&
+      value.slice(36, 52) !== '0'.repeat(16);
+    const parent = valid
+      ? propagation.extract(ROOT_CONTEXT, { traceparent: value })
+      : ROOT_CONTEXT;
+    await trace.getTracer('merchant-worker').startActiveSpan(
+      'OrderPlaced notification',
+      { kind: SpanKind.CONSUMER },
+      parent,
+      async (span) => {
+        try {
+          await this.processClaimedNotification(event);
+        } finally {
+          span.end();
+        }
+      },
+    );
   }
 
   private async processClaimedNotification(event: Delivery): Promise<void> {

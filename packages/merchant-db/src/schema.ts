@@ -832,6 +832,7 @@ export const businessEvents = merchant.table(
     occurredAt: instant('occurred_at').notNull(),
     correlationId: uuid('correlation_id').notNull(),
     causationId: uuid('causation_id'),
+    traceparent: text('traceparent'),
   },
   (t) => [
     uniqueIndex('business_events_order_version_type_uidx').on(
@@ -843,6 +844,10 @@ export const businessEvents = merchant.table(
       t.orderId,
       t.aggregateVersion,
       t.id,
+    ),
+    check(
+      'business_events_traceparent_check',
+      sql`${t.traceparent} IS NULL OR (${t.traceparent} ~ '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$' AND substring(${t.traceparent} from 4 for 32) <> repeat('0', 32) AND substring(${t.traceparent} from 37 for 16) <> repeat('0', 16))`,
     ),
     check(
       'business_events_type_check',
