@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { fork, spawn } from 'node:child_process';
+import { execFileSync, fork, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readFile } from 'node:fs';
 import test from 'node:test';
+import { runPilotStartup } from './lifecycle.mjs';
 import { listenForParentStop } from './stop.mjs';
 
 if (process.argv[2] === 'child') {
@@ -14,6 +16,35 @@ if (process.argv[2] === 'child') {
   await once(stop.signal, 'abort');
   remove();
   process.send('stopped');
+  process.disconnect();
+} else if (process.argv[2] === 'blocking-child') {
+  const stop = new AbortController();
+  const remove = listenForParentStop(() => stop.abort());
+  let nextStageStarted = false;
+  try {
+    await new Promise((resolve, reject) => {
+      readFile(import.meta.filename, (error) => {
+        if (error) return reject(error);
+        runPilotStartup(stop.signal, [
+          () => {
+            process.send('blocking');
+            execFileSync(process.execPath, [
+              '-e',
+              'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)',
+            ]);
+          },
+          () => {
+            nextStageStarted = true;
+          },
+        ]).then(resolve, reject);
+      });
+    });
+  } catch (error) {
+    if (error !== stop.signal.reason) throw error;
+  } finally {
+    remove();
+  }
+  process.send({ aborted: stop.signal.aborted, nextStageStarted });
   process.disconnect();
 } else {
   test(
@@ -43,6 +74,28 @@ if (process.argv[2] === 'child') {
       const [code, signal] = await exited;
       assert.equal(code, 0);
       assert.equal(signal, null);
+    },
+  );
+
+  test(
+    'stop queued during a synchronous subprocess prevents the next startup stage',
+    { timeout: 5000 },
+    async (t) => {
+      const child = fork(import.meta.filename, ['blocking-child'], {
+        silent: true,
+      });
+      t.after(() => {
+        if (child.exitCode === null) child.kill();
+      });
+      assert.equal((await once(child, 'message'))[0], 'blocking');
+      const result = once(child, 'message');
+      const exited = once(child, 'exit');
+      child.send('mec-pilot-stop');
+      assert.deepEqual((await result)[0], {
+        aborted: true,
+        nextStageStarted: false,
+      });
+      assert.deepEqual(await exited, [0, null]);
     },
   );
 

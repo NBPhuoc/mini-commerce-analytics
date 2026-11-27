@@ -7,9 +7,11 @@ import {
   assertPilotVolume,
   assertPilotContentTrusted,
   assertReconciledPilotSession,
+  assertRestorablePilotSeal,
   createRun,
   destroyPresentPilotVolumes,
   pilotVolumeMarkerCommand,
+  releasePilotGuard,
 } from './runtime.mjs';
 import { seedPilotMetadataPostgres } from './postgres.mjs';
 import {
@@ -62,6 +64,62 @@ test('cleanup rejects every remaining pilot volume attachment, even before launc
         ),
       /remains attached/u,
     );
+});
+
+test('a consumed seal is restorable only after verified cleanup without any launch attempt', () => {
+  const manifest = { verified: true };
+  const state = {
+    verifiedSeal: manifest,
+    cleanupSucceeded: true,
+    launchAttempted: false,
+    launched: false,
+    launchUncertain: false,
+    guard: undefined,
+    scannerUncertain: false,
+  };
+  assert.equal(assertRestorablePilotSeal(state), manifest);
+  for (const change of [
+    { verifiedSeal: undefined },
+    { cleanupSucceeded: false },
+    { launchAttempted: true },
+    { launched: true },
+    { launchUncertain: true },
+    { guard: 'guard' },
+    { scannerUncertain: true },
+  ]) {
+    assert.throws(
+      () => assertRestorablePilotSeal({ ...state, ...change }),
+      /cannot be restored/u,
+    );
+  }
+});
+
+test('guard release validates all volume attachments before removing the guard', () => {
+  const pilotVolumes = { storage: 's', oltp: 'o', analytics: 'a' };
+  const removed = [];
+  const options = {
+    guard: 'guard',
+    guardToken: 'token',
+    pilotVolumes,
+    writable: false,
+    inspectGuard: () => ({
+      Config: { Labels: { 'com.mec.pilot-guard': 'token' } },
+      State: { Running: false },
+      Mounts: Object.entries(pilotVolumes).map(([role, name]) => ({
+        Type: 'volume',
+        Name: name,
+        Destination: '/guard/' + role,
+        RW: false,
+      })),
+    }),
+    verifyVolume: () => {},
+    attachedTo: (name) => (name === 'a' ? ['guard', 'other'] : ['guard']),
+    remove: (id) => removed.push(id),
+  };
+  assert.throws(() => releasePilotGuard(options), /another container/u);
+  assert.deepEqual(removed, []);
+  releasePilotGuard({ ...options, attachedTo: () => ['guard'] });
+  assert.deepEqual(removed, ['guard']);
 });
 
 test('pilot creation requires explicit fresh or resume mode before Docker access', () => {

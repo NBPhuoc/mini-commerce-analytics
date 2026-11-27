@@ -6,6 +6,7 @@ import {
   chmodSync,
   mkdtempSync,
   mkdirSync,
+  lstatSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -23,6 +24,9 @@ import {
   requirePilotScannerImage,
   volumeIdentity,
 } from './volume-seal.mjs';
+import { createRun, releasePilotGuard } from './runtime.mjs';
+import { acquireRecoveryLock, releaseRecoveryLock } from './recovery-lock.mjs';
+import { releasePilotLock } from '../../../scripts/pilot/lifecycle.mjs';
 
 const volumes = { storage: 's', oltp: 'o', analytics: 'a' };
 const key = 'ab'.repeat(32);
@@ -529,6 +533,7 @@ test(
     );
     const created = [];
     let guard;
+    let extraAttachment;
     let scannerUncertain;
     const onScannerUncertain = (error) => {
       scannerUncertain = error;
@@ -573,6 +578,13 @@ test(
           'scanner state uncertain; retaining test guard and volumes',
           { cause: scannerUncertain },
         );
+      if (extraAttachment) {
+        const info = JSON.parse(
+          docker(['container', 'inspect', extraAttachment]),
+        )[0];
+        assert.equal(info.Config.Labels?.['com.mec.seal-test-owner'], owner);
+        docker(['container', 'rm', extraAttachment]);
+      }
       removeGuard();
       for (const [role, name] of created) {
         verifyIdentity(name, role);
@@ -621,6 +633,8 @@ test(
         '--pull=never',
         '--label',
         'com.mec.seal-test-owner=' + owner,
+        '--label',
+        'com.mec.pilot-guard=' + owner,
         ...Object.entries(names).flatMap(([role, name]) => [
           '--mount',
           `type=volume,src=${name},dst=/guard/${role},volume-nocopy,readonly`,
@@ -630,6 +644,37 @@ test(
       assert.match(guard, /^[a-f0-9]{64}$/u);
     };
     makeGuard();
+    extraAttachment = docker([
+      'container',
+      'create',
+      '--pull=never',
+      '--label',
+      'com.mec.seal-test-owner=' + owner,
+      '--mount',
+      `type=volume,src=${names.storage},dst=/data,volume-nocopy,readonly`,
+      image,
+    ]);
+    assert.throws(
+      () =>
+        releasePilotGuard({
+          guard,
+          guardToken: owner,
+          pilotVolumes: names,
+          writable: false,
+          inspectGuard: (id) =>
+            JSON.parse(docker(['container', 'inspect', id]))[0],
+          verifyVolume: verifyIdentity,
+          attachedTo,
+          remove: (id) => docker(['container', 'rm', id]),
+        }),
+      /another container/u,
+    );
+    assert.equal(
+      JSON.parse(docker(['container', 'inspect', guard]))[0].Id,
+      guard,
+    );
+    docker(['container', 'rm', extraAttachment]);
+    extraAttachment = undefined;
     const first = await captureVolumeSeal({
       volumes: names,
       verifyIdentity,
@@ -666,5 +711,140 @@ test(
       onScannerUncertain,
     });
     assert.throws(() => assertMatchingVolumeSeal(first, second), /mismatch/u);
+  },
+);
+
+test(
+  'production cleanup retains real guard and both locks when attachment proof fails',
+  {
+    skip:
+      process.platform !== 'win32' ||
+      process.env.MEC_PILOT_SEAL_DOCKER_TEST !== '1',
+  },
+  async (t) => {
+    const owner = randomBytes(16).toString('hex');
+    const secret = randomBytes(32).toString('hex');
+    const pilot = {
+      owner,
+      fresh: true,
+      adminPassword: secret,
+      customerHmacKey: secret,
+      appSecret: secret,
+      mockWriter: secret,
+      mockReader: secret,
+    };
+    const names = {
+      storage: 'mec-rustfs-pilot-' + owner,
+      oltp: 'mec-postgres-pilot-' + owner,
+      analytics: 'mec-analytics-pilot-' + owner,
+    };
+    const directory = mkdtempSync(join(tmpdir(), 'mec-guard-lock-test-'));
+    const recoveryPath = join(directory, 'recovery.lock');
+    const pilotPath = join(directory, 'pilot.lock');
+    const recoveryLock = await acquireRecoveryLock(recoveryPath);
+    const pilotLock = await acquireRecoveryLock(pilotPath);
+    let guard;
+    let failAttachmentQuery = false;
+    let failAfterRemoval = false;
+    let removed = false;
+    const realDocker = (args) =>
+      execFileSync('docker', args, {
+        encoding: 'utf8',
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }).trim();
+    const docker = (args) => {
+      if (
+        args[0] === 'container' &&
+        args[1] === 'ls' &&
+        args.some((arg) => arg.startsWith('volume=')) &&
+        (failAttachmentQuery || (failAfterRemoval && removed))
+      )
+        throw new Error('synthetic attachment query failure');
+      const output = realDocker(args);
+      if (
+        args[0] === 'container' &&
+        args[1] === 'create' &&
+        args.some((arg) => arg.startsWith('com.mec.pilot-guard='))
+      )
+        guard = output;
+      if (args[0] === 'container' && args[1] === 'rm' && args[2] === guard)
+        removed = true;
+      return output;
+    };
+    t.after(async () => {
+      if (guard && !removed) {
+        const info = JSON.parse(realDocker(['container', 'inspect', guard]))[0];
+        assert.equal(info.Id, guard);
+        assert(info.Config.Labels?.['com.mec.pilot-guard']);
+        realDocker(['container', 'rm', guard]);
+      }
+      for (const [role, name] of Object.entries(names)) {
+        const inspected = spawnSync('docker', ['volume', 'inspect', name], {
+          encoding: 'utf8',
+          windowsHide: true,
+        });
+        if (inspected.status !== 0) continue;
+        const volume = JSON.parse(inspected.stdout)[0];
+        assert.equal(volume.Labels?.['com.mec.pilot-owner'], owner);
+        assert.equal(volume.Labels?.['com.mec.pilot-role'], role);
+        realDocker(['volume', 'rm', name]);
+      }
+      await pilotLock.handle.close().catch(() => {});
+      rmSync(directory, { recursive: true, force: true });
+    });
+    const run = createRun({
+      pilot,
+      commandDocker: docker,
+      commandExecute: (bin, args, options) =>
+        bin === 'aspire'
+          ? { status: 1, stdout: '', stderr: 'No AppHost is currently running' }
+          : spawnSync(bin, args, {
+              ...options,
+              encoding: 'utf8',
+              windowsHide: true,
+            }),
+      commandResult: () => '[]',
+      commandAspire: () => {
+        throw new Error('synthetic missing Aspire', {
+          cause: { code: 'ENOENT' },
+        });
+      },
+    });
+    await assert.rejects(run.start(), /synthetic missing Aspire/u);
+    assert.match(guard, /^[a-f0-9]{64}$/u);
+    failAttachmentQuery = true;
+    await assert.rejects(
+      releasePilotLock(recoveryLock, {
+        run,
+        pilot: { release: () => releaseRecoveryLock(pilotLock) },
+        completedNormally: false,
+      }),
+      /worktree lock retained/u,
+    );
+    assert(lstatSync(recoveryPath).isFile());
+    assert(lstatSync(pilotPath).isFile());
+    assert.equal(
+      JSON.parse(realDocker(['container', 'inspect', guard]))[0].Id,
+      guard,
+    );
+    for (const name of Object.values(names)) {
+      const attached = realDocker([
+        'container',
+        'ls',
+        '-aq',
+        '--no-trunc',
+        '--filter',
+        'volume=' + name,
+      ])
+        .split(/\r?\n/u)
+        .filter(Boolean);
+      assert.deepEqual(attached, [guard]);
+    }
+    failAttachmentQuery = false;
+    failAfterRemoval = true;
+    await run.cleanup();
+    assert.equal(removed, true);
+    await releaseRecoveryLock(pilotLock);
   },
 );

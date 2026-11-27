@@ -29,11 +29,17 @@ import {
   seedStorage,
 } from '../../tests/integration/aspire-recovery/storage.mjs';
 import { syncDirectory } from './durability.mjs';
-import { runPilotStartup, releasePilotLock } from './lifecycle.mjs';
+import {
+  checkpointPilot,
+  releasePilotLock,
+  restoreUnstartedPilot,
+  runPilotStartup,
+  supervisePilotForLauncher,
+} from './lifecycle.mjs';
 import { openPilot } from './ownership.mjs';
 import { assertPrivateAccess } from './private-access.mjs';
 import { installStopHandlers } from './stop.mjs';
-import { runPilotDay, supervisePilot } from './schedule.mjs';
+import { runPilotDay } from './schedule.mjs';
 
 const stop = installStopHandlers();
 
@@ -81,6 +87,11 @@ const lock = await acquireRecoveryLock(lockPath);
 let run;
 let pilot;
 let completedNormally = false;
+let launchAttempted = false;
+let sealVerificationStarted = false;
+let sealVerified = false;
+let restoreUnstarted;
+const checkpoint = () => checkpointPilot(stop.signal);
 try {
   stop.signal.throwIfAborted();
   await lock.handle.sync();
@@ -112,13 +123,17 @@ try {
         run = createRun({ pilot: { ...config, fresh: Boolean(values.init) } });
       },
       async () => {
-        if (values.resume)
+        if (values.resume) {
+          sealVerificationStarted = true;
           await run.verifyPilotSeal(
             pilot.volumeManifest,
             config.customerHmacKey,
           );
+          sealVerified = true;
+        }
       },
       async () => {
+        launchAttempted = true;
         context = await run.start();
       },
       ...(values.init
@@ -140,24 +155,30 @@ try {
       () => verifyServices(context, services, config.servicePassword),
     ]);
     const capture = async () => {
-      stop.signal.throwIfAborted();
+      await checkpoint();
       await assertPrivateAccess(values['pilot-directory'], {
         kind: 'directory',
         protectedAcl: true,
       });
       await assertPrivateAccess(directory, { kind: 'directory' });
-      stop.signal.throwIfAborted();
+      await checkpoint();
       await verifyServices(context, services, config.servicePassword);
-      stop.signal.throwIfAborted();
+      await checkpoint();
       const result = await captureWithVerifiedServices(
         context,
         services,
         async () => {
+          await checkpoint();
           const files = await backupPostgres(context);
+          await checkpoint();
           const object = await backupStorage(context, owner);
+          await checkpoint();
           const productMedia = [];
-          for (const media of await catalogProductMedia(context))
+          for (const media of await catalogProductMedia(context)) {
+            await checkpoint();
             productMedia.push(await backupProductMedia(context, media));
+          }
+          await checkpoint();
           return {
             marker: owner,
             files: { ...files, object },
@@ -167,11 +188,13 @@ try {
           };
         },
       );
+      await checkpoint();
       await assertPrivateAccess(values['pilot-directory'], {
         kind: 'directory',
         protectedAcl: true,
       });
       await assertPrivateAccess(directory, { kind: 'directory' });
+      await checkpoint();
       return result;
     };
     const schedule = {
@@ -179,6 +202,7 @@ try {
       owner,
       capture,
       customerHmacKey: config.customerHmacKey,
+      signal: stop.signal,
     };
     console.log(`Pilot archives ${directory}`);
     console.log(`Pilot Storefront ${context.urls.storefront}`);
@@ -186,24 +210,44 @@ try {
     stop.signal.throwIfAborted();
     if (values.once) {
       const result = await runPilotDay(schedule);
-      assert.equal(result.status, 'success');
-      console.log(`PASS pilot archive ${result.day}`);
+      if (result.status !== 'stopped') {
+        assert.equal(result.status, 'success');
+        console.log(`PASS pilot archive ${result.day}`);
+      }
     } else {
-      const { unresolvedError } = await supervisePilot({
-        ...schedule,
-        signal: stop.signal,
-        onError: () => {
-          console.error(
-            'Pilot backup failed. Inspect the owned pilot and archive directory.',
-          );
-        },
+      await supervisePilotForLauncher(schedule, () => {
+        console.error(
+          'Pilot backup failed. Inspect the owned pilot and archive directory.',
+        );
       });
-      assert(!unresolvedError, 'Pilot backup failed during supervision');
     }
     completedNormally = true;
   }
+} catch (error) {
+  if (
+    error !== stop.signal.reason ||
+    !stop.signal.aborted ||
+    !values.resume ||
+    !pilot ||
+    launchAttempted
+  )
+    throw error;
+  restoreUnstarted = async () => {
+    run ??= createRun({ pilot: { ...pilot.config, fresh: false } });
+    await restoreUnstartedPilot({
+      pilot,
+      run,
+      sealVerificationStarted,
+      sealVerified,
+    });
+  };
 } finally {
   stop.remove();
-  await releasePilotLock(lock, { run, pilot, completedNormally });
+  await releasePilotLock(lock, {
+    run,
+    pilot,
+    completedNormally,
+    restoreUnstarted,
+  });
   await syncDirectory(dirname(lockPath));
 }

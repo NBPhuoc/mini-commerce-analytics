@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setPrivateFixtureAcl } from './windows-private-fixture.mjs';
 import { readArchive, writeArchive } from '../aspire-recovery/archive.mjs';
+import { withQuiescedSource } from '../aspire-recovery/quiescence.mjs';
 import {
   readPilotArchiveForRestore,
   runPilotDay,
@@ -187,6 +188,72 @@ durableTest(
         .length,
       3,
     );
+  },
+);
+durableTest(
+  'repeated clean cancellations do not consume the daily failure budget',
+  async (t) => {
+    const directory = await fixture(t);
+    const base = { directory, owner, clock: clock('2026-11-10T12:00:00Z') };
+    await assert.rejects(
+      runPilotDay({
+        ...base,
+        capture: async () => {
+          throw new Error('real failure');
+        },
+      }),
+      /real failure/,
+    );
+    for (let i = 0; i < 4; i++) {
+      const controller = new AbortController();
+      const result = await runPilotDay({
+        ...base,
+        signal: controller.signal,
+        capture: async ({ attempt }) => {
+          assert.equal(attempt, 2);
+          controller.abort();
+          controller.signal.throwIfAborted();
+        },
+      });
+      assert.deepEqual(result, { status: 'stopped' });
+      assert.deepEqual(
+        (await readdir(directory)).filter((name) =>
+          name.startsWith('attempt-'),
+        ),
+        ['attempt-2026-11-10-1'],
+      );
+    }
+    const result = await runPilotDay({ ...base, capture: async () => input() });
+    assert.equal(result.status, 'success');
+    assert.equal(
+      (await readArchive(join(directory, 'daily-2026-11-10.archive'))).marker,
+      owner,
+    );
+  },
+);
+
+durableTest(
+  'cancelled capture retains replaced attempt evidence and reports the violation',
+  async (t) => {
+    const directory = await fixture(t);
+    const controller = new AbortController();
+    const attemptPath = join(directory, 'attempt-2026-11-10-1');
+    await assert.rejects(
+      runPilotDay({
+        directory,
+        owner,
+        signal: controller.signal,
+        clock: clock('2026-11-10T12:00:00Z'),
+        capture: async () => {
+          await rm(attemptPath);
+          await writeFile(attemptPath, 'foreign evidence', { mode: 0o600 });
+          controller.abort();
+          controller.signal.throwIfAborted();
+        },
+      }),
+      /attempt was (replaced|modified)/,
+    );
+    assert.equal(await readFile(attemptPath, 'utf8'), 'foreign evidence');
   },
 );
 
@@ -360,6 +427,36 @@ durableTest(
     assert.deepEqual(outcome, { unresolvedError: false });
   },
 );
+durableTest(
+  'supervisor alerts when the daily attempt budget was already exhausted',
+  async (t) => {
+    const directory = await fixture(t);
+    const controller = new AbortController();
+    const options = {
+      directory,
+      owner,
+      clock: clock('2026-11-10T12:00:00Z'),
+      capture: async () => {
+        throw new Error('offline');
+      },
+    };
+    for (let i = 0; i < 3; i++)
+      await assert.rejects(runPilotDay(options), /offline/u);
+    const errors = [];
+    const outcome = await supervisePilot({
+      ...options,
+      signal: controller.signal,
+      onError: (error) => {
+        errors.push(error.message);
+        controller.abort();
+      },
+    });
+    assert.deepEqual(errors, [
+      'Pilot backup attempts exhausted for 2026-11-10',
+    ]);
+    assert.deepEqual(outcome, { unresolvedError: true });
+  },
+);
 
 durableTest(
   'supervisor retains unresolved error when stopped before a successful retry',
@@ -377,6 +474,110 @@ durableTest(
       onError: () => controller.abort(),
     });
     assert.deepEqual(outcome, { unresolvedError: true });
+  },
+);
+
+durableTest(
+  'cancellation during capture waits for writer cleanup in once and supervisor modes',
+  async (t) => {
+    for (const mode of ['once', 'supervisor']) {
+      for (const cleanupFails of [false, true]) {
+        await t.test(
+          `${mode}, cleanup ${cleanupFails ? 'fails' : 'succeeds'}`,
+          async (t) => {
+            const directory = await fixture(t);
+            const controller = new AbortController();
+            const events = [];
+            const errors = [];
+            const control = {
+              resources: ['writer'],
+              async verifyReady() {},
+              async stop(resource) {
+                events.push(`stop ${resource}`);
+              },
+              async verifyStopped() {},
+              async verifyNoClients() {},
+              async start(resource) {
+                events.push(`resume ${resource}`);
+                if (cleanupFails) throw new Error('writer resume failed');
+              },
+              async verifyResumed() {
+                events.push('verify resumed');
+              },
+            };
+            const options = {
+              directory,
+              owner,
+              signal: controller.signal,
+              clock: clock('2026-11-10T12:00:00Z'),
+              capture: () =>
+                withQuiescedSource(control, async () => {
+                  controller.abort();
+                  controller.signal.throwIfAborted();
+                }),
+            };
+            if (mode === 'once') {
+              if (cleanupFails)
+                await assert.rejects(
+                  runPilotDay(options),
+                  /Recovery source resume failed/,
+                );
+              else
+                assert.deepEqual(await runPilotDay(options), {
+                  status: 'stopped',
+                });
+            } else {
+              const result = await supervisePilot({
+                ...options,
+                onError: (error) => errors.push(error),
+              });
+              assert.equal(result.unresolvedError, cleanupFails);
+              assert.equal(errors.length, cleanupFails ? 1 : 0);
+              if (cleanupFails)
+                assert.match(
+                  errors[0].message,
+                  /Recovery source resume failed/,
+                );
+            }
+            assert.deepEqual(events, [
+              'stop writer',
+              'resume writer',
+              'verify resumed',
+            ]);
+            const names = await readdir(directory);
+            assert(!names.includes('.pilot-lock'));
+            assert(!names.some((name) => name.endsWith('.archive')));
+            assert.equal(names.includes('attempt-2026-11-10-1'), cleanupFails);
+          },
+        );
+      }
+    }
+  },
+);
+
+durableTest(
+  'cancelling a retry does not clear an earlier unresolved backup failure',
+  async (t) => {
+    const directory = await fixture(t);
+    const controller = new AbortController();
+    const errors = [];
+    let attempts = 0;
+    const result = await supervisePilot({
+      directory,
+      owner,
+      signal: controller.signal,
+      clock: clock('2026-11-10T12:00:00Z'),
+      capture: async () => {
+        if (++attempts === 1) throw new Error('backup failed');
+        controller.abort();
+        controller.signal.throwIfAborted();
+      },
+      onError: (error) => errors.push(error.message),
+      sleep: async () => {},
+    });
+    assert.deepEqual(result, { unresolvedError: true });
+    assert.deepEqual(errors, ['backup failed']);
+    assert.equal(attempts, 2);
   },
 );
 

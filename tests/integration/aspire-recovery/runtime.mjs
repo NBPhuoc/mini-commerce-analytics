@@ -160,6 +160,58 @@ export function assertPilotGuardAttachments(attached, guard) {
   );
 }
 
+export function releasePilotGuard({
+  guard,
+  guardToken,
+  pilotVolumes,
+  writable,
+  inspectGuard,
+  verifyVolume,
+  attachedTo,
+  remove,
+}) {
+  const container = inspectGuard(guard);
+  assert.equal(container.Config.Labels?.['com.mec.pilot-guard'], guardToken);
+  assert(!container.State.Running, 'pilot guard must be stopped');
+  for (const [role, name] of Object.entries(pilotVolumes)) {
+    assert(
+      container.Mounts.some(
+        (mount) =>
+          mount.Type === 'volume' &&
+          mount.Name === name &&
+          mount.Destination === '/guard/' + role &&
+          mount.RW === writable,
+      ),
+      'wrong pilot guard mount',
+    );
+    verifyVolume(name, role);
+    assertPilotGuardAttachments(attachedTo(name), guard);
+  }
+  remove(guard);
+}
+
+export function assertRestorablePilotSeal({
+  verifiedSeal,
+  cleanupSucceeded,
+  launchAttempted,
+  launched,
+  launchUncertain,
+  guard,
+  scannerUncertain,
+}) {
+  assert(
+    verifiedSeal &&
+      cleanupSucceeded &&
+      !launchAttempted &&
+      !launched &&
+      !launchUncertain &&
+      !guard &&
+      !scannerUncertain,
+    'pilot seal cannot be restored without verified unstarted cleanup',
+  );
+  return verifiedSeal;
+}
+
 export function assertPilotVolumesDetached(pilotVolumes, attachedTo) {
   for (const name of Object.values(pilotVolumes))
     assert.equal(
@@ -312,7 +364,15 @@ export function createRun({
   pendingReplay = false,
   adminPassword = randomBytes(32).toString('hex'),
   pilot,
+  commandExecute = execute,
+  commandDocker = docker,
+  commandAspire = aspire,
+  commandResult = result,
 } = {}) {
+  const execute = commandExecute;
+  const docker = commandDocker;
+  const aspire = commandAspire;
+  const result = commandResult;
   if (pilot !== undefined) {
     assert(pilot && typeof pilot === 'object', 'invalid pilot configuration');
     assert(typeof pilot.fresh === 'boolean', 'pilot fresh must be explicit');
@@ -372,6 +432,7 @@ export function createRun({
     scannerUncertain = true;
   };
   let startSucceeded = false;
+  let launchAttempted = false;
   const guardToken = token();
   function verifyPilotVolume(name, role) {
     const inspected = JSON.parse(docker(['volume', 'inspect', name]))[0];
@@ -482,6 +543,20 @@ export function createRun({
     }
     for (const name of Object.values(pilotVolumes))
       assertPilotGuardAttachments(attachedTo(name), guard);
+  }
+
+  function removePilotGuard() {
+    releasePilotGuard({
+      guard,
+      guardToken,
+      pilotVolumes,
+      writable: pilot.fresh && !startSucceeded,
+      inspectGuard: inspect,
+      verifyVolume: verifyPilotVolume,
+      attachedTo,
+      remove: (id) => docker(['container', 'rm', id]),
+    });
+    guard = undefined;
   }
 
   const describe = () =>
@@ -639,8 +714,10 @@ export function createRun({
       );
       if (!guard) preparePilotVolumes();
       if (pilot && !pilot.fresh) {
+        const expectedSeal = verifiedSeal;
+        verifiedSeal = undefined;
         assertMatchingVolumeSeal(
-          verifiedSeal,
+          expectedSeal,
           await captureVolumeSeal({
             volumes: pilotVolumes,
             verifyIdentity: verifyPilotVolume,
@@ -651,9 +728,11 @@ export function createRun({
             onScannerUncertain,
           }),
         );
+        verifiedSeal = expectedSeal;
       }
       launched = true;
       launchUncertain = true;
+      launchAttempted = true;
       const start = Date.now();
       let detached;
       try {
@@ -1061,6 +1140,7 @@ export function createRun({
       };
     },
     async verifyPilotSeal(manifest, key) {
+      verifiedSeal = undefined;
       assert(
         pilot && !pilot.fresh && !launched && !launchUncertain,
         'seal verification requires a stopped pilot resume',
@@ -1095,6 +1175,21 @@ export function createRun({
       });
       assertMatchingVolumeSeal(manifest, actual);
       verifiedSeal = actual;
+    },
+    restoreUnstartedPilotSeal(key) {
+      assert(
+        pilot && !pilot.fresh && key === pilot.customerHmacKey,
+        'invalid pilot seal restoration',
+      );
+      return assertRestorablePilotSeal({
+        verifiedSeal,
+        cleanupSucceeded,
+        launchAttempted,
+        launched,
+        launchUncertain,
+        guard,
+        scannerUncertain,
+      });
     },
     async sealPilotVolumes(key) {
       assert(
@@ -1145,14 +1240,7 @@ export function createRun({
           onScannerUncertain,
         });
       } finally {
-        if (guard && !scannerUncertain) {
-          assert.equal(
-            inspect(guard).Config.Labels?.['com.mec.pilot-guard'],
-            guardToken,
-          );
-          docker(['container', 'rm', guard]);
-          guard = undefined;
-        }
+        if (guard && !scannerUncertain) removePilotGuard();
       }
     },
     async destroyPilot(confirmation) {
@@ -1207,14 +1295,6 @@ export function createRun({
           'pilot scanner termination or detachment is uncertain; retain all guards and locks for forensic recovery',
         );
         if (launchUncertain) reconcileLaunch();
-        if (guard) {
-          assert.equal(
-            inspect(guard).Config.Labels?.['com.mec.pilot-guard'],
-            guardToken,
-          );
-          docker(['container', 'rm', guard]);
-          guard = undefined;
-        }
         if (launched) {
           for (const containerId of ownedIds()) {
             try {
@@ -1301,7 +1381,10 @@ export function createRun({
             0,
             'owned containers remain after cleanup',
           );
-          assertPilotVolumesDetached(pilotVolumes, attachedTo);
+          // The guard release verifies every attachment before removing it.
+          // A later query could fail after the guard was already lost.
+          if (guard) removePilotGuard();
+          else assertPilotVolumesDetached(pilotVolumes, attachedTo);
         }
         cleanupSucceeded = true;
       } finally {

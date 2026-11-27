@@ -240,6 +240,7 @@ export async function runPilotDay({
   customerHmacKey,
   clock = Date.now,
   triggerUtcMinute = 0,
+  signal,
 }) {
   if (
     typeof capture !== 'function' ||
@@ -267,6 +268,7 @@ export async function runPilotDay({
     if (now < today + triggerUtcMinute * 60_000)
       return { status: 'waiting', day: date };
     await assertLock(lock, lockPath, owner);
+    signal?.throwIfAborted();
     let entries = await inventory(directory, owner, today, customerHmacKey);
     const archiveName = `daily-${date}.archive`;
     if (!entries.some((entry) => entry.name === archiveName)) {
@@ -280,19 +282,43 @@ export async function runPilotDay({
           !attempts.some((entry) => entry.name === `attempt-${date}-${number}`),
       );
       const nonce = randomBytes(16).toString('hex');
-      const attempt = await open(
-        join(directory, `attempt-${date}-${next}`),
-        'wx',
-        0o600,
-      );
+      const attemptPath = join(directory, `attempt-${date}-${next}`);
+      const contents = `${owner}\n${date}\n${next}\n${nonce}\n`;
+      const attempt = await open(attemptPath, 'wx', 0o600);
+      let attemptIdentity;
       try {
-        await attempt.writeFile(`${owner}\n${date}\n${next}\n${nonce}\n`);
+        await attempt.writeFile(contents);
         await attempt.sync();
+        attemptIdentity = await attempt.stat();
       } finally {
         await attempt.close();
       }
       await syncDirectory(directory);
-      const input = await capture({ day: date, owner, attempt: next });
+      let input;
+      try {
+        signal?.throwIfAborted();
+        input = await capture({ day: date, owner, attempt: next });
+        signal?.throwIfAborted();
+      } catch (error) {
+        if (signal?.aborted && error === signal.reason) {
+          await assertLock(lock, lockPath, owner);
+          const current = await lstat(attemptPath);
+          if (
+            !current.isFile() ||
+            current.isSymbolicLink() ||
+            current.nlink !== 1 ||
+            current.dev !== attemptIdentity.dev ||
+            current.ino !== attemptIdentity.ino
+          )
+            throw new Error('Pilot attempt was replaced');
+          await assertPrivateAccess(attemptPath, { kind: 'file' });
+          if ((await readFile(attemptPath, 'utf8')) !== contents)
+            throw new Error('Pilot attempt was modified');
+          await unlink(attemptPath);
+          await syncDirectory(directory);
+        }
+        throw error;
+      }
       await assertLock(lock, lockPath, owner);
       const capturedAt = currentTime(clock);
       if (capturedAt >= today + DAY || capturedAt < today)
@@ -329,6 +355,10 @@ export async function runPilotDay({
     }
     if (removed.length) await syncDirectory(directory);
     return { status: 'success', day: date, removed: removed.sort() };
+  } catch (error) {
+    if (signal?.aborted && error === signal.reason)
+      return { status: 'stopped' };
+    throw error;
   } finally {
     try {
       if (privateLock) {
@@ -385,12 +415,18 @@ export async function supervisePilot({
         capture,
         clock,
         triggerUtcMinute,
+        signal,
       });
       if (result.status === 'success') unresolvedError = false;
-      if (result.status === 'exhausted') unresolvedError = true;
     } catch (error) {
       unresolvedError = true;
       await onError(error);
+    }
+    if (result?.status === 'exhausted') {
+      unresolvedError = true;
+      await onError(
+        new Error(`Pilot backup attempts exhausted for ${result.day}`),
+      );
     }
     if (signal.aborted) break;
     const now = currentTime(clock);

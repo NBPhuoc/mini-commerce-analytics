@@ -79,6 +79,19 @@ volumes, and records private clean-stop evidence. To resume the same dataset:
 node scripts/pilot/run.mjs --isolated-pilot --pilot-directory /absolute/private/pilot --resume
 ```
 
+
+Startup uses synchronous subprocesses. A stop request received while one is
+running is queued until that call returns; it does not interrupt the subprocess
+or prevent work already started within the current startup stage. The launcher
+processes queued requests at stage boundaries before proceeding. A timeout,
+forced termination, crash or uncertain graph shutdown is not a clean stop:
+preserve the pilot directory, locks and volumes for inspection.
+If resume is cancelled before any writable service starts, the launcher can
+restore the consumed clean evidence only after safe cleanup. Once writable
+startup is attempted, or if shutdown, detachment or seal integrity is
+uncertain, interruption does not restore the old evidence. Preserve the
+directory and volumes for inspection rather than retrying initialization.
+
 Resume consumes that evidence before startup and compares the final retained
 volume state against the seal offline before any writable services start.
 Missing evidence or a final state that differs from the seal or cannot be
