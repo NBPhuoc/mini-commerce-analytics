@@ -221,12 +221,12 @@
   content: '';
 }
 @media (forced-colors: active) {
-  .catalog-shell .product-image-link:focus-visible {
-    outline: 3px solid Highlight;
-    outline-offset: -3px;
-  }
   .catalog-shell .product-image-link:focus-visible::after {
-    display: none;
+    inset: 3px;
+    border-color: HighlightText;
+    border-radius: 0.5rem;
+    outline-color: Highlight;
+    forced-color-adjust: none;
   }
 }
 @media (max-width: 650px) {
