@@ -25,6 +25,24 @@ test('withholds assertion values, credentials, paths, and unrecognized messages'
   assert(!diagnostic.includes('/other/'));
 });
 
+test('classifies timeout and parsing failures without exposing error details', () => {
+  const secret = 'private-' + Math.random();
+  for (const [error, category] of [
+    [new DOMException(secret, 'TimeoutError'), 'operation timed out'],
+    [new SyntaxError(secret), 'syntax error'],
+    [new TypeError(secret), 'type error'],
+    [new DOMException(secret, 'OtherError'), 'error details withheld'],
+  ]) {
+    error.stack = secret;
+    const diagnostic = failureDiagnostic('payment attempt request', error);
+    assert.equal(
+      JSON.parse(diagnostic.slice('M6_ALERT_FAILURE '.length)).category,
+      category,
+    );
+    assert(!diagnostic.includes(secret));
+  }
+});
+
 test('unauthorized invocation exits nonzero with a safe diagnostic, without launching Full', () => {
   const result = spawnSync(
     process.execPath,

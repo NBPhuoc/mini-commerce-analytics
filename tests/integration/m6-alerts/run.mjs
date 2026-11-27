@@ -139,12 +139,14 @@ try {
     'operational_pipeline_job',
   ]);
   const publicationCompletedAt = Date.now();
-  stage = 'payment exception';
+  stage = 'payment order identifier';
   assert.match(placed.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
+  stage = 'payment order version query';
   const paymentOrderVersion = sql(
     `SELECT version::text FROM merchant.orders WHERE id='${placed.id}';`,
   );
   assert.match(paymentOrderVersion, /^\d+$/u);
+  stage = 'payment provider login check';
   assert.equal(
     sql("SELECT rolcanlogin FROM pg_roles WHERE rolname='mock_runtime';"),
     't',
@@ -153,9 +155,11 @@ try {
   let providerDisabled = false;
   try {
     providerDisabled = true;
+    stage = 'payment provider disable';
     sql(
       "ALTER ROLE mock_runtime NOLOGIN; SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='mock_runtime' AND pid <> pg_backend_pid();",
     );
+    stage = 'payment attempt request';
     const payment = await call(
       shop,
       'POST',
@@ -166,6 +170,7 @@ try {
         key: randomUUID(),
       },
     );
+    stage = 'payment attempt response';
     assert.equal(
       payment.status,
       201,
@@ -177,6 +182,7 @@ try {
       orderId: placed.id,
       attemptId: payment.data.attempt.id,
     };
+    stage = 'payment alert log inspection';
     const deadline = Date.now() + 30000;
     let matched = false;
     do {
@@ -202,12 +208,16 @@ try {
     throw error;
   } finally {
     if (providerDisabled) {
+      const failureStage = stage;
+      stage = 'payment provider login restore';
       sql('ALTER ROLE mock_runtime LOGIN;');
+      stage = 'payment provider login restore verification';
       assert.equal(
         sql("SELECT rolcanlogin FROM pg_roles WHERE rolname='mock_runtime';"),
         't',
         'Mock provider login was not restored',
       );
+      stage = failureStage;
     }
   }
   stage = 'pipeline failure';

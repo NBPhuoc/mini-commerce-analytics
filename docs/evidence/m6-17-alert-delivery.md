@@ -318,3 +318,22 @@ and the alert worktree's lock was absent. Counts do not independently prove
 volume identity or content. No manual cleanup or global prune was performed.
 This failure is not evidence of alert delivery or comprehensive log redaction;
 NFR-06, dashboard/TLS, retention and release acceptance remain open.
+
+## Payment-stage diagnostic follow-up
+
+The coordinated retry retained only the structured diagnostic above, not raw
+fixture or service logs. It does not identify the failed operation. The
+payment stage queries the order version, disables the mock role, requests an
+attempt through the Storefront proxy, inspects API logs, and restores the
+role. The request helper has a 12-second timeout and parses the response as
+JSON; a timeout, transport failure or non-JSON response can therefore produce
+an error without an allowlisted fixture frame. These are hypotheses, not
+observed causes. The provider pool has a three-second connection timeout,
+but that does not prove the full request completes within 12 seconds.
+
+The fixture now reports fixed payment substages and fixed categories for
+timeout, syntax and type errors, without error messages, response bodies or
+arbitrary stack paths. Provider restoration retains its own substage; the
+original failure is reported before restoration. The existing cleanup and
+ownership checks are unchanged. No live alert or redaction claim follows from
+these changes.

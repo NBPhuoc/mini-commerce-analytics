@@ -17,7 +17,13 @@ export function failureDiagnostic(stage, error) {
     ? `docker ${commandFailure[1]} failed (${commandFailure[2]})`
     : error?.code === 'ERR_ASSERTION'
       ? 'assertion failed'
-      : 'error details withheld';
+      : error instanceof DOMException && error.name === 'TimeoutError'
+        ? 'operation timed out'
+        : error instanceof SyntaxError
+          ? 'syntax error'
+          : error instanceof TypeError
+            ? 'type error'
+            : 'error details withheld';
   const stack = typeof error?.stack === 'string' ? error.stack : '';
   const frames = stack.split('\n').flatMap((line) => {
     for (const file of frameFiles) {
