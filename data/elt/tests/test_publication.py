@@ -183,6 +183,18 @@ def test_advisory_lease_allows_only_one_active_publisher(database):
             assert other.execute("SELECT 1").fetchone() == (1,)
 
 
+def test_ordinary_publish_and_backfill_cannot_overlap(database):
+    with psycopg.connect(DSN, autocommit=True) as backfill:
+        with publication_lease(database):
+            with pytest.raises(PublicationBusy):
+                with publication_lease(backfill, blocking=False):
+                    pytest.fail("backfill acquired the active ordinary-publication lease")
+        with publication_lease(backfill):
+            with pytest.raises(PublicationBusy):
+                with publication_lease(database, blocking=False):
+                    pytest.fail("ordinary publication acquired the active backfill lease")
+
+
 def test_bi_role_can_read_published_views_but_not_candidate_or_metadata(database):
     publish_run(database, "run-1", 1)
     database.execute("GRANT USAGE ON SCHEMA published TO analytics_bi")

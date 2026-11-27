@@ -22,16 +22,23 @@ CONN = dict(host=os.environ['DBT_FIXTURE_HOST'], port=os.environ.get('DBT_FIXTUR
             dbname=os.environ['DBT_FIXTURE_DB'])
 
 
-def dbt(*args, success=True):
+def dbt(*args, success=True, failure_test=None):
     with tempfile.TemporaryDirectory(prefix='mec-s05-dbt-') as directory:
         profile = Path(directory)
         shutil.copyfile(ROOT / 'tests/integration/profiles.yml', profile / 'profiles.yml')
+        target = profile / 'target'
         cmd = ['dbt', *args, '--project-dir', str(ROOT), '--profiles-dir', directory,
-               '--log-path', str(profile / 'logs'), '--target-path', str(profile / 'target'),
+               '--log-path', str(profile / 'logs'), '--target-path', str(target),
                '--vars', '{candidate_run_id: fixture}']
-        result = subprocess.run(cmd, check=False)
-    if (result.returncode == 0) != success:
-        raise AssertionError(f'{cmd} returned {result.returncode}')
+        result = subprocess.run(cmd, check=False, capture_output=True, text=True)
+        if (result.returncode == 0) != success:
+            raise AssertionError(f'{cmd} returned {result.returncode}\n{result.stdout}\n{result.stderr}')
+        if failure_test:
+            run_results = json.loads((target / 'run_results.json').read_text(encoding='utf-8'))
+            failures = [item for item in run_results['results'] if item['status'] == 'fail']
+            assert [(item['unique_id'].rsplit('.', 1)[-1], item['failures']) for item in failures] == [
+                (failure_test, 1)
+            ], (failure_test, failures)
 
 
 def insert_order(cur, order):
@@ -177,14 +184,34 @@ def main():
             cur.execute('delete from analytics_candidate_raw.receipts where run_id = %s and receipt_id = %s', ('fixture', case['receipt']['reference']))
             if 'order' in case:
                 cur.execute('delete from analytics_candidate_raw.orders where run_id = %s and order_id = %s', ('fixture', case['order']['id']))
-        # Duplicate input and zero total are rejected, never silently counted or dropped.
+        # Each malformed candidate must fail its precise critical quality test.
+        insert_receipt(cur, {
+            'reference': 'capture-missing-order', 'orderId': 'missing-order',
+            'confirmedAt': '2026-11-26T11:00:00Z', 'amountVnd': 1, 'disposition': 'ELIGIBLE',
+        })
+        dbt('test', '--select', 'candidate_foreign_keys', success=False,
+            failure_test='candidate_foreign_keys')
+        cur.execute("delete from analytics_candidate_raw.receipts where receipt_id = 'capture-missing-order'")
+
+        insert_receipt(cur, {
+            'reference': 'capture-zero-amount', 'orderId': 'A',
+            'confirmedAt': '2026-11-26T11:00:00Z', 'amountVnd': 0, 'disposition': 'ELIGIBLE',
+        })
+        dbt('test', '--select', 'candidate_invalid_amounts', success=False,
+            failure_test='candidate_invalid_amounts')
+        cur.execute("delete from analytics_candidate_raw.receipts where receipt_id = 'capture-zero-amount'")
+
         cur.execute("insert into analytics_candidate_raw.receipts select * from analytics_candidate_raw.receipts where run_id = 'fixture' and receipt_id = 'capture-B'")
-        dbt('test', '--select', 'candidate_receipts', success=False)
+        dbt('test', '--select', 'candidate_duplicate_receipts', success=False,
+            failure_test='candidate_duplicate_receipts')
         cur.execute("delete from analytics_candidate_raw.receipts where run_id = 'fixture' and receipt_id = 'capture-B'")
+
+        # Existing source contract also rejects a zero-total order.
         insert_receipt(cur, DATA['baselineReceipts'][1])
         cur.execute("update analytics_candidate_raw.orders set total_vnd = 0 where order_id = 'A'")
-        dbt('test', '--select', 'candidate_invariants', success=False)
-        print('S05 baseline, excess, late, mismatch, run isolation, historical SKU, duplicate and zero-total rejection: PASS', flush=True)
+        dbt('test', '--select', 'candidate_invariants', success=False,
+            failure_test='candidate_invariants')
+        print('S05 baseline, excess, late, mismatch, run isolation, historical SKU, FK/amount/duplicate and zero-total rejection: PASS', flush=True)
 
 
 if __name__ == '__main__':
