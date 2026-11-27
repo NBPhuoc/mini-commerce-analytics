@@ -52,3 +52,62 @@ alert delivery or inspect all live logs for secrets. Existing separate signal
 evidence is summarized in [M6 readiness](m6.md); the remaining dashboard,
 alert-delivery and live-log redaction checks remain open. NFR-06 is not marked
 complete.
+
+## Actual Aspire dashboard and TLS · 27 November 2026
+
+At `6c04076`, a separately owned, isolated Full graph used persistent
+PostgreSQL and RustFS storage (`MEC_TEST_MEMORY_STORAGE=0`), random fixture
+credentials and the ordinary Aspire OTLP exporters. No `MEC_LOAD_OTLP_ORIGIN`
+or scoped test collector was configured. The available CLI was **17.0.0**,
+not the pinned **13.6.5**; the AppHost SDK configuration remained at 13.6.5.
+This version difference limits the result to this mixed-toolchain run.
+Node 24.22.3, pnpm 10.27.0 and Docker 29.8.2 matched the pins.
+
+Setup used `pnpm install --offline --frozen-lockfile --ignore-scripts`,
+`pnpm build`, and `aspire restore --apphost infra/apphost/apphost.mts`.
+There were no Aspire sessions before launch. An owned
+`aspire run --detach --isolated --no-build --format Json` Full graph reached
+healthy API, worker, Dagster, Metabase, storage and browser resources; the
+initialization jobs finished. Existing unrelated Docker containers were not
+stopped. The graph was stopped by its exact AppHost path; its randomly named
+RustFS volume was removed only after its container detached.
+
+The actual dashboard URL used HTTPS and a browser token. A system-trusted HTTPS
+request without credentials to `/api/telemetry/resources` returned 401.
+`dotnet dev-certs https --check --trust` reported a trusted development
+certificate. The three producer resources' Aspire environment metadata
+reported HTTPS OTLP endpoints and configured OTLP headers. In the Dagster code
+container, a Python `requests` probe using its default CA failed with a
+self-signed certificate verification error; the same unauthenticated OTLP
+request with the configured `SSL_CERT_FILE` explicitly passed as `verify`
+completed TLS and returned 401. The exporter explicitly selects that bundle.
+This proves the distinction between requests' default trust and the configured
+exporter trust; it does not justify disabling certificate verification.
+
+The existing `tests/integration/m6-load/full-trace-fixture.mjs` ran on this
+graph and exited zero, reporting 14 PASS lines and one synthetic order over
+IPC. The durable `OrderPlaced` event and its joined order journal row selected
+exactly one candidate. `aspire otel spans --apphost <apphost> --format Json`
+read the actual dashboard, not a test collector. Its JSON includes link IDs
+but omits link attributes. `aspire export --apphost <apphost> --output
+<temporary-zip>` supplied the dashboard's OTLP JSON, including link
+attributes; the temporary export was deleted after in-memory inspection.
+Exports can contain sensitive resource data and must not be committed.
+
+Comparing identities in that export against the one persisted candidate found
+one checkout API span, one child worker notification, two linked payment
+attempt spans, one linked hosted outcome, one child callback dispatch, one
+child authenticated callback receive, and two Dagster extraction spans linking
+to the same checkout span with the exact persisted journal revision. The
+Dagster link revision was represented as an OTLP `stringValue` in this export;
+the first comparison incorrectly assumed `intValue` and returned zero matches.
+Comparing its value independently of that representation produced both exact
+matches. The CLI-only span query also matched the identities and both
+extraction windows contained the revision, but cannot independently check the
+link attribute. The fixture's authenticated callback and business assertions,
+not the presence of a span name alone, establish the exercised path.
+
+No auth tokens, exported telemetry, callback bodies or raw identifiers were
+retained in this evidence. This closes only the observed dashboard/TLS trace
+path for this synthetic graph. Independent alert delivery and comprehensive
+live-log redaction remain unverified; **NFR-06 remains open**.
