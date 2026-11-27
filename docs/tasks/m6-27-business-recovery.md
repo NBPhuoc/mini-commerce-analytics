@@ -118,3 +118,31 @@ performed. Existing containers, volumes and locks were not removed or changed.
 Use a verified Aspire CLI `13.6.5` under a coordinated exclusive operator
 window before retrying. Live restart, O-11, seven-day retention, Windows
 power-loss durability and release acceptance remain unverified.
+
+### Normal-stop/resume attempt · private directory check failed
+
+At source `3079455f517eee8d4eb1f244bd4299ac55639770`, the supplied
+Aspire CLI reported `13.6.5+b33d222049f1ecc3bc7257ec07b622fe550b2580`.
+At `2026-11-27T22:22:05+07:00`, Docker context `desktop-linux` had no
+running containers and Aspire reported `[]`; four stopped containers were
+present. The process snapshot identified this task and the OMP daemon and
+embedding worker, with no Docker CLI, Aspire or dotnet process. This is a
+point-in-time observation, not enforcement of exclusive Docker access.
+Node was `24.22.3`, pnpm `10.27.0`, and Docker client/server `29.8.2`.
+The pinned scanner and PostgreSQL digest-only references both inspected
+successfully. An initial PostgreSQL tag-plus-digest inspection failed; the
+launcher uses the successful digest-only reference instead.
+
+A new temporary directory was created and `icacls` returned success applying
+the requested protected ACL. The subsequent Node ACL verification did not
+run: the operator's inline JavaScript was incorrectly quoted and exited with
+`SyntaxError`. The directory is
+`%TEMP%\mec-issue27-pilot-95deae27f20941618ccbb11dcb0401f1`; preserve it.
+The ACL has not been independently verified. Per the stop-on-failure
+instruction, no pilot launcher was started and no retry was attempted.
+
+Initialization, normal stop, backup, post-backup business write, sealing,
+resume, authorization, image and archive-inventory checks remain unexecuted.
+No existing container, volume or lock was intentionally changed. This attempt
+does not establish live restart, O-11, seven-day retention, power-loss
+durability or release acceptance.
