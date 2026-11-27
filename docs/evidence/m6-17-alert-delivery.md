@@ -1,0 +1,147 @@
+# NFR-06 alert delivery investigation (#17)
+
+Baseline CR-001, S06 NFR-06, A06 and SC05. Source commit
+`15c6361d4e3de20fc3ab00a406e2d39b71f13133`, branch
+`issue/17-alert-delivery`. This is a partial investigation, not acceptance.
+
+## Existing paths and gaps
+
+- Payment unknown and late signals are allowlisted JSON written to the API's
+  console after the state change. Inventory invariant violations write an
+  error to that console before the transaction rolls back. These producers do
+  not themselves send a notification to an operator.
+- Pipeline failures are Dagster run events; the freshness sensor emits an
+  error on a state transition. The sensor checks every five minutes, and cannot
+  report its own daemon being down. Neither producer implements an independent
+  notification destination.
+- Aspire captures resource output and has an authenticated dashboard, but this
+  run did not demonstrate that all three event classes arrive as independently
+  observable alerts there. A console line or a persisted Dagster event alone is
+  not proof of operator delivery. The Dagster web and Mailpit endpoints have no
+  application authentication configured in `infra/full/register.mts` and
+  `infra/apphost/apphost.mts` respectively; loopback access alone is not an
+  operator authorization boundary. Do not expose them as an alert inbox.
+- The API payment signal is best effort after commit; a crash can lose it.
+  The inventory signal covers the adjustment invariant path, not a continuous
+  scan. See the [runbook](../runbooks/observability.md) for safe fields and
+  investigation steps. PR #37 separately changes diagnostic storage and is not
+  merged into this baseline.
+
+## Observed isolated Full run
+
+Node 24.22.3, pnpm 10.27.0, Docker server 29.8.2 and Aspire CLI 13.6.5 were
+used. The CLI archive was downloaded from the official release and its SHA-512
+matched the accompanying published checksum. `aspire ps --format Json
+--non-interactive --nologo` returned `[]` before the run. Existing unrelated
+Docker containers were left running and were not stopped or accessed.
+
+```powershell
+pnpm install --offline --frozen-lockfile --ignore-scripts
+aspire restore --apphost infra/apphost/apphost.mts --non-interactive --nologo
+pnpm build
+$env:MEC_TEST_MEMORY_STORAGE = '0'
+pnpm test:m5:full
+```
+
+The commands passed. The last command used the existing fixture's isolated
+persistent Full graph and synthetic data; the fixture performed its own
+cleanup. It exercised a broken pipeline and asserted a `pipeline_failure`
+diagnostic without the injected connection string, preservation of the prior
+stale publication, an explicit freshness-sensor evaluation, and recovery. The
+output reported that the stale sensor signal had a safe run ID and cleared
+after recovery. These assertions inspect selected captured and persisted
+signals, not an operator destination or all runtime logs. No payment exception
+or inventory inconsistency was induced in this run. No callback, credential,
+raw identifier or diagnostic output is retained in this record.
+
+## Remaining work
+
+The local dashboard/log is the A06 destination; an external service or Mailpit
+inbox is not required. Verify each producer reaches that destination before
+adding any delivery mechanism. NFR-06 and this issue's alert-delivery work
+remain open.
+
+## Dashboard access and Full repeat · 27 November 2026
+
+At `5e13e18`, Aspire 13.6.5 reported no running sessions before the test.
+The CLI archive's SHA-512 matched the published checksum. Docker reported no
+running containers; three unrelated stopped containers were left untouched.
+The pinned Node, pnpm and Docker versions matched `infra/versions.lock.json`.
+
+```powershell
+$env:PATH = (Join-Path (Get-Location) ".tmp-issue17-cli\bin") + ";" + $env:PATH
+$env:MEC_TEST_MEMORY_STORAGE = "0"
+pnpm test:m5:full
+```
+
+During that isolated persistent Full run, an anonymous request to the dashboard
+root returned 302 to login. The session URL returned 302 and issued a cookie;
+the root returned 200 with that cookie. This local HTTPS probe bypassed
+certificate validation, so it does not prove certificate trust or TLS export.
+Neither the session URL nor cookie was recorded.
+
+The authenticated Aspire CLI `logs` command retrieved resource logs for
+`merchant-api`, `dagster-code` and `dagster-daemon`. During the run the code
+resource contained `pipeline_freshness_check_failed`; its cause was not
+established. The injected broken-connection marker `127.0.0.1:1/fixture` and
+the string `postgresql://` were absent from those retrieved logs at the time of
+inspection. After the fixture reported the failed publication and stale sensor
+evaluation, neither `pipeline_failure` nor `pipeline_stale` appeared in the
+retrieved Dagster code or daemon logs. The fixture invokes those evaluations
+through separate `docker exec` processes, so this absence does not establish
+whether ordinary scheduled executions reach the dashboard.
+
+The Full command exited 0. Its fixture reported that the prior publication
+remained visible and stale after the failed job, and that its explicit freshness
+evaluation emitted a safe run ID and cleared after recovery. Its selected
+captured output is not dashboard delivery evidence. Controlled payment
+unknown/late, inventory
+inconsistency and database outage were not injected in this repeat. Match each
+injection to its signal and sensitive markers in the authenticated destination;
+test ordinary Dagster scheduling separately. The CLI snapshots above do not
+prove comprehensive live-log redaction or alert retention.
+
+## Scheduled persistent Full investigation
+
+At source commit `f06943e`, Aspire CLI 13.6.5 was downloaded from the
+`microsoft/aspire` release and its SHA-512 matched the published checksum.
+Before launch, `aspire ps --format Json --non-interactive --nologo` returned
+`[]` and `docker ps` returned no running containers. The isolated fixture
+owned its graph and volume; no other graph was controlled. Node 24.22.3, pnpm
+10.27.0 and Docker server 29.8.2 matched the pins. Offline frozen install,
+Aspire restore and `pnpm build` passed.
+
+With `MEC_TEST_MEMORY_STORAGE=0`, `pnpm test:m5:schedule` completed
+successfully. The ordinary 15-minute Dagster schedule published the synthetic
+completed order and exact cash and delivery figures, with a reported lag of
+321945 ms. During startup, authenticated Aspire CLI resource logs for
+`dagster-code` contained `pipeline_freshness_check_failed`; `dagster-daemon`
+and `merchant-api` did not contain that event at that snapshot. The cause of
+the check failure was not established. A later snapshot contained no matching
+signal; this is not a retention measurement.
+
+This observation establishes that a scheduled sensor evaluation can reach the
+authenticated resource log, unlike the earlier separate `docker exec`
+evaluations. It does not establish delivery of a failed scheduled run, stale
+publication, payment exception, inventory inconsistency or an induced
+database outage. No complete log-redaction claim follows from this inspection.
+
+### Failed fault-injection attempt
+
+A second persistent `pnpm test:m5:schedule` run used an experimental
+run-failure sensor. After its synthetic checkout completed, the operator
+stopped that fixture's `oltp-postgres` resource and launched the operational
+job through the fixture's Dagster daemon with a random run UUID. Launch
+returned exit 0, but the authenticated code-resource log did not show a
+matching `pipeline_failure` before the fixture timed out on an application
+request and stopped its own graph. The attempted source restart then returned
+exit 1 because the fixture had already removed its graph. Afterwards Aspire
+reported zero sessions; three unrelated stopped containers were left untouched.
+This experiment did not demonstrate failure delivery or an outage alert.
+
+Independent review found that Dagster's run-status sensor initializes its
+cursor after existing failure events, so that experimental sensor can miss a
+failure before its first tick. It was removed rather than presented as a
+complete delivery solution. Future fault injection needs a fixture that keeps
+its owned graph alive independently of application-request timeouts and
+restores the stopped resource before graph cleanup.

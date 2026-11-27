@@ -1,7 +1,0 @@
-# Historical false positive on an environment-property reference, with no literal credential.
-8864fca74a227d7e434cbe8a483b9b678e82aa6a:infra/object-storage/s3.mjs:generic-api-key:18
-# Historical false positive on the publisher password variable reference, generated at runtime.
-a2f4acd8c1f363587590c90a8528a39271573faa:tests/spikes/analytics/sp05/run.mjs:generic-api-key:231
-# Historical static test-only HMAC fixture for local dispatcher assertions. Current fixture keys are generated per run.
-f59ae7e025593b8aece37bbffb362f5e87c3f11d:tests/integration/m4-provider-dispatch/run.mjs:generic-api-key:6
-83bba2199d760fdee7c04087a5637aacefeb8ab7:tests/integration/m6-alerts/signals.test.mjs:generic-api-key:5
