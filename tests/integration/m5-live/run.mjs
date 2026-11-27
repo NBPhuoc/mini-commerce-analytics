@@ -91,21 +91,26 @@ from psycopg import sql
 from mec_elt import pipeline
 from mec_elt.definitions import operational_pipeline_job
 
+duplicate_injected = False
+dbt_rejected = False
 if sys.argv[2] == 'duplicate-receipt':
     create_raw = pipeline._create_raw
     run_dbt = pipeline._run_dbt
 
     def add_duplicate(conn, schema, *args):
+        global duplicate_injected
         create_raw(conn, schema, *args)
         table = sql.Identifier(schema, 'receipts')
         rows = conn.execute(sql.SQL('INSERT INTO {} SELECT * FROM {} ORDER BY receipt_id LIMIT 1').format(table, table))
         assert rows.rowcount == 1
+        duplicate_injected = True
 
     def require_dbt_rejection(*args):
+        global dbt_rejected
         try:
             run_dbt(*args)
         except subprocess.CalledProcessError:
-            print('Malformed receipt rejected by dbt', flush=True)
+            dbt_rejected = True
             raise
 
     pipeline._create_raw = add_duplicate
@@ -117,6 +122,8 @@ result = operational_pipeline_job.execute_in_process(
     run_config={"ops": {"operational_pipeline": {"config": {"full_refresh": sys.argv[1] == "full"}}}},
     raise_on_error=False,
 )
+if duplicate_injected and dbt_rejected:
+    print('Malformed receipt rejected by dbt', flush=True)
 if not result.success:
     print("Dagster failed events:", ",".join(event.event_type_value for event in result.all_events), flush=True)
     for entry in instance.all_logs(result.run_id):
