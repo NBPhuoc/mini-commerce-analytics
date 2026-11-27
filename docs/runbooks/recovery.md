@@ -78,12 +78,13 @@ PostgreSQL WAL and other physical backups may still contain diagnostics.
 Archive encryption, access, deletion and actual pilot scheduling require
 independent verification.
 
-The retained pilot volumes allow database state to survive a clean launcher
-stop and resume, but diagnostic persistence across those launches has not been
-independently verified. Archive restores do not recover excluded diagnostic
-rows. A [synthetic persistent Full exercise](../evidence/m6-pilot-diagnostics-live.md)
-verified startup, a correlated worker signal and direct purge; scheduled purge
-remains unverified.
+The retained pilot volumes support clean launcher stop and resume. A
+[synthetic persistent Full exercise](../evidence/m6-pilot-diagnostics-live.md)
+observed one current diagnostic row surviving a clean resume, alongside
+correlated worker signals and direct purge. An aged row disappeared after a
+65-minute wait, but no specific scheduled purge invocation was captured; this
+does not establish crash recovery or general persistence. Archive restores do
+not recover excluded diagnostic rows.
 
 O-11 remains open: API stderr, inventory alerts, worker, Dagster, Aspire,
 container and OS logs, and OTLP destinations need independent redaction,
