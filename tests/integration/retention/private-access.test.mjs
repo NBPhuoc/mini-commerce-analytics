@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { assertPrivateAccess } from '../../../scripts/pilot/private-access.mjs';
+import { setPrivateFixtureAcl } from './windows-private-fixture.mjs';
 
 async function fixture(t) {
   const path = await mkdtemp(join(tmpdir(), 'pilot-private-'));
@@ -105,6 +106,7 @@ test(
       assertPrivateAccess(path, { kind: 'directory', protectedAcl: true }),
       /ACL/,
     );
+    icacls(path, '/grant', '*S-1-1-0:(OI)(CI)R');
     icacls(
       path,
       '/inheritance:r',
@@ -112,6 +114,11 @@ test(
       `*${sid}:(OI)(CI)F`,
       '*S-1-5-18:(OI)(CI)F',
     );
+    await assert.rejects(
+      assertPrivateAccess(path, { kind: 'directory', protectedAcl: true }),
+      /untrusted ACE/,
+    );
+    setPrivateFixtureAcl(path);
     await assertPrivateAccess(path, { kind: 'directory', protectedAcl: true });
     const child = join(path, 'child');
     await mkdir(child);

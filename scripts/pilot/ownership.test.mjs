@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setPrivateFixtureAcl } from '../../tests/integration/retention/windows-private-fixture.mjs';
 import { openPilot } from './ownership.mjs';
 
 const unsupported = process.platform === 'win32';
@@ -354,24 +355,7 @@ test(
   { skip: process.platform !== 'win32' },
   async (t) => {
     const directory = await privateDirectory(t);
-    const sid = execFileSync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        '[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
-      ],
-      { encoding: 'utf8' },
-    ).trim();
-    execFileSync('icacls.exe', [directory, '/setowner', `*${sid}`]);
-    execFileSync('icacls.exe', [
-      directory,
-      '/inheritance:r',
-      '/grant:r',
-      `*${sid}:(OI)(CI)F`,
-      '*S-1-5-18:(OI)(CI)F',
-    ]);
+    setPrivateFixtureAcl(directory);
     const script = `
       import { openPilot } from './scripts/pilot/ownership.mjs';
       const pilot = await openPilot({ directory: process.argv[1], mode: 'init' });
@@ -418,24 +402,7 @@ test(
 test('clean state is private, single-use, and survives a separate process restart', async (t) => {
   const directory = await privateDirectory(t);
   if (process.platform === 'win32') {
-    const sid = execFileSync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        '[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
-      ],
-      { encoding: 'utf8' },
-    ).trim();
-    execFileSync('icacls.exe', [directory, '/setowner', `*${sid}`]);
-    execFileSync('icacls.exe', [
-      directory,
-      '/inheritance:r',
-      '/grant:r',
-      `*${sid}:(OI)(CI)F`,
-      '*S-1-5-18:(OI)(CI)F',
-    ]);
+    setPrivateFixtureAcl(directory);
   }
   const script = `
       import { openPilot } from './scripts/pilot/ownership.mjs';

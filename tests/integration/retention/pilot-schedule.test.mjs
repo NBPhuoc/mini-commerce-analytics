@@ -15,6 +15,7 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setPrivateFixtureAcl } from './windows-private-fixture.mjs';
 import { readArchive, writeArchive } from '../aspire-recovery/archive.mjs';
 import {
   readPilotArchiveForRestore,
@@ -730,24 +731,7 @@ test(
       join(await realpath(tmpdir()), 'pilot-schedule-windows-'),
     );
     t.after(() => rm(directory, { recursive: true, force: true }));
-    const sid = execFileSync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        '[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
-      ],
-      { encoding: 'utf8' },
-    ).trim();
-    execFileSync('icacls.exe', [directory, '/setowner', `*${sid}`]);
-    execFileSync('icacls.exe', [
-      directory,
-      '/inheritance:r',
-      '/grant:r',
-      `*${sid}:(OI)(CI)F`,
-      '*S-1-5-18:(OI)(CI)F',
-    ]);
+    setPrivateFixtureAcl(directory);
     await writeFile(join(directory, '.pilot-owner'), `${owner}\n`);
     let captures = 0;
     const capture = async () => {
