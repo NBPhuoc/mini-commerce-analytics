@@ -23,3 +23,31 @@ After the successful run, Aspire reported `[]`, the run's recovery-labelled cont
 The first attempt reached Full readiness but the operator's PowerShell wrapper used `ErrorActionPreference=Stop`; a native Dagster supersession warning on stderr terminated the wrapper. The operator verified that attempt's exact Aspire session and recovery labels, stopped its orphaned graph, removed its three inventoried and unused owned volumes, verified no session or labelled container remained, and removed its worktree lock. The second attempt used a wrapper that did not treat stderr warnings as terminating errors. No broad Docker cleanup was used.
 
 This is a bounded synthetic run. It does not prove continuous 30-day retention, timer execution, backlog clearance, restart persistence, archive/WAL/replica deletion, archive confidentiality, or retention and redaction of external logs and OTLP sinks. O-11 and the 30-day operational-retention gate remain open. Seven-day scheduling and cross-launch continuity also remain open.
+
+## Restart and scheduled-purge attempt · 27 November 2026
+
+At `1373044d1f281064300755ec581b1139001b715d`, Docker context
+`desktop-linux` had no running containers, and the specified Aspire 13.6.5
+CLI reported no sessions. The pinned scanner and PostgreSQL digest references
+were present. The process inventory found no other Aspire, Docker CLI or dotnet
+process. This snapshot and the coordinator's exclusive-window assumption do
+not enforce exclusive daemon access. Four stopped containers were preserved.
+
+A new private directory
+`%TEMP%\mec-issue27-diag-f6befe03d166496db5e2f230d9d20a1a`
+passed `assertPrivateAccess`. The `--init` launcher did not reach readiness:
+cleanup failed with `spawnSync aspire ENOENT`, and reported that it could not
+prove graph shutdown. The wrapper prepended the CLI directory to PATH using a
+POSIX separator; the Windows child did not resolve `aspire`. The cleanup error
+may have masked an earlier error. The launcher retained the worktree recovery
+lock and pilot ownership lock. A subsequent read-only snapshot showed no running
+containers and `aspire ps` returned `[]`; that snapshot does not establish
+the outcome of every earlier operation. The private directory, locks and any
+associated resources are preserved, not adopted or removed.
+
+No diagnostic-row insertion, clean stop, seal, resume, startup or hourly purge
+observation, or business-record comparison was completed in this attempt.
+Inspect the retained state under the runbook's ownership and shutdown procedure
+before a separately authorized recovery; do not reuse the interrupted
+initialization. O-11, continuous 30-day observation, external sink retention
+and the other limitations above remain open.
