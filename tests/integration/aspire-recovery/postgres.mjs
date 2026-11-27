@@ -111,6 +111,9 @@ export async function backupPostgres(ctx) {
         '-Fc',
         '-d',
         database,
+        ...(key === 'oltp'
+          ? ['--exclude-table-data=merchant.pilot_diagnostics']
+          : []),
         ...(key === 'metabase'
           ? [
               // Login history references the session rows that are not portable.

@@ -1,3 +1,4 @@
+import { closePilotDiagnostics, startPilotDiagnostics } from '@mec/config';
 import { Module } from '@nestjs/common';
 import { HealthController } from './health.controller.js';
 import { HealthService } from './health.service.js';
@@ -46,6 +47,15 @@ import { SettlementModule } from './modules/settlement/settlement.module.js';
     SettlementModule,
   ],
   controllers: [HealthController],
-  providers: [HealthService],
+  providers: [
+    HealthService,
+    {
+      provide: 'PILOT_DIAGNOSTICS_SHUTDOWN',
+      useValue: {
+        onModuleInit: startPilotDiagnostics,
+        onApplicationShutdown: closePilotDiagnostics,
+      },
+    },
+  ],
 })
 export class AppModule {}

@@ -308,6 +308,13 @@ const merchantWorker = await merchant('merchant-worker')
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
   .withEnvironment('NODE_USE_SYSTEM_CA', '1')
   .waitFor(redis);
+if (process.env.MEC_PILOT_DIAGNOSTICS_ENABLED === '1') {
+  if (!recoveryRunId)
+    throw new Error('Pilot diagnostics require an isolated recovery graph.');
+  await merchantApi.withEnvironment('MEC_PILOT_DIAGNOSTICS_ENABLED', '1');
+  await merchantWorker.withEnvironment('MEC_PILOT_DIAGNOSTICS_ENABLED', '1');
+  await merchantWorker.withEnvironment('MEC_PILOT_DIAGNOSTICS_PURGE', '1');
+}
 if (traceFixture && loadOtlpOrigin && collectorCredential) {
   await merchantWorker
     .withEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', loadOtlpOrigin)

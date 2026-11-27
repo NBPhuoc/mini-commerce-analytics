@@ -20,3 +20,11 @@ export function readRuntimeConfig(
     redisUrl: env.REDIS_URL || undefined,
   };
 }
+
+export {
+  closePilotDiagnostics,
+  purgePilotDiagnostics,
+  recordPilotDiagnostic,
+  startPilotDiagnostics,
+} from './pilot-diagnostics.js';
+export type { PilotDiagnostic } from './pilot-diagnostics.js';

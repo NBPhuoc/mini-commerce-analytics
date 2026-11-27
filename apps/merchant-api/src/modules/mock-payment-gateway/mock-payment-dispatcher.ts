@@ -1,3 +1,4 @@
+import { recordPilotDiagnostic } from '@mec/config';
 import { randomUUID } from 'node:crypto';
 import {
   Injectable,
@@ -182,6 +183,7 @@ export class MockPaymentDispatcher
         { kind: SpanKind.PRODUCER },
         parentContext,
         async (span) => {
+          const started = performance.now();
           try {
             const traceparent = activeTraceparent();
             const signature = createWebhookSignature(
@@ -212,8 +214,34 @@ export class MockPaymentDispatcher
               body,
               signal: AbortSignal.timeout(5_000),
             });
+            try {
+              recordPilotDiagnostic({
+                source: 'provider',
+                event:
+                  response.status >= 200 && response.status < 300
+                    ? 'provider.webhook.delivery_succeeded'
+                    : 'provider.webhook.delivery_failed',
+                eventId: delivery.event_id,
+                attempt: delivery.attempts,
+                statusCode: response.status,
+                durationMs: Math.round(performance.now() - started),
+              });
+            } catch {
+              // Diagnostics must not affect delivery.
+            }
             return response.status;
           } catch {
+            try {
+              recordPilotDiagnostic({
+                source: 'provider',
+                event: 'provider.webhook.delivery_failed',
+                eventId: delivery.event_id,
+                attempt: delivery.attempts,
+                durationMs: Math.round(performance.now() - started),
+              });
+            } catch {
+              // Diagnostics must not affect delivery.
+            }
             return null;
           } finally {
             span.end();
