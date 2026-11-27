@@ -96,8 +96,17 @@ try {
       ),
     ),
   });
-  for (const migration of migrations)
+  for (const migration of migrations.slice(0, -1))
     for (const sql of migration.sql) await migrator.query(sql);
+  const upgradeEventId = randomUUID();
+  await assert.rejects(
+    migrator.query(
+      "INSERT INTO merchant.pilot_diagnostics (source,event,fields) VALUES ('worker','worker.job.started',$1)",
+      [{ eventId: upgradeEventId }],
+    ),
+    (error) => error.code === '23514',
+  );
+  for (const sql of migrations.at(-1).sql) await migrator.query(sql);
   let runtime = await connect('merchant_runtime');
   const other = await connect('merchant_runtime');
   const extractor = await connect('merchant_extractor');
@@ -165,6 +174,69 @@ try {
     ).rows[0].n,
     3,
   );
+  const eventIds = [randomUUID(), randomUUID()];
+  const correlationChild = fork(childPath, [], {
+    env: {
+      ...process.env,
+      MEC_PILOT_DIAGNOSTICS_ENABLED: '1',
+      MERCHANT_DATABASE_URL: url('merchant_runtime'),
+      DIAGNOSTIC_EVENT_IDS: JSON.stringify(eventIds),
+    },
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+  });
+  const correlationExit = new Promise((resolve, reject) => {
+    correlationChild.once('error', reject);
+    correlationChild.once('exit', (code) =>
+      code === 0
+        ? resolve()
+        : reject(new Error(`diagnostics child exited ${code}`)),
+    );
+  });
+  try {
+    let rows = [];
+    for (let attempt = 0; attempt < 100; attempt++) {
+      rows = (
+        await admin.query(
+          "SELECT source, fields FROM merchant.pilot_diagnostics WHERE fields->>'attempt' = '3' ORDER BY id",
+        )
+      ).rows;
+      if (rows.length === 10) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(rows.length, 10, 'correlation diagnostics were not persisted');
+    for (const [index, row] of rows.entries()) {
+      const expectedId = eventIds[Math.floor(index / 2)];
+      assert.deepEqual(row.fields, {
+        ...(row.source === 'worker' ? { job: 'notification' } : {}),
+        ...(expectedId ? { eventId: expectedId } : {}),
+        attempt: 3,
+      });
+      assert.equal(row.source, index % 2 === 0 ? 'worker' : 'provider');
+    }
+    correlationChild.send('stop');
+    await correlationExit;
+  } finally {
+    if (correlationChild.exitCode === null) correlationChild.kill();
+  }
+  for (const source of ['worker', 'provider', 'application']) {
+    const event =
+      source === 'worker'
+        ? 'worker.job.started'
+        : source === 'provider'
+          ? 'provider.webhook.delivery_failed'
+          : 'payment.capture_late';
+    for (const eventId of source === 'application'
+      ? [eventIds[0]]
+      : ['invalid', null, 42, {}, []]) {
+      await assert.rejects(
+        runtime.query(
+          'INSERT INTO merchant.pilot_diagnostics (source,event,fields) VALUES ($1,$2,$3)',
+          [source, event, { eventId }],
+        ),
+        (error) => error.code === '23514',
+      );
+    }
+  }
   await admin.query(
     "INSERT INTO merchant.pilot_diagnostics (occurred_at,source,event,fields) SELECT now() - interval '31 days','worker','worker.job.started','{}' FROM generate_series(1, 1001)",
   );

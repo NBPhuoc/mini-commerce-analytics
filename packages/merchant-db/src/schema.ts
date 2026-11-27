@@ -60,11 +60,12 @@ export const pilotDiagnostics = merchant.table(
       jsonb_typeof(${t.fields}) = 'object'
       AND CASE ${t.source}
         WHEN 'application' THEN ${t.fields} - ARRAY['orderId', 'attemptId', 'traceId'] = '{}'::jsonb
-        WHEN 'worker' THEN ${t.fields} - ARRAY['job', 'attempt', 'durationMs', 'statusCode'] = '{}'::jsonb
-        WHEN 'provider' THEN ${t.fields} - ARRAY['attempt', 'durationMs', 'statusCode'] = '{}'::jsonb
+        WHEN 'worker' THEN ${t.fields} - ARRAY['job', 'eventId', 'attempt', 'durationMs', 'statusCode'] = '{}'::jsonb
+        WHEN 'provider' THEN ${t.fields} - ARRAY['eventId', 'attempt', 'durationMs', 'statusCode'] = '{}'::jsonb
         ELSE false END
       AND (NOT ${t.fields} ? 'orderId' OR (jsonb_typeof(${t.fields}->'orderId') = 'string' AND ${t.fields}->>'orderId' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'))
       AND (NOT ${t.fields} ? 'attemptId' OR (jsonb_typeof(${t.fields}->'attemptId') = 'string' AND ${t.fields}->>'attemptId' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'))
+      AND (NOT ${t.fields} ? 'eventId' OR (jsonb_typeof(${t.fields}->'eventId') = 'string' AND ${t.fields}->>'eventId' ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'))
       AND (NOT ${t.fields} ? 'traceId' OR (jsonb_typeof(${t.fields}->'traceId') = 'string' AND ${t.fields}->>'traceId' ~ '^[0-9a-f]{32}$'))
       AND (NOT ${t.fields} ? 'job' OR (jsonb_typeof(${t.fields}->'job') = 'string' AND ${t.fields}->>'job' IN ('expiry', 'reconciliation', 'notification', 'webhook_delivery')))
       AND (NOT ${t.fields} ? 'attempt' OR (jsonb_typeof(${t.fields}->'attempt') = 'number' AND ${t.fields}->>'attempt' ~ '^(0|[1-9][0-9]{0,9})$'))

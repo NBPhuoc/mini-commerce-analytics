@@ -39,9 +39,33 @@ The coordination applies to the dedicated synthetic graph. Pilot scheduling and 
 
 The isolated pilot enables selected payment, provider and worker diagnostics in
 `merchant.pilot_diagnostics`. Writers use the existing merchant runtime
-connection; the worker runs a bounded age purge. Only allowlisted fields are
-stored. Failures and possible purge backlog are reported without raw payloads.
-Audit, receipt, event and ledger identities are not purge targets.
+connection and store only allowlisted fields. Audit, receipt, event and ledger
+identities are not purge targets.
+
+When `MEC_PILOT_DIAGNOSTICS_PURGE=1`, the worker starts a purge on
+initialization and schedules another every hour. Each database batch deletes
+at most 1,000 rows with `occurred_at` strictly earlier than the database
+transaction time minus 30 days, oldest first; locked rows are skipped. A run
+stops when a batch deletes fewer than 1,000 rows or after 100 batches, so it
+can remove at most 100,000 rows per run. This is a ceiling, not guaranteed
+throughput: locks, errors, shutdown, and overlapping scheduled ticks can reduce
+it. A tick is skipped while the previous run is still in progress.
+With a healthy worker and no backlog or locks, an eligible row normally waits
+up to the next hourly tick plus execution time; scheduling and database delays
+can extend that interval.
+
+After 100 full batches the worker emits `Pilot diagnostics purge may have a
+retention backlog`; this is a warning, not proof that rows remain. It emits
+`Pilot diagnostics purge failed` on failure. Both warnings omit raw payloads
+and depend on the worker's warning output being collected and monitored; no
+alert delivery is established here. A short batch can also leave locked expired
+rows behind without a backlog warning. Investigate failures and persistent
+backlog, including database availability, locks and ingest rate.
+
+Missed ticks are not replayed. A worker restart initiates a new bounded run
+against the available database, then resumes the hourly schedule. A stopped
+worker, disabled purge, repeated failures or sustained backlog can leave rows
+older than 30 days indefinitely: there is no hard maximum retention age.
 
 The isolated runner accepts `--isolated-pilot --archive-parent <absolute-path>`
 and optionally `--once`; it requires `MEC_PILOT_ADMIN_PASSWORD` in the
@@ -56,11 +80,12 @@ physical backups may also retain copies. Archive encryption, access, deletion
 and actual pilot scheduling require independent verification.
 
 The recovery launcher creates a fresh isolated graph and removes its owned
-PostgreSQL volumes on cleanup. It does not reopen the prior pilot database after
-a launcher restart. The sink persists across API/worker restarts while that
-database remains available, but this launcher is not evidence of durable
-cross-launch diagnostics. Live Aspire Full startup and scheduled purge remain
-unverified.
+PostgreSQL volumes, including the diagnostic rows, on cleanup. New archives
+exclude those rows, so neither a later launcher run nor an archive restore
+recovers them. The sink persists across API/worker restarts only while the same
+database remains available; this is not evidence of safe normal restart or
+restore of pilot diagnostics. Live Aspire Full startup and scheduled purge
+remain unverified.
 
 O-11 remains open: API stderr, inventory alerts, worker, Dagster, Aspire,
 container and OS logs, and OTLP destinations need independent redaction,

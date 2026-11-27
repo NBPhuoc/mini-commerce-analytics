@@ -120,6 +120,13 @@
       "when": 1795724356000,
       "tag": "0016_pilot_diagnostics",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795724357000,
+      "tag": "0017_pilot_diagnostic_event_identity",
+      "breakpoints": true
     }
   ]
 }

@@ -16,6 +16,7 @@ export type PilotDiagnostic =
       event:
         'worker.job.started' | 'worker.job.completed' | 'worker.job.failed';
       job?: 'expiry' | 'reconciliation' | 'notification' | 'webhook_delivery';
+      eventId?: string;
       attempt?: number;
       durationMs?: number;
       statusCode?: number;
@@ -25,6 +26,7 @@ export type PilotDiagnostic =
       event:
         | 'provider.webhook.delivery_succeeded'
         | 'provider.webhook.delivery_failed';
+      eventId?: string;
       attempt?: number;
       durationMs?: number;
       statusCode?: number;
@@ -89,6 +91,8 @@ function sanitize(input: PilotDiagnostic): StoredDiagnostic | undefined {
     if (typeof input.traceId === 'string' && traceId.test(input.traceId))
       fields.traceId = input.traceId;
   } else {
+    if (typeof input.eventId === 'string' && uuid.test(input.eventId))
+      fields.eventId = input.eventId;
     if (input.source === 'worker' && input.job && jobs.includes(input.job))
       fields.job = input.job;
     for (const key of ['attempt', 'durationMs', 'statusCode'] as const) {

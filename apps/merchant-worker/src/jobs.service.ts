@@ -270,6 +270,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
         source: 'worker',
         event: 'worker.job.started',
         job: 'notification',
+        eventId: event.event_id,
         attempt: event.attempt_count,
       });
     } catch {
@@ -290,6 +291,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
             source: 'worker',
             event: 'worker.job.completed',
             job: 'notification',
+            eventId: event.event_id,
             attempt: event.attempt_count,
             durationMs: Math.round(performance.now() - started),
           });
@@ -302,6 +304,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
             source: 'worker',
             event: 'worker.job.failed',
             job: 'notification',
+            eventId: event.event_id,
             attempt: event.attempt_count,
             durationMs: Math.round(performance.now() - started),
           });
@@ -316,6 +319,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
           source: 'worker',
           event: 'worker.job.failed',
           job: 'notification',
+          eventId: event.event_id,
           attempt: event.attempt_count,
           durationMs: Math.round(performance.now() - started),
         });

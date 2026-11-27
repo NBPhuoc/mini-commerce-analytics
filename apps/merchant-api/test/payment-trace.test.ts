@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { recordPilotDiagnostic } from '@mec/config';
+import * as config from '@mec/config';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { storedSpanContext } from '../src/telemetry.js';
 import {
   createWebhookSignature,
@@ -6,6 +8,17 @@ import {
   verifyWebhookSignature,
   verifyWebhookTraceSignature,
 } from '../src/modules/mock-payment-gateway/mock-payment-signature.js';
+import { MockPaymentDispatcher } from '../src/modules/mock-payment-gateway/mock-payment-dispatcher.js';
+
+vi.mock('@mec/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof config>()),
+  recordPilotDiagnostic: vi.fn(),
+}));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
 
 const parent = '00-0123456789abcdef0123456789abcdef-0123456789abcdef-01';
 const secret = 'a sufficiently long independent signing secret';
@@ -109,4 +122,39 @@ describe('payment trace context', () => {
       ),
     ).toBe(false);
   });
+});
+
+describe('webhook delivery diagnostics', () => {
+  it.each([
+    { status: 200, event: 'provider.webhook.delivery_succeeded' },
+    { status: 500, event: 'provider.webhook.delivery_failed' },
+    { status: null, event: 'provider.webhook.delivery_failed' },
+  ])(
+    'correlates $event for status $status to the persisted event',
+    async ({ status, event }) => {
+      const eventId = '2aeb34d8-5a17-45ed-81c6-92acaea6766f';
+      const dispatcher = Object.create(MockPaymentDispatcher.prototype) as {
+        config: { url: string; keyId: string; secret: string };
+        send: (delivery: object) => Promise<number | null>;
+      };
+      dispatcher.config = { url: 'http://localhost/', keyId: 'test', secret };
+      const fetchMock = vi.spyOn(globalThis, 'fetch');
+      if (status === null) {
+        fetchMock.mockRejectedValue(new Error('network failure'));
+      } else {
+        fetchMock.mockResolvedValue({ status } as Response);
+      }
+
+      await dispatcher.send({
+        event_id: eventId,
+        payload: '{}',
+        attempts: 2,
+        traceparent: null,
+      });
+
+      expect(recordPilotDiagnostic).toHaveBeenCalledWith(
+        expect.objectContaining({ event, eventId, attempt: 2 }),
+      );
+    },
+  );
 });

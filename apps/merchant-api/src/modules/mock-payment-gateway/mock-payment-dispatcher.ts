@@ -221,6 +221,7 @@ export class MockPaymentDispatcher
                   response.status >= 200 && response.status < 300
                     ? 'provider.webhook.delivery_succeeded'
                     : 'provider.webhook.delivery_failed',
+                eventId: delivery.event_id,
                 attempt: delivery.attempts,
                 statusCode: response.status,
                 durationMs: Math.round(performance.now() - started),
@@ -234,6 +235,7 @@ export class MockPaymentDispatcher
               recordPilotDiagnostic({
                 source: 'provider',
                 event: 'provider.webhook.delivery_failed',
+                eventId: delivery.event_id,
                 attempt: delivery.attempts,
                 durationMs: Math.round(performance.now() - started),
               });
