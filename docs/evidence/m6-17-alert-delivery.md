@@ -270,3 +270,51 @@ and no global cleanup ran. A coordinated retry requires independent resolution
 of the prior uncertain daemon work and a fresh exclusivity check; the retained
 lock must not be treated as permission to take over or clean up that work.
 NFR-06 remains open.
+
+## Coordinated retry after Docker restart · 27 November 2026
+
+The coordinator reported a clean Docker Desktop restart, exit 0, after
+checking that no containers or Aspire sessions were running. The new Docker
+Desktop session was `a10f1bae-c999-4c12-94ba-9a2faebc3499`, reported running;
+the coordinator reported that all seven prior pilot-owned volumes remained.
+This restart ended the previous daemon lifetime. The prior #27 worktree,
+private directory, locks and existing resources were not adopted or removed.
+
+At source commit `7c835a3`, the alert worktree was clean. The pinned Aspire
+CLI reported 13.6.5, Node 24.22.3, pnpm 10.27.0 and Docker server 29.8.2.
+Immediately before launch, Aspire reported `[]`, Docker reported no running
+containers, seven pilot-named volumes and no recovery-named volumes; the
+alert worktree's fixture lock was absent. The process snapshot found no Docker
+CLI, Aspire or dotnet processes. The coordinator supplied the exclusive
+window; these snapshots alone do not enforce daemon-wide exclusion.
+
+One fixture run used `MEC_M6_ALERT_FULL=1`, `MEC_TEST_MEMORY_STORAGE=0` and
+the pinned CLI directory prepended with the Windows path delimiter:
+
+```powershell
+$env:PATH = (Join-Path $env:LOCALAPPDATA "mec-issue27-aspire-13.6.5\bin") + ";" + $env:PATH
+$env:MEC_M6_ALERT_FULL = "1"
+$env:MEC_TEST_MEMORY_STORAGE = "0"
+node tests/integration/m6-alerts/run.mjs
+```
+
+**Failed, exit 1.** The Full graph reported ready after 121.8 seconds. The M3
+cart/quote and order/reservation checks passed. The fixture emitted the
+following structured diagnostic twice; no payment-alert pass or subsequent
+alert-delivery pass was reported:
+
+```text
+M6_ALERT_FAILURE {"stage":"payment exception","category":"error details withheld","frames":[]}
+```
+
+The diagnostic does not establish the underlying error or whether the
+payment injection completed. Output was captured in memory and only fixed
+progress lines and validated structured diagnostics were surfaced; there were
+no other nonempty output lines. No retry was made.
+
+After the fixture returned, Aspire reported no sessions, Docker reported no
+running containers, seven pilot-named volumes and no recovery-named volumes,
+and the alert worktree's lock was absent. Counts do not independently prove
+volume identity or content. No manual cleanup or global prune was performed.
+This failure is not evidence of alert delivery or comprehensive log redaction;
+NFR-06, dashboard/TLS, retention and release acceptance remain open.
