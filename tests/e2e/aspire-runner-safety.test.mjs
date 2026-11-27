@@ -29,10 +29,22 @@ async function fixture(t, scenario) {
   const calls = [];
   let sessionReads = 0;
   let stopped = false;
+  const dockerTimeouts = [];
   const ok = (stdout = '') => ({ status: 0, stdout });
   const failed = () => ({ status: 1, stdout: '' });
   const spawnSync = (executable, args, options) => {
     assert.equal(resolve(options.cwd), root);
+    if (executable === 'docker' && stopped) {
+      dockerTimeouts.push(options.timeout);
+      assert(options.timeout > 0 && options.timeout <= 30_000);
+      if (
+        (scenario === 'docker-ps-timeout' && args[0] === 'ps') ||
+        (scenario === 'docker-ls-timeout' && args[1] === 'ls') ||
+        (scenario === 'docker-rm-timeout' && args[1] === 'rm')
+      ) {
+        return { error: { code: 'ETIMEDOUT' }, status: null };
+      }
+    }
     calls.push([executable, ...args]);
     if (executable === 'aspire' && args[0] === 'ps') {
       sessionReads += 1;
@@ -113,6 +125,7 @@ async function fixture(t, scenario) {
   return {
     error,
     lockPresent: lockContents !== undefined,
+    dockerTimeouts,
     lockContents,
     calls,
   };
@@ -144,6 +157,21 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
         assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
       },
     );
+  }
+  for (const scenario of [
+    'docker-ps-timeout',
+    'docker-ls-timeout',
+    'docker-rm-timeout',
+  ]) {
+    await t.test(`${scenario} retains the lock`, async (t) => {
+      const result = await fixture(t, scenario);
+      assert(result.error);
+      assert.equal(result.lockPresent, true);
+      assert(result.dockerTimeouts.length > 0);
+      if (scenario !== 'docker-rm-timeout') {
+        assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
+      }
+    });
   }
   await t.test('primary and cleanup failures are both reported', async (t) => {
     const result = await fixture(t, 'both-fail');

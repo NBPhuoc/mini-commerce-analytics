@@ -13,14 +13,33 @@ class FakeChild extends EventEmitter {
   signalCode = null;
   messages = [];
   kills = 0;
+  signals = [];
+  detached = false;
+  unreferenced = false;
+  stdio = [
+    {
+      destroy: () => {
+        this.detached = true;
+      },
+    },
+  ];
+
+  disconnect() {
+    this.connected = false;
+  }
+
+  unref() {
+    this.unreferenced = true;
+  }
 
   send(message, callback) {
     this.messages.push(message);
     callback?.();
   }
 
-  kill() {
+  kill(signal = 'SIGTERM') {
     this.kills += 1;
+    this.signals.push(signal);
     return true;
   }
 
@@ -95,12 +114,25 @@ test('terminates a hung collector and waits for its exit', async () => {
   const child = new FakeChild();
   child.kill = () => {
     child.kills += 1;
-    setImmediate(() => child.exit());
+    child.exit();
     return true;
   };
   await closeProofCollector(child, 10);
   assert.equal(child.kills, 1);
   assert.equal(child.exitCode, 0);
+});
+
+test('escalates to SIGKILL and accepts only confirmed exit', async () => {
+  const child = new FakeChild();
+  child.kill = (signal = 'SIGTERM') => {
+    child.signals.push(signal);
+    if (signal === 'SIGKILL') setImmediate(() => child.exit());
+    return true;
+  };
+  await closeProofCollector(child, 5);
+  assert.deepEqual(child.signals, ['SIGTERM', 'SIGKILL']);
+  assert.equal(child.exitCode, 0);
+  assert.equal(child.unreferenced, false);
 });
 
 test('rejects uncertain termination with a fixed sanitized error', async () => {
@@ -116,8 +148,11 @@ test('rejects uncertain termination with a fixed sanitized error', async () => {
     await assert.rejects(closeProofCollector(child, 5), {
       message: 'Proof collector exit could not be proven',
     });
+    assert.equal(child.connected, false);
+    assert.equal(child.detached, true);
+    assert.equal(child.unreferenced, true);
     assert.equal(child.listenerCount('exit'), 0);
-    assert.equal(child.listenerCount('error'), 0);
+    child.emit('error', new Error('late IPC failure'));
   }
 });
 

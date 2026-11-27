@@ -509,16 +509,18 @@ try {
         assertOwnedSession(sessions(), ownedSession, appHost);
         aspire('stop');
         const cleanupDeadline = Date.now() + 30_000;
+        const dockerCleanup = (...args) => {
+          const remaining = cleanupDeadline - Date.now();
+          assert(remaining > 0, 'Fixture volume cleanup timed out');
+          return run('docker', args, { timeout: remaining });
+        };
         while (
-          run('docker', ['ps', '-aq', '--filter', 'volume=' + volume]).trim() &&
-          Date.now() < cleanupDeadline
+          dockerCleanup('ps', '-aq', '--filter', 'volume=' + volume).trim()
         ) {
-          await delay(500);
+          const remaining = cleanupDeadline - Date.now();
+          assert(remaining > 0, 'Fixture volume cleanup timed out');
+          await delay(Math.min(500, remaining));
         }
-        assert(
-          !run('docker', ['ps', '-aq', '--filter', 'volume=' + volume]).trim(),
-          'Fixture volume is still attached',
-        );
         assert(
           !sessions().some(
             (session) =>
@@ -528,11 +530,11 @@ try {
           'Aspire session remains after stop',
         );
         if (
-          run('docker', ['volume', 'ls', '--format', '{{.Name}}'])
+          dockerCleanup('volume', 'ls', '--format', '{{.Name}}')
             .split(/\r?\n/u)
             .includes(volume)
         ) {
-          run('docker', ['volume', 'rm', volume]);
+          dockerCleanup('volume', 'rm', volume);
         }
       },
     ],

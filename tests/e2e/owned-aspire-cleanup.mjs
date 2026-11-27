@@ -65,13 +65,45 @@ export async function closeProofCollector(child, timeoutMs = 10_000) {
         timeoutMs,
       );
     } catch {
-      if (!exited && !hasExited(child)) {
-        throw new Error('Proof collector exit could not be proven');
+      if (exited || hasExited(child)) return;
+    }
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // A signal alone cannot prove exit.
+    }
+    if (exited || hasExited(child)) return;
+    try {
+      await boundedCleanup(
+        () => exit,
+        'Proof collector forced termination',
+        timeoutMs,
+      );
+    } catch {
+      if (exited || hasExited(child)) return;
+      // Do not keep the runner alive on handles belonging to an uncertain child.
+      try {
+        if (child.connected) child.disconnect();
+      } catch {
+        // Keep the lock even if the channel cannot be disconnected.
       }
+      for (const stream of child.stdio ?? []) {
+        try {
+          stream?.destroy();
+        } catch {
+          // Continue detaching the remaining handles.
+        }
+      }
+      try {
+        child.unref();
+      } catch {
+        // Exit remains unproven even if unref fails.
+      }
+      throw new Error('Proof collector exit could not be proven');
     }
   } finally {
     child.off('exit', onExit);
-    child.off('error', onError);
+    if (exited || hasExited(child)) child.off('error', onError);
   }
 }
 

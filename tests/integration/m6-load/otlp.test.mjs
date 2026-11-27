@@ -17,20 +17,49 @@ async function makeCollector() {
   return collector;
 }
 
-test('collector can close a stalled owned request during cleanup', async () => {
-  const collector = await makeCollector();
-  const address = new URL(collector.origin);
-  const socket = connect(Number(address.port), address.hostname);
-  socket.on('error', () => {});
-  await once(socket, 'connect');
-  socket.write(
-    'POST /v1/traces HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\n{',
-  );
-  const closing = collector.close();
-  collector.closeConnections();
-  await closing;
-  socket.destroy();
-});
+test(
+  'collector waits for an authenticated stalled request until connections close',
+  { timeout: 2_000 },
+  async (t) => {
+    const collector = await makeCollector();
+    t.after(() => collector.closeConnections());
+    const address = new URL(collector.origin);
+    const socket = connect(Number(address.port), address.hostname);
+    t.after(() => socket.destroy());
+    socket.on('error', () => {});
+    await once(socket, 'connect');
+    socket.write(
+      `POST /v1/traces HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ${token}\r\nExpect: 100-continue\r\nContent-Length: 100\r\n\r\n{`,
+    );
+    const [response] = await once(socket, 'data');
+    assert.equal(response.toString(), 'HTTP/1.1 100 Continue\r\n\r\n');
+    let laterResponse = '';
+    socket.on('data', (chunk) => {
+      laterResponse += chunk.toString();
+    });
+    let closed = false;
+    const closing = collector.close().then(() => {
+      closed = true;
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(
+        closed,
+        false,
+        'active authenticated request must block close',
+      );
+      assert.equal(
+        laterResponse,
+        '',
+        'authenticated request must not be rejected',
+      );
+    } finally {
+      collector.closeConnections();
+    }
+    await closing;
+    assert.equal(closed, true);
+  },
+);
 
 function span(
   traceId,
