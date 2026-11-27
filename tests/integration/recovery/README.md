@@ -4,7 +4,8 @@
 
 Reset Docker failures report a fixed operation and substage with an exit status,
 timeout, signal termination, or spawn-error classification. PostgreSQL readiness
-retains its retries and reports the final probe classification on timeout.
+retries an authenticated SQL query over container loopback TCP, avoiding the
+socket-only initialization server, and reports the final classification on timeout.
 Command arguments and Docker stderr are not included. These diagnostics do not
 establish the cause of a failure.
 

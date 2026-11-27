@@ -8,10 +8,12 @@ let failure;
 let owner;
 let removed;
 let readinessAttempts;
+let startupTransition = false;
+let operations;
 
 mock.module('node:child_process', {
   exports: {
-    spawnSync(command, args) {
+    spawnSync(command, args, settings) {
       assert.equal(command, 'docker');
       if (args[0] === 'run') {
         owner = args
@@ -30,13 +32,28 @@ mock.module('node:child_process', {
       const operation = args.find((arg) =>
         ['pg_isready', 'createdb', 'psql', 'dropdb'].includes(arg),
       );
-      if (operation === 'pg_isready') readinessAttempts++;
-      const step =
-        operation === 'psql' && args.some((arg) => arg.includes('CREATE TABLE'))
+      const readiness = operation === 'psql' && args.includes('SELECT 1');
+      if (readiness) readinessAttempts++;
+      const step = readiness
+        ? 'readiness'
+        : operation === 'psql' &&
+            args.some((arg) => arg.includes('CREATE TABLE'))
           ? 'create-table'
           : operation === 'psql'
             ? 'verify'
             : operation;
+      if (startupTransition) {
+        operations.push(step);
+        if (operation === 'pg_isready') return { status: 0 };
+        if (readiness) {
+          assert.equal(args[args.indexOf('-h') + 1], '127.0.0.1');
+          assert.equal(settings.env.PGPASSWORD, settings.env.POSTGRES_PASSWORD);
+          assert.ok(args.includes('-w'));
+          return { status: readinessAttempts < 3 ? 2 : 0 };
+        }
+        if (readinessAttempts < 3 && step === 'create-table')
+          return { status: 2 };
+      }
       if (step === failure.step)
         return typeof failure.result === 'function'
           ? failure.result()
@@ -108,7 +125,7 @@ test('readiness retries and reports only its final safe classification before ow
       readinessAttempts = 0;
       removed = undefined;
       failure = {
-        step: 'pg_isready',
+        step: 'readiness',
         result: () =>
           readinessAttempts < 80
             ? { status: 1, stderr: secret }
@@ -127,6 +144,36 @@ test('readiness retries and reports only its final safe classification before ow
       assert.equal(removed, id);
     }
   } finally {
+    timer.mock.restore();
+    log.mock.restore();
+  }
+});
+
+test('reset waits for final TCP SQL server through temporary socket startup and shutdown', async () => {
+  const log = mock.method(console, 'log', () => {});
+  const timer = mock.method(globalThis, 'setTimeout', (callback) => {
+    queueMicrotask(callback);
+  });
+  try {
+    startupTransition = true;
+    readinessAttempts = 0;
+    operations = [];
+    failure = {};
+    removed = undefined;
+    await resetFixture(options);
+    assert.deepEqual(operations, [
+      'readiness',
+      'readiness',
+      'readiness',
+      'createdb',
+      'create-table',
+      'dropdb',
+      'verify',
+    ]);
+    cleanup();
+    assert.equal(removed, id);
+  } finally {
+    startupTransition = false;
     timer.mock.restore();
     log.mock.restore();
   }

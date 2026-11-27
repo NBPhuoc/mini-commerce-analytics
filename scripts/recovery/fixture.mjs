@@ -123,10 +123,28 @@ async function postgresReady(id) {
   for (let n = 0; n < 80; n++) {
     lastResult = spawnSync(
       'docker',
-      ['exec', id, 'pg_isready', '-U', 'postgres'],
-      { timeout: 5000 },
+      [
+        'exec',
+        '-e',
+        'PGPASSWORD',
+        id,
+        'psql',
+        '-X',
+        '-w',
+        '-h',
+        '127.0.0.1',
+        '-U',
+        'postgres',
+        '-d',
+        'postgres',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-c',
+        'SELECT 1',
+      ],
+      { env: { ...env, PGPASSWORD: env.POSTGRES_PASSWORD }, timeout: 5000 },
     );
-    if (lastResult.status === 0) return;
+    if (!lastResult.error && lastResult.status === 0) return;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(
