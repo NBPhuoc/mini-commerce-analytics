@@ -274,7 +274,7 @@ try {
       'Full dashboard is missing expected trace spans',
     );
     console.log(
-      'PASS Full dashboard receives API, signed callback, worker and Dagster spans',
+      'PASS Full dashboard receives candidate API, worker and Dagster spans (identity linkage not verified)',
     );
   }
   if (suite === 'm4-browser') {
