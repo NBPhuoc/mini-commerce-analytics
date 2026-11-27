@@ -24,7 +24,9 @@ def test_pipeline_failure_is_safe_and_correlated(monkeypatch):
     assert not result.success
     assert seen["run_id"] == result.run_id
     messages = [record.user_message for record in records]
-    signal = next(json.loads(message) for message in messages if '"event": "pipeline_failure"' in message)
+    signal = next(
+        json.loads(message) for message in messages if '"event": "pipeline_failure"' in message
+    )
     assert signal == {
         "event": "pipeline_failure",
         "severity": "error",
@@ -32,16 +34,22 @@ def test_pipeline_failure_is_safe_and_correlated(monkeypatch):
         "run_id": result.run_id,
         "action": "inspect_pipeline_run",
     }
-    assert all("customer@example.test" not in message and "https://example.test" not in message
-               and "secret" not in message for message in messages)
+    assert all(
+        "customer@example.test" not in message
+        and "https://example.test" not in message
+        and "secret" not in message
+        for message in messages
+    )
 
 
 @pytest.mark.parametrize(
     ("row", "expected"),
-    [((False, "run_active", "12345678-1234-1234-1234-123456789abc"), None),
-     ((True, "run_previous", "12345678-1234-1234-1234-123456789abc"), "publication_stale"),
-     ((True, "run_legacy", None), "publication_stale"),
-     ((True, None, None), "no_publication")],
+    [
+        ((False, "run_active", "12345678-1234-1234-1234-123456789abc"), None),
+        ((True, "run_previous", "12345678-1234-1234-1234-123456789abc"), "publication_stale"),
+        ((True, "run_legacy", None), "publication_stale"),
+        ((True, None, None), "no_publication"),
+    ],
 )
 def test_freshness_sensor_reports_stale_and_missing_publication(monkeypatch, row, expected):
     class Connection:
@@ -59,7 +67,9 @@ def test_freshness_sensor_reports_stale_and_missing_publication(monkeypatch, row
             return row
 
     monkeypatch.setenv("MEC_ANALYTICS_PUBLISHER_DSN", "not-logged")
-    monkeypatch.setattr(pipeline_definitions.psycopg, "connect", lambda *args, **kwargs: Connection())
+    monkeypatch.setattr(
+        pipeline_definitions.psycopg, "connect", lambda *args, **kwargs: Connection()
+    )
     with build_sensor_context() as context:
         with patch.object(context.log, "error") as error:
             pipeline_definitions.operational_pipeline_freshness(context)
@@ -92,7 +102,9 @@ def test_freshness_sensor_deduplicates_until_recovery(monkeypatch):
             return (True, None, None)
 
     monkeypatch.setenv("MEC_ANALYTICS_PUBLISHER_DSN", "not-logged")
-    monkeypatch.setattr(pipeline_definitions.psycopg, "connect", lambda *args, **kwargs: Connection())
+    monkeypatch.setattr(
+        pipeline_definitions.psycopg, "connect", lambda *args, **kwargs: Connection()
+    )
     with build_sensor_context(cursor="no_publication") as context:
         with patch.object(context.log, "error") as error:
             pipeline_definitions.operational_pipeline_freshness(context)

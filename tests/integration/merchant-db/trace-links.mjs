@@ -144,7 +144,12 @@ try {
     { revision: '3', traceparent: trace },
   ]);
   assert.equal(
-    (await admin.query('SELECT traceparent FROM merchant.business_events WHERE order_id = $1', [ids[1]])).rows[0].traceparent,
+    (
+      await admin.query(
+        'SELECT traceparent FROM merchant.business_events WHERE order_id = $1',
+        [ids[1]],
+      )
+    ).rows[0].traceparent,
     null,
   );
   assert.deepEqual(await links(3, 4, 100), []);

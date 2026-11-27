@@ -49,7 +49,16 @@ def test_daily_controls_detect_moved_money_despite_matching_global_totals():
         "2026-11-26": {"count": 1, "amount_vnd": 100},
         "2026-11-27": {"count": 1, "amount_vnd": 200},
     }
-    rows = [[], [], [], [], [(date(2026, 11, 26), 1, 200), (date(2026, 11, 27), 1, 100)], [], [], []]
+    rows = [
+        [],
+        [],
+        [],
+        [],
+        [(date(2026, 11, 26), 1, 200), (date(2026, 11, 27), 1, 100)],
+        [],
+        [],
+        [],
+    ]
     comparisons = _daily_comparisons(CandidateConnection(rows), "candidate_run_test", controls)
     assert {item.name: item.difference for item in comparisons if item.difference} == {
         "day.receipts.2026-11-26.amount_vnd": -100,
@@ -86,7 +95,12 @@ def test_telemetry_runs_only_after_success_and_publisher_exit(monkeypatch):
         yield
         events.append("lease-released")
 
-    for name in ("MEC_MERCHANT_EXTRACT_DSN", "MEC_ANALYTICS_DBT_DSN", "MEC_ANALYTICS_PUBLISHER_DSN", "MEC_CUSTOMER_HMAC_KEY"):
+    for name in (
+        "MEC_MERCHANT_EXTRACT_DSN",
+        "MEC_ANALYTICS_DBT_DSN",
+        "MEC_ANALYTICS_PUBLISHER_DSN",
+        "MEC_CUSTOMER_HMAC_KEY",
+    ):
         monkeypatch.setenv(name, name)
     monkeypatch.setattr(pipeline.psycopg, "connect", lambda dsn, **kwargs: Connection(dsn))
     monkeypatch.setattr(pipeline, "publication_lease", lease)
@@ -97,7 +111,9 @@ def test_telemetry_runs_only_after_success_and_publisher_exit(monkeypatch):
     monkeypatch.setattr(pipeline, "_comparisons", lambda *args: [])
     monkeypatch.setattr(pipeline, "_daily_comparisons", lambda *args: [])
     monkeypatch.setattr(pipeline, "VIEWS", {})
-    monkeypatch.setattr(pipeline, "publish", lambda *args, **kwargs: SimpleNamespace(version="durable"))
+    monkeypatch.setattr(
+        pipeline, "publish", lambda *args, **kwargs: SimpleNamespace(version="durable")
+    )
 
     def emit(actual_snapshot, run_id):
         assert actual_snapshot is snapshot
@@ -110,6 +126,7 @@ def test_telemetry_runs_only_after_success_and_publisher_exit(monkeypatch):
     assert events[-1] == "telemetry"
 
     events.clear()
+
     def fail_publish(*args, **kwargs):
         raise ValueError("publication failed")
 

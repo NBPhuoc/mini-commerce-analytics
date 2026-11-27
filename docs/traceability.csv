@@ -535,7 +535,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,A07,,AX-10,M1–6,integration,tests/integration/m3-order-placement/notification.mjs,passed,docs/evidence/m6.md,Actual worker under restricted role records one UNKNOWN after lost SMTP acknowledgement and duplicate outbox delivery.
 NFR-01,,S06,,NFR-01,M6,manual,,planned,,
 NFR-02,,S06,,NFR-02,M6,manual,,planned,,
-NFR-03,,S06,,NFR-03,M6,integration,tests/integration/m6-load/full.mjs,passed,docs/evidence/m6-load-catalog-indexed.json,Thresholds met on the memory-backed Full diagnostic. Standard persistent Full rerun remains open.
+NFR-03,,S06,,NFR-03,M6,integration,tests/integration/m6-load/full.mjs,passed,docs/evidence/m6-load-persistent.json,"Standard persistent Full met load thresholds: 10k SKUs/Customers and 100k starting orders; 30 users for 900s; 185777 selected/185727 completed, 20 HTTP 5xx and 30 deadline cancellations, 0.010767% internal error rate, zero correctness/reconciliation errors, 154.0133 ms server read p95, 203.1268 ms order-creation p95, overlapping Dagster and matching 118564-order publication. Does not establish clean-checkout setup."
 NFR-04,,S06,,NFR-04,M6,integration,tests/integration/aspire-recovery/run.mjs,passed,docs/evidence/m6.md,Standard persistent Full RTO 167.866 seconds and fixture RPO upper bound 69.744 seconds. Independent rollback matched business and media.
 NFR-05,,S06,,NFR-05,M6,e2e,tests/e2e/m3/cart.mjs,passed,docs/tasks/m6-accessibility.md,
 NFR-06,,S06,,NFR-06,M6,manual,,planned,,
