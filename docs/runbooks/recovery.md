@@ -34,3 +34,30 @@ During restore the target's Dagster processes and Metabase are stopped. After th
 The source capture stops the fixture's merchant worker and API, Dagster daemon, web and code containers, and Metabase. It checks the owned Aspire session and container identities, waits for database clients to drain, captures the business snapshot, database dumps and private objects, then checks the stopped resources and database clients again. PostgreSQL and RustFS stay available. It resumes the attempted resources and requires the graph to become ready; a failed capture or resume fails the drill. The relay remains held for the pending signed event.
 
 The coordination applies to the dedicated synthetic graph. Pilot scheduling and retention require separate evidence. Fixture RPO is the conservative interval from before capture to the simulated incident. RTO runs from the incident to verified target readiness. Independent rollback and cleanup follow the measurement.
+
+## Pilot diagnostics
+
+The isolated pilot creates a separate, owned SQLite diagnostics store next to
+its archive directory and prints its absolute path. API payment signals, worker
+jobs and mock-provider webhook deliveries write only allowlisted metadata; raw
+callbacks, credentials, error text and customer details are not stored there.
+The pilot supervisor purges records strictly older than 30 days immediately
+and hourly, independently of backup success. Purge failures are reported to
+stderr and retried; monitor the supervisor. The `--once` mode purges once and
+is not a retention schedule.
+
+To continue retention after restarting the pilot, pass the printed path with
+`--diagnostics-db <absolute-path>`. Only a previously provisioned store is
+accepted; do not point it at business databases. Keep the pilot supervisor
+running while its diagnostic data exists, including after a restart. The
+diagnostics store is separate from backups and business audit, receipt, event
+and ledger history; its purge does not delete those records.
+
+Recording is best-effort: a storage error or lock timeout drops that diagnostic
+without changing the business result. SQLite calls are synchronous and can
+delay a request under contention. Monitor storage health; this store is not a
+durable business-event journal.
+
+This schedule does not manage Aspire, container runtime, telemetry collector,
+or operating-system log retention. Configure and monitor those external sinks
+separately, with the same redaction and 30-day policy, before pilot release.

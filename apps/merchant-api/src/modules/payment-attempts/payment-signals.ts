@@ -1,3 +1,4 @@
+import { recordPilotDiagnostic } from '@mec/config';
 import { isSpanContextValid, trace } from '@opentelemetry/api';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -18,6 +19,11 @@ export function paymentSignal(
     ...(attemptId && uuid.test(attemptId) ? { attemptId } : {}),
     ...(span && isSpanContextValid(span) ? { traceId: span.traceId } : {}),
   };
+  try {
+    recordPilotDiagnostic({ source: 'application', ...fields });
+  } catch {
+    // Diagnostics must not change the request outcome.
+  }
   // Logging must not change the request outcome.
   try {
     console.warn(JSON.stringify(fields));

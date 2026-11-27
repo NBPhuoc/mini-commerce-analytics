@@ -1,3 +1,4 @@
+import { recordPilotDiagnostic } from '@mec/config';
 import {
   Injectable,
   OnApplicationShutdown,
@@ -25,6 +26,7 @@ type Delivery = {
   order_id: string;
   occurred_at: Date;
   lease_id: string;
+  attempt_count: number;
   traceparent: string | null;
 };
 type NotificationData = {
@@ -207,7 +209,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
           attempt_count = d.attempt_count + 1, updated_at = statement_timestamp()
       FROM candidate c, merchant.business_events e
       WHERE d.event_id = c.event_id AND e.id = d.event_id
-      RETURNING e.id AS event_id, e.event_type, e.order_id, e.occurred_at, d.lease_id, e.traceparent`,
+      RETURNING e.id AS event_id, e.event_type, e.order_id, e.occurred_at, d.lease_id, e.traceparent, d.attempt_count`,
       [eventId],
     );
     const event = claimed.rows[0];
@@ -243,6 +245,17 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
 
   private async processClaimedNotification(event: Delivery): Promise<void> {
     if (!this.pool) return;
+    const started = performance.now();
+    try {
+      recordPilotDiagnostic({
+        source: 'worker',
+        event: 'worker.job.started',
+        job: 'notification',
+        attempt: event.attempt_count,
+      });
+    } catch {
+      // Diagnostics must not affect delivery.
+    }
     try {
       const complete = await this.processNotification(event);
       if (complete) {
@@ -253,10 +266,43 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
            WHERE event_id = $1 AND status = 'PENDING' AND lease_id = $2`,
           [event.event_id, event.lease_id],
         );
+        try {
+          recordPilotDiagnostic({
+            source: 'worker',
+            event: 'worker.job.completed',
+            job: 'notification',
+            attempt: event.attempt_count,
+            durationMs: Math.round(performance.now() - started),
+          });
+        } catch {
+          // Diagnostics must not affect delivery.
+        }
       } else {
+        try {
+          recordPilotDiagnostic({
+            source: 'worker',
+            event: 'worker.job.failed',
+            job: 'notification',
+            attempt: event.attempt_count,
+            durationMs: Math.round(performance.now() - started),
+          });
+        } catch {
+          // Diagnostics must not affect delivery.
+        }
         await this.retryDelivery(event);
       }
     } catch {
+      try {
+        recordPilotDiagnostic({
+          source: 'worker',
+          event: 'worker.job.failed',
+          job: 'notification',
+          attempt: event.attempt_count,
+          durationMs: Math.round(performance.now() - started),
+        });
+      } catch {
+        // Diagnostics must not affect delivery.
+      }
       await this.retryDelivery(event);
     }
   }
@@ -370,6 +416,18 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private async pollApiJob(path: string): Promise<void> {
     if (this.apiPolling.has(path)) return;
     this.apiPolling.add(path);
+    const job =
+      path === '/internal/v1/orders/jobs/expiry' ? 'expiry' : 'reconciliation';
+    const started = performance.now();
+    try {
+      recordPilotDiagnostic({
+        source: 'worker',
+        event: 'worker.job.started',
+        job,
+      });
+    } catch {
+      // Diagnostics must not affect the job.
+    }
     try {
       const response = await fetch(new URL(path, this.apiBase), {
         method: 'POST',
@@ -382,7 +440,28 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
         redirect: 'error',
       });
       await response.body?.cancel();
+      try {
+        recordPilotDiagnostic({
+          source: 'worker',
+          event: response.ok ? 'worker.job.completed' : 'worker.job.failed',
+          job,
+          durationMs: Math.round(performance.now() - started),
+          ...(!response.ok ? { statusCode: response.status } : {}),
+        });
+      } catch {
+        // Diagnostics must not affect the job.
+      }
     } catch {
+      try {
+        recordPilotDiagnostic({
+          source: 'worker',
+          event: 'worker.job.failed',
+          job,
+          durationMs: Math.round(performance.now() - started),
+        });
+      } catch {
+        // Diagnostics must not affect the job.
+      }
       // The next poll resumes from the database.
     } finally {
       this.apiPolling.delete(path);

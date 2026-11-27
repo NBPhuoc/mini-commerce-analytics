@@ -12,6 +12,11 @@ import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
+  createPilotDiagnostics,
+  openPilotDiagnostics,
+  purgePilotDiagnostics,
+} from '../../packages/config/dist/index.js';
+import {
   catalogProductMedia,
   seedBusiness,
 } from '../../tests/integration/aspire-recovery/business.mjs';
@@ -27,10 +32,12 @@ import {
   seedStorage,
 } from '../../tests/integration/aspire-recovery/storage.mjs';
 import { runPilotDay, supervisePilot } from './schedule.mjs';
+import { superviseDiagnostics } from './diagnostic-schedule.mjs';
 
 const { values } = parseArgs({
   options: {
     'isolated-pilot': { type: 'boolean' },
+    'diagnostics-db': { type: 'string' },
     'archive-parent': { type: 'string' },
     once: { type: 'boolean' },
   },
@@ -80,7 +87,22 @@ try {
     flag: 'wx',
     mode: 0o600,
   });
-  run = createRun({ adminPassword });
+  let diagnostics;
+  if (values['diagnostics-db']) {
+    assert(
+      isAbsolute(values['diagnostics-db']),
+      'absolute --diagnostics-db required',
+    );
+    diagnostics = values['diagnostics-db'];
+    openPilotDiagnostics(diagnostics);
+  } else {
+    const diagnosticsDirectory = await realpath(
+      await mkdtemp(join(parent, 'mec-pilot-diagnostics-')),
+    );
+    diagnostics = join(diagnosticsDirectory, 'diagnostics.sqlite');
+    createPilotDiagnostics(diagnostics);
+  }
+  run = createRun({ adminPassword, diagnostics });
   const context = await run.start();
   await seedPostgres(context, owner);
   await seedStorage(context, owner);
@@ -106,23 +128,36 @@ try {
     });
   const schedule = { directory, owner, capture };
   console.log(`Pilot archives ${directory}`);
+  console.log(`Pilot diagnostics ${diagnostics}`);
   console.log(`Pilot Storefront ${context.urls.storefront}`);
   console.log(`Pilot Admin ${context.urls.admin}`);
   if (values.once) {
+    purgePilotDiagnostics(diagnostics);
     const result = await runPilotDay(schedule);
     assert.equal(result.status, 'success');
     console.log(`PASS pilot durable archive ${result.day}`);
   } else {
-    await supervisePilot({
-      ...schedule,
-      signal: stop.signal,
-      onError: () =>
-        console.error(
-          'Pilot backup failed. Inspect the owned pilot and archive directory.',
-        ),
-    });
+    await Promise.all([
+      supervisePilot({
+        ...schedule,
+        signal: stop.signal,
+        onError: () =>
+          console.error(
+            'Pilot backup failed. Inspect the owned pilot and archive directory.',
+          ),
+      }),
+      superviseDiagnostics({
+        purge: () => purgePilotDiagnostics(diagnostics),
+        signal: stop.signal,
+        onError: () =>
+          console.error(
+            'Pilot diagnostics purge failed. Inspect the owned diagnostics store.',
+          ),
+      }),
+    ]);
   }
 } finally {
+  stop.abort();
   process.removeListener('SIGINT', requestStop);
   process.removeListener('SIGTERM', requestStop);
   try {
