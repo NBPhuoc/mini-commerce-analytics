@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api';
 import type { Pool } from 'pg';
+import { activeTraceparent } from '../../telemetry.js';
 import { MockPaymentGatewayDatabase } from './mock-payment-gateway.database.js';
 import { createWebhookSignature } from './mock-payment-signature.js';
 
@@ -179,10 +180,7 @@ export class MockPaymentDispatcher
         parentContext,
         async (span) => {
           try {
-            const current = span.spanContext();
-            const traceparent = trace.isSpanContextValid(current)
-              ? `00-${current.traceId}-${current.spanId}-${(current.traceFlags & 0xff).toString(16).padStart(2, '0')}`
-              : null;
+            const traceparent = activeTraceparent();
             const response = await fetch(config.url, {
               method: 'POST',
               redirect: 'manual',

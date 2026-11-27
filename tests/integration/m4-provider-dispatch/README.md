@@ -18,4 +18,4 @@ Set all three values to enable dispatch; if any are absent/invalid, the dispatch
 - `MOCK_WEBHOOK_KEY_ID`: safe key identifier sent as `X-Mock-Key-Id`.
 - `MOCK_WEBHOOK_SIGNING_SECRET`: at least 32 characters; environment-managed, never logged or returned.
 
-`MockPaymentDispatcher` is a Nest lifecycle provider: its `onModuleInit()` starts the durable DB poller and `onApplicationShutdown()` stops it. Register it in `MockPaymentGatewayModule`'s `providers` for runtime startup. The assigned ownership scope permits only new `*dispatch*`/`*signature*` source files and this test directory, so that existing module registration is intentionally left to integration; without provider registration the dispatcher does not run.
+`MockPaymentGatewayModule` registers `MockPaymentDispatcher`. Nest starts its durable database poller during module initialization and stops it during shutdown.
