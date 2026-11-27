@@ -53,11 +53,28 @@ running while its diagnostic data exists, including after a restart. The
 diagnostics store is separate from backups and business audit, receipt, event
 and ledger history; its purge does not delete those records.
 
-Recording is best-effort: a storage error or lock timeout drops that diagnostic
-without changing the business result. SQLite calls are synchronous and can
-delay a request under contention. Monitor storage health; this store is not a
-durable business-event journal.
+Recording is best-effort. Each process queues up to 1,024 events and writes on a
+worker thread; SQLite lock waits do not block the API or worker event loop. A
+drop emits `Pilot diagnostics event dropped` at most once per process, without
+event data or paths. Monitor stderr and storage health. Normal process exit
+waits for pending writes; a crash or forced termination can lose them. This
+store is not a durable business-event journal.
+
+On Windows, PowerShell must be available. The diagnostics parent must be owned
+by the current account and have a protected ACL granting access only to that
+account, LocalSystem and Builtin Administrators; database, owner marker and
+journal files must meet the same ownership and access requirements. Provision
+the archive parent with inheritable ACLs for those principals before starting
+the pilot. On POSIX the parent must be owned by the current user and not
+group- or world-writable; the store and sidecars must be private.
 
 This schedule does not manage Aspire, container runtime, telemetry collector,
 or operating-system log retention. Configure and monitor those external sinks
 separately, with the same redaction and 30-day policy, before pilot release.
+
+Full O-11 coverage is not established by this store. Payment signals also go to
+API stderr, inventory invariant signals go to API stderr, and Dagster stores
+pipeline logs separately. Aspire, container and OS logs, Dagster storage, and
+OTLP destinations need independently verified redaction, access controls and
+30-day retention. The SQLite purge does not inspect or purge those sinks. Keep
+business audit, receipt, event and ledger history for the demo dataset lifetime.

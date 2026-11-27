@@ -32,7 +32,7 @@ import {
   seedStorage,
 } from '../../tests/integration/aspire-recovery/storage.mjs';
 import { runPilotDay, supervisePilot } from './schedule.mjs';
-import { superviseDiagnostics } from './diagnostic-schedule.mjs';
+import { withDiagnosticsSupervisor } from './diagnostic-schedule.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -102,68 +102,79 @@ try {
     diagnostics = join(diagnosticsDirectory, 'diagnostics.sqlite');
     createPilotDiagnostics(diagnostics);
   }
-  run = createRun({ adminPassword, diagnostics });
-  const context = await run.start();
-  await seedPostgres(context, owner);
-  await seedStorage(context, owner);
-  await seedBusiness(context);
-  const services = await seedServices(
-    context,
-    owner,
-    randomBytes(32).toString('hex'),
-  );
-  const capture = () =>
-    context.captureWithWritersStopped(async () => {
-      const files = await backupPostgres(context);
-      const object = await backupStorage(context, owner);
-      const productMedia = [];
-      for (const media of await catalogProductMedia(context))
-        productMedia.push(await backupProductMedia(context, media));
-      return {
-        marker: owner,
-        files: { ...files, object },
-        serviceEvidence: services,
-        productMedia,
-      };
-    });
-  const schedule = { directory, owner, capture };
-  console.log(`Pilot archives ${directory}`);
   console.log(`Pilot diagnostics ${diagnostics}`);
-  console.log(`Pilot Storefront ${context.urls.storefront}`);
-  console.log(`Pilot Admin ${context.urls.admin}`);
-  if (values.once) {
-    purgePilotDiagnostics(diagnostics);
-    const result = await runPilotDay(schedule);
-    assert.equal(result.status, 'success');
-    console.log(`PASS pilot durable archive ${result.day}`);
-  } else {
-    await Promise.all([
-      supervisePilot({
-        ...schedule,
-        signal: stop.signal,
-        onError: () =>
-          console.error(
-            'Pilot backup failed. Inspect the owned pilot and archive directory.',
-          ),
-      }),
-      superviseDiagnostics({
-        purge: () => purgePilotDiagnostics(diagnostics),
-        signal: stop.signal,
-        onError: () =>
-          console.error(
-            'Pilot diagnostics purge failed. Inspect the owned diagnostics store.',
-          ),
-      }),
-    ]);
-  }
+  await withDiagnosticsSupervisor(
+    {
+      controller: stop,
+      purge: () => purgePilotDiagnostics(diagnostics),
+      onError: () =>
+        console.error(
+          'Pilot diagnostics purge failed. Inspect the owned diagnostics store.',
+        ),
+    },
+    async () => {
+      run = createRun({ adminPassword, diagnostics });
+      stop.signal.throwIfAborted();
+      const context = await run.start();
+      stop.signal.throwIfAborted();
+      await seedPostgres(context, owner);
+      stop.signal.throwIfAborted();
+      await seedStorage(context, owner);
+      stop.signal.throwIfAborted();
+      await seedBusiness(context);
+      stop.signal.throwIfAborted();
+      const services = await seedServices(
+        context,
+        owner,
+        randomBytes(32).toString('hex'),
+      );
+      stop.signal.throwIfAborted();
+      const capture = () =>
+        context.captureWithWritersStopped(async () => {
+          const files = await backupPostgres(context);
+          const object = await backupStorage(context, owner);
+          const productMedia = [];
+          for (const media of await catalogProductMedia(context))
+            productMedia.push(await backupProductMedia(context, media));
+          return {
+            marker: owner,
+            files: { ...files, object },
+            serviceEvidence: services,
+            productMedia,
+          };
+        });
+      const schedule = { directory, owner, capture };
+      console.log(`Pilot archives ${directory}`);
+      console.log(`Pilot Storefront ${context.urls.storefront}`);
+      console.log(`Pilot Admin ${context.urls.admin}`);
+      if (values.once) {
+        const result = await runPilotDay(schedule);
+        stop.signal.throwIfAborted();
+        assert.equal(result.status, 'success');
+        console.log(`PASS pilot durable archive ${result.day}`);
+      } else {
+        await supervisePilot({
+          ...schedule,
+          signal: stop.signal,
+          onError: () =>
+            console.error(
+              'Pilot backup failed. Inspect the owned pilot and archive directory.',
+            ),
+        });
+      }
+    },
+  );
 } finally {
   stop.abort();
-  process.removeListener('SIGINT', requestStop);
-  process.removeListener('SIGTERM', requestStop);
   try {
-    await run?.cleanup();
+    try {
+      await run?.cleanup();
+    } finally {
+      await lock.close();
+      await unlink(lockPath);
+    }
   } finally {
-    await lock.close();
-    await unlink(lockPath);
+    process.removeListener('SIGINT', requestStop);
+    process.removeListener('SIGTERM', requestStop);
   }
 }

@@ -32,3 +32,28 @@ export async function superviseDiagnostics({
     }
   }
 }
+
+// Keep retention alive while startup or the pilot is running, and join it on
+// every exit path before returning control to the owner of the graph.
+export async function withDiagnosticsSupervisor(
+  { controller, purge, onError },
+  run,
+) {
+  let failure;
+  const supervision = superviseDiagnostics({
+    purge,
+    onError,
+    signal: controller.signal,
+  }).catch((error) => {
+    failure = error;
+    controller.abort(error);
+  });
+  try {
+    controller.signal.throwIfAborted();
+    return await run();
+  } finally {
+    controller.abort();
+    await supervision;
+    if (failure) throw failure;
+  }
+}
