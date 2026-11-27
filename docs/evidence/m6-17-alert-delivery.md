@@ -337,3 +337,50 @@ arbitrary stack paths. Provider restoration retains its own substage; the
 original failure is reported before restoration. The existing cleanup and
 ownership checks are unchanged. No live alert or redaction claim follows from
 these changes.
+
+## Coordinated Full alert retry · 28 November 2026
+
+At `7aac444b513a5222bbf71ad7b1cd80692b64b1d2`, the coordinator
+reported that the separate #27 pilot had stopped cleanly after its 65-minute
+test and supplied an exclusive window. Before launch, Aspire 13.6.5 reported
+no sessions, Docker 29.8.2 reported no running containers, and no Aspire,
+Docker CLI or dotnet process appeared in the process snapshot. Node was
+24.22.3 and pnpm was 10.27.0. The alert fixture lock was absent. Ten
+pilot-named volumes and four stopped containers were present; they were not
+inspected internally, adopted or removed.
+
+One isolated synthetic Full fixture was run with the pinned CLI directory
+prepended using the Windows `;` separator:
+
+```powershell
+$env:PATH = (Join-Path $env:LOCALAPPDATA "mec-issue27-aspire-13.6.5\bin") + ";" + $env:PATH
+$env:MEC_M6_ALERT_FULL = "1"
+$env:MEC_TEST_MEMORY_STORAGE = "0"
+node tests/integration/m6-alerts/run.mjs
+```
+
+**Failed, exit 1.** Full reported ready in 69.6 seconds. The M3 cart/quote
+and order/reservation checks passed. No alert-delivery pass was reported.
+The fixture emitted the following diagnostic twice:
+
+```text
+M6_ALERT_FAILURE {"stage":"payment attempt request","category":"type error","frames":[]}
+```
+
+The category does not identify the underlying error or establish whether the
+payment injection completed. The launcher captured output in memory, surfaced
+only fixed progress lines and validated structured diagnostics, and withheld
+zero other nonempty lines. No raw service output, credentials or canaries are
+recorded. No retry was made.
+
+After the fixture returned, Aspire reported no sessions and Docker reported
+no running containers. The same ten pilot-named volume names and four stopped
+container IDs remained present; no recovery-named volume or alert fixture lock
+remained. These observations do not verify volume contents or other worktree
+locks. The fixture performed its own cleanup; no manual or broad cleanup was
+performed. The final process snapshot found no Aspire, Docker CLI or dotnet
+process; the PowerShell postflight command exited 1 because that process query
+found no matching processes.
+
+This failed attempt does not prove alert delivery or comprehensive redaction.
+NFR-06, dashboard/TLS, retention and release acceptance remain open.
