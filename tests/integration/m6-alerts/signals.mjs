@@ -10,7 +10,11 @@ export function containsSignal(value, expected) {
     }
   }
   if (!value || typeof value !== 'object') return false;
-  if (!Array.isArray(value) && Object.entries(expected).every(([key, item]) => value[key] === item)) return true;
+  if (
+    !Array.isArray(value) &&
+    Object.entries(expected).every(([key, item]) => value[key] === item)
+  )
+    return true;
   return Object.values(value).some((item) => containsSignal(item, expected));
 }
 
@@ -27,8 +31,15 @@ export function countSignals(raw, expected) {
 
 export function inspectLogs(raw, expected, secrets) {
   assert.equal(typeof raw, 'string');
-  assert(secrets.length > 0 && secrets.every((secret) => typeof secret === 'string' && secret.length >= 8), 'synthetic redaction canaries required');
-  for (const secret of secrets) assert(!raw.includes(secret), 'synthetic secret leaked into resource logs');
+  assert(
+    secrets.length > 0 &&
+      secrets.every(
+        (secret) => typeof secret === 'string' && secret.length >= 8,
+      ),
+    'synthetic redaction canaries required',
+  );
+  for (const secret of secrets)
+    assert(!raw.includes(secret), 'synthetic secret leaked into resource logs');
   let records;
   try {
     records = JSON.parse(raw);

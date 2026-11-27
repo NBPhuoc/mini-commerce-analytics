@@ -6,10 +6,43 @@ import { containsSignal, countSignals, inspectLogs } from './signals.mjs';
 const secret = randomUUID();
 
 test('matches structured nested application logs by event and exact correlation', () => {
-  const logs = JSON.stringify([{ message: JSON.stringify({ event: 'inventory.invariant_violation', sku_id: 'sku-a', correlation_id: 'run-a' }) }]);
-  assert(inspectLogs(logs, { event: 'inventory.invariant_violation', sku_id: 'sku-a', correlation_id: 'run-a' }, [secret]));
-  assert(!inspectLogs(logs, { event: 'inventory.invariant_violation', sku_id: 'sku-a', correlation_id: 'run-b' }, [secret]));
-  assert(!containsSignal({ message: 'inventory.invariant_violation' }, { event: 'inventory.invariant_violation' }));
+  const logs = JSON.stringify([
+    {
+      message: JSON.stringify({
+        event: 'inventory.invariant_violation',
+        sku_id: 'sku-a',
+        correlation_id: 'run-a',
+      }),
+    },
+  ]);
+  assert(
+    inspectLogs(
+      logs,
+      {
+        event: 'inventory.invariant_violation',
+        sku_id: 'sku-a',
+        correlation_id: 'run-a',
+      },
+      [secret],
+    ),
+  );
+  assert(
+    !inspectLogs(
+      logs,
+      {
+        event: 'inventory.invariant_violation',
+        sku_id: 'sku-a',
+        correlation_id: 'run-b',
+      },
+      [secret],
+    ),
+  );
+  assert(
+    !containsSignal(
+      { message: 'inventory.invariant_violation' },
+      { event: 'inventory.invariant_violation' },
+    ),
+  );
 });
 
 test('counts only newly observed matching records', () => {
@@ -26,8 +59,19 @@ test('counts only newly observed matching records', () => {
 });
 
 test('rejects invalid log format, missing canaries and secret leakage without exposing the secret', () => {
-  assert.throws(() => inspectLogs('not json', { event: 'x' }, [secret]), /not JSON/);
-  assert.throws(() => inspectLogs('[]', { event: 'x' }, []), /canaries required/);
-  assert.throws(() => inspectLogs(JSON.stringify([{ message: secret }]), { event: 'x' }, [secret]), (error) => !error.message.includes(secret) && /leaked/.test(error.message));
+  assert.throws(
+    () => inspectLogs('not json', { event: 'x' }, [secret]),
+    /not JSON/,
+  );
+  assert.throws(
+    () => inspectLogs('[]', { event: 'x' }, []),
+    /canaries required/,
+  );
+  assert.throws(
+    () =>
+      inspectLogs(JSON.stringify([{ message: secret }]), { event: 'x' }, [
+        secret,
+      ]),
+    (error) => !error.message.includes(secret) && /leaked/.test(error.message),
+  );
 });
-
