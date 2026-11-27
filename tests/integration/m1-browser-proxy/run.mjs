@@ -247,8 +247,18 @@ test('upstream redirects are denied and not followed', async () => {
 
 test('private routes, wrong methods and evasive paths are denied before upstream', async () => {
   const id = randomUUID();
+  const privateCheckoutPath = '/internal/v1/mock-payment/checkout-sessions';
+  const normalizedPrivatePaths = [
+    '/api/v1/../../internal/v1/mock-payment/checkout-sessions',
+    '/api/v1/%2e%2e/%2e%2e/internal/v1/mock-payment/checkout-sessions',
+  ];
+  for (const path of normalizedPrivatePaths) {
+    assert.equal(new URL(path, proxyOrigin).pathname, privateCheckoutPath);
+  }
   const paths = [
     '/api/v1/mock-payment/checkout-sessions',
+    privateCheckoutPath,
+    ...normalizedPrivatePaths,
     '/api/v1/mock-payment/transactions/synthetic',
     '/api/v1/mock-payment/refunds/synthetic',
     '/api/v1/mock-payment/test/scenarios/demo',
