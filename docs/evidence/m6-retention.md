@@ -149,3 +149,25 @@ bytes and archive-inventory verification were not performed. Establish an
 exclusive operator window and provision the runbook's exact scanner digest
 before a new attempt. Seven real days, O-11, and sudden power-loss durability
 remain unverified.
+
+### Normal-stop/resume retry preflight
+
+On 27 November 2026, at source
+`66d73cf4fc3affc62732755d0700c6ea52af05d4`, a retry preflight found the exact
+pinned scanner and PostgreSQL images locally. Node 24.22.3, pnpm 10.27.0,
+Aspire CLI 13.6.5 and Docker client/server 29.8.2 were observed. Docker
+reported no running containers, and `aspire ps --format Json --non-interactive
+--nologo` returned `[]`. A process inventory found no matching active
+Docker/Aspire/Node pilot or AppHost command. The lead supplied the isolated
+operator window on the assumption that no other Docker client intervenes;
+these point-in-time checks cannot prove future daemon exclusivity.
+
+The pinned `aspire restore --apphost infra/apphost/apphost.mts
+--non-interactive --nologo` and `pnpm build` passed. The retry did not
+establish a controlled Windows signal and monitoring procedure capable of
+stopping the supervised launcher normally after a post-backup write while
+preserving everything on foreign activity. It therefore stopped before
+creating a pilot directory or launching a graph. No initialization, backup,
+write, seal, resume, authorization or object-byte verification was performed.
+No Docker resources were removed or pruned. Live restart, O-11, seven-day
+retention and sudden power-loss durability remain unverified.
