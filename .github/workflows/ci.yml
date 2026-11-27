@@ -24,6 +24,7 @@ jobs:
       - run: pnpm audit --audit-level high
       - run: pnpm verify
       - run: pnpm test:integration
+      - run: node --experimental-test-module-mocks --test tests/integration/recovery/diagnostic.test.mjs
       - run: pnpm test:recovery
       - run: node --test tests/integration/aspire-recovery/archive.test.mjs
       - name: Create dedicated pilot test worktree

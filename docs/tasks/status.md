@@ -72,6 +72,8 @@ The shared journal and operation keys are integrated. The local browser proxy fr
 
 Lead checks passed for the current foundation: pnpm verify after schema and contracts, pnpm test:integration with the audited Admin seed and focused identity primitive tests, and the isolated Aspire Core and Full smoke checks including restart, RustFS, OTLP and Mailpit. Full also completed the synthetic Dagster job and denied anonymous Metabase metadata. See the M1 evidence for the business tests and remaining cross-milestone cases.
 
+Issue #30 expiry follow-up added PostgreSQL-backed expired-session and reset-token rejection assertions to the existing identity fixture. CI workspace job [140651469611](https://github.com/NBPhuoc/mini-commerce-analytics/actions/runs/46041909584) passed in run 46041909584 at head `f6e1e00`; the log explicitly records the M1 identity integration passing both rejection cases and the existing flows. This is synthetic integration evidence, not local or browser expiry acceptance. Local Docker execution and browser session-expiry acceptance remain unrun; no Issue #32 browser acceptance is claimed. See [M1 evidence](../evidence/m1.md#issue-30-expiry-coverage-follow-up).
+
 The lead reviews and integrates each local handoff, records its commit, interface,
 commands and limitations here or in linked evidence, then starts dependents from
 the integrated commit. Use [S06](../baseline/spec/s06.md) and
