@@ -12,21 +12,21 @@ if ($env:MEC_PRIVATE_KIND -eq 'directory') {
 }
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-if ($owner -ne $identity) { throw 'owner' }
+if ($owner -ne $identity) { exit 21 }
 $descriptor = New-Object System.Security.AccessControl.RawSecurityDescriptor($acl.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::All))
-if ($null -eq $descriptor.DiscretionaryAcl) { throw 'null DACL' }
-if ($env:MEC_PRIVATE_REQUIRE_PROTECTED -eq '1' -and -not $acl.AreAccessRulesProtected) { throw 'inherited DACL' }
+if ($null -eq $descriptor.DiscretionaryAcl) { exit 22 }
+if ($env:MEC_PRIVATE_REQUIRE_PROTECTED -eq '1' -and -not $acl.AreAccessRulesProtected) { exit 23 }
 $inheritableUser = $false
 foreach ($ace in $descriptor.DiscretionaryAcl) {
   if ($ace.AceType -ne [System.Security.AccessControl.AceType]::AccessAllowed -and
-      $ace.AceType -ne [System.Security.AccessControl.AceType]::AccessDenied) { throw 'unsupported ACE' }
+      $ace.AceType -ne [System.Security.AccessControl.AceType]::AccessDenied) { exit 24 }
   if ($ace.AceType -eq [System.Security.AccessControl.AceType]::AccessAllowed -and
-      $ace.SecurityIdentifier.Value -ne $identity -and $ace.SecurityIdentifier.Value -ne 'S-1-5-18') { throw 'untrusted ACE' }
+      $ace.SecurityIdentifier.Value -ne $identity -and $ace.SecurityIdentifier.Value -ne 'S-1-5-18') { exit 25 }
   if ($ace.AceType -eq [System.Security.AccessControl.AceType]::AccessAllowed -and
       $ace.SecurityIdentifier.Value -eq $identity -and
       (([int]$ace.AceFlags) -band 3) -eq 3 -and (([int]$ace.AceFlags) -band 4) -eq 0) { $inheritableUser = $true }
 }
-if ($env:MEC_PRIVATE_KIND -eq 'directory' -and -not $inheritableUser) { throw 'missing file inheritance' }
+if ($env:MEC_PRIVATE_KIND -eq 'directory' -and -not $inheritableUser) { exit 26 }
 `;
 
 // Verification only: never repair permissions on an operator's path.
@@ -88,7 +88,16 @@ export async function assertPrivateAccess(
         windowsHide: true,
       },
     );
-  } catch {
-    throw new Error('Unable to verify private Windows archive ACL');
+  } catch (error) {
+    const reasons = {
+      21: 'owner',
+      22: 'null DACL',
+      23: 'inherited DACL',
+      24: 'unsupported ACE',
+      25: 'untrusted ACE',
+      26: 'missing file inheritance',
+    };
+    const reason = reasons[error.code] ?? 'PowerShell invocation or ACL read';
+    throw new Error(`Unable to verify private Windows archive ACL: ${reason}`);
   }
 }
