@@ -18,7 +18,11 @@ Dagster logs `pipeline_failure` with its run UUID on an operational pipeline fai
 
 ## Order to notification job
 
-An order's `merchant.business_events.order_id` links to its immutable event and `correlation_id`. The same event ID is the delivery/job identity in `merchant.business_event_deliveries` and joins `merchant.notifications.event_id`; `merchant.notification_attempts.notification_id` identifies each send attempt. Inspect only these IDs, statuses, attempt numbers and timestamps. A PENDING or UNKNOWN notification attempt must not be resent without investigation. These durable IDs provide correlation, not propagated OpenTelemetry context; an order-to-worker-to-Dagster distributed trace is not yet established. ELT runs process snapshots, not one job per order.
+An order's `merchant.business_events.order_id` links to its immutable event and `correlation_id`. The same event ID is the delivery/job identity in `merchant.business_event_deliveries` and joins `merchant.notifications.event_id`; `merchant.notification_attempts.notification_id` identifies each send attempt. Inspect only these IDs, statuses, attempt numbers and timestamps. A PENDING or UNKNOWN notification attempt must not be resent without investigation.
+
+OrderPlaced stores the active API traceparent and the worker uses it as the consumer parent. Dagster exports a separate snapshot span with up to 100 links to OrderPlaced contexts in the extracted revision window; each link records `merchant.journal.revision`. This is a sampled link, not a child span, and an order can be omitted. Provider outcome and signed callback dispatch have their own trace ancestry; checkout and the later hosted payment action are separate requests and are not automatically one trace. Use the durable order/attempt/event IDs to investigate that gap without exporting sensitive fields.
+
+The Full acceptance dashboard check only detects candidate spans and a nonzero link count; it does not match the specific order, revision, provider event, or callback. It cannot establish end-to-end correlation. The development-CA changes in `f2756b7` have not been proven against Aspire Full; the Python exporter needs the system CA bundle explicitly because its default is certifi.
 
 ## Evidence and limitations
 
