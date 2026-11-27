@@ -4,6 +4,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { request, expect } from '../../infra/object-storage/s3.mjs';
 import pins from '../../infra/versions.lock.json' with { type: 'json' };
+import { classifyFailure, recoveryStage } from './diagnostic.mjs';
 
 const env = {
   ...process.env,
@@ -20,6 +21,7 @@ const sha = (value) => createHash('sha256').update(value).digest('hex');
 const image = (name) =>
   `${pins.images[name].repository}@${pins.images[name].digest}`;
 function docker(args, input, stage) {
+  const label = recoveryStage(stage ?? `docker ${args[0]}`);
   const r = spawnSync('docker', args, {
     env,
     input,
@@ -27,20 +29,8 @@ function docker(args, input, stage) {
     maxBuffer: 16 * 1024 * 1024,
     windowsHide: true,
   });
-  if (r.error || r.status !== 0) {
-    const classification = r.error
-      ? r.error.code === 'ETIMEDOUT'
-        ? 'timeout'
-        : 'spawn error'
-      : r.signal
-        ? 'terminated by signal'
-        : Number.isInteger(r.status)
-          ? `exit status ${r.status}`
-          : 'unknown exit';
-    throw new Error(
-      `${stage ?? `docker ${args[0]}`} failed: ${classification}`,
-    );
-  }
+  if (r.error || r.status !== 0)
+    throw new Error(`${label} failed: ${classifyFailure(r)}`);
   return r.stdout;
 }
 function start(kind, stage) {
@@ -129,16 +119,19 @@ function createDb(id, db, stage) {
   docker(['exec', id, 'createdb', '-U', 'postgres', db], undefined, stage);
 }
 async function postgresReady(id) {
+  let lastResult;
   for (let n = 0; n < 80; n++) {
-    const r = spawnSync(
+    lastResult = spawnSync(
       'docker',
       ['exec', id, 'pg_isready', '-U', 'postgres'],
       { timeout: 5000 },
     );
-    if (r.status === 0) return;
+    if (lastResult.status === 0) return;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  throw new Error('PostgreSQL startup timeout');
+  throw new Error(
+    `PostgreSQL startup timeout: readiness check failed: ${classifyFailure(lastResult)}`,
+  );
 }
 async function storageReady(id) {
   const port = docker(['port', id, '9000/tcp'])

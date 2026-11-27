@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
+import { recoveryStage } from '../../../scripts/recovery/diagnostic.mjs';
 
 const id = 'a'.repeat(64);
 const secret = 'private-arguments-and-stderr';
 let failure;
 let owner;
 let removed;
+let readinessAttempts;
 
 mock.module('node:child_process', {
   exports: {
@@ -28,13 +30,17 @@ mock.module('node:child_process', {
       const operation = args.find((arg) =>
         ['pg_isready', 'createdb', 'psql', 'dropdb'].includes(arg),
       );
+      if (operation === 'pg_isready') readinessAttempts++;
       const step =
         operation === 'psql' && args.some((arg) => arg.includes('CREATE TABLE'))
           ? 'create-table'
           : operation === 'psql'
             ? 'verify'
             : operation;
-      if (step === failure.step) return failure.result;
+      if (step === failure.step)
+        return typeof failure.result === 'function'
+          ? failure.result()
+          : failure.result;
       return { status: 0, stdout: Buffer.from(step === 'verify' ? '0' : '') };
     },
   },
@@ -85,4 +91,52 @@ test('reset reports safe stage and exit classification and cleans up only owned 
   } finally {
     log.mock.restore();
   }
+});
+
+test('readiness retries and reports only its final safe classification before owned cleanup', async () => {
+  const log = mock.method(console, 'log', () => {});
+  const timer = mock.method(globalThis, 'setTimeout', (callback) => {
+    queueMicrotask(callback);
+  });
+  try {
+    for (const [result, classification] of [
+      [{ status: 2 }, 'exit status 2'],
+      [{ error: { code: 'ETIMEDOUT' } }, 'timeout'],
+      [{ error: { code: secret, message: secret } }, 'spawn error'],
+      [{ status: null, signal: secret }, 'terminated by signal'],
+    ]) {
+      readinessAttempts = 0;
+      removed = undefined;
+      failure = {
+        step: 'pg_isready',
+        result: () =>
+          readinessAttempts < 80
+            ? { status: 1, stderr: secret }
+            : { ...result, stderr: secret, stdout: secret },
+      };
+      await assert.rejects(resetFixture(options), (error) => {
+        assert.equal(
+          error.message,
+          `PostgreSQL startup timeout: readiness check failed: ${classification}`,
+        );
+        assert.doesNotMatch(error.message, /private-arguments-and-stderr/i);
+        return true;
+      });
+      assert.equal(readinessAttempts, 80);
+      cleanup();
+      assert.equal(removed, id);
+    }
+  } finally {
+    timer.mock.restore();
+    log.mock.restore();
+  }
+});
+
+test('unknown diagnostic labels are rejected without echoing their contents', () => {
+  assert.throws(() => recoveryStage(secret), {
+    message: 'invalid recovery stage',
+  });
+  assert.throws(() => recoveryStage('docker ' + secret), {
+    message: 'invalid recovery stage',
+  });
 });
