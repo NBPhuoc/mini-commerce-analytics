@@ -17,6 +17,12 @@ absence. `unavailable` includes failed queries, malformed logs and redaction
 failures. No run IDs, log records, cursor, exception text or tokens are emitted.
 The snapshot is diagnostic only and does not change the existing pass criterion.
 
+Dagster's named instigation logger prefixes sensor JSON with the repository
+and sensor name. The matcher recognizes that form for the two operational
+sensors as well as nested JSON; an isolated logger test does not prove the
+actual Aspire envelope or resource route. A skipped tick after the
+pre-dispatch bound can still precede the persisted run failure.
+
 On a catchable SIGINT or SIGTERM, the wrapper requests cancellation over IPC and waits for the fixture to finish cleanup; it never force-kills it. Windows console and process-manager termination behavior varies: a forced termination, closing a console, or an uncatchable termination may prevent the wrapper or fixture from handling cancellation. Do not assume that Windows termination is graceful. If cancellation cannot complete, the wrapper may wait indefinitely; do not start another run or remove its lock without independently inspecting the owned graph and lock state.
 
 `M6_ALERT_CLEANUP unsafe`, a missing cleanup report, a forced termination, or loss of the wrapper is not proof of cleanup. Treat the graph and lock as potentially still owned, inspect them using the established ownership procedure, and preserve unrelated resources. The wrapper never retries automatically. Safe cleanup alone does not mean the fixture passed: inspect its exit status and diagnostics.

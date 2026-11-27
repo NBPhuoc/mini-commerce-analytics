@@ -6,7 +6,16 @@ export function containsSignal(value, expected) {
     try {
       return containsSignal(JSON.parse(value), expected);
     } catch {
-      return false;
+      // Dagster's named instigation logger prefixes the JSON message.
+      const match = value.match(
+        /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4} - dagster - (?:ERROR|WARNING|INFO) - [\w.@-]+ - operational_pipeline_(?:failure_delivery|freshness) - (\{.*\})$/u,
+      );
+      if (!match) return false;
+      try {
+        return containsSignal(JSON.parse(match[1]), expected);
+      } catch {
+        return false;
+      }
     }
   }
   if (!value || typeof value !== 'object') return false;

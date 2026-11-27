@@ -1,10 +1,16 @@
 import json
+import shutil
+import subprocess
+from contextlib import redirect_stderr
+from io import StringIO
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID
 
 import pytest
 from dagster import DagsterInstance, build_sensor_context
+from dagster._core.definitions.instigation_logger import InstigationLogger
 from dagster._core.event_api import EventLogCursor
 
 from mec_elt import definitions as pipeline_definitions
@@ -82,6 +88,81 @@ def test_failure_delivery_reads_real_run_failure_before_first_tick(monkeypatch, 
             with patch.object(context.log, "error") as error:
                 pipeline_definitions.operational_pipeline_failure_delivery(context)
             error.assert_not_called()
+
+
+def test_failure_delivery_after_empty_tick_reuses_cursor(monkeypatch, tmp_path):
+    def fail_pipeline(**kwargs):
+        raise RuntimeError("synthetic private marker")
+
+    monkeypatch.setattr(pipeline_definitions, "run_pipeline", fail_pipeline)
+    overrides = {
+        "event_log_storage": {
+            "module": "dagster._core.storage.event_log",
+            "class": "SqliteEventLogStorage",
+            "config": {"base_dir": str(tmp_path / "events")},
+        }
+    }
+    with DagsterInstance.local_temp(tempdir=str(tmp_path), overrides=overrides) as instance:
+        with build_sensor_context(instance=instance) as context:
+            with patch.object(context.log, "error") as error:
+                pipeline_definitions.operational_pipeline_failure_delivery(context)
+            error.assert_not_called()
+            cursor = context.cursor
+
+        result = pipeline_definitions.operational_pipeline_job.execute_in_process(
+            instance=instance, raise_on_error=False
+        )
+        assert not result.success
+        with build_sensor_context(instance=instance, cursor=cursor) as context:
+            with patch.object(context.log, "error") as error:
+                pipeline_definitions.operational_pipeline_failure_delivery(context)
+            error.assert_called_once()
+            signal = json.loads(error.call_args.args[0])
+            assert signal["event"] == "pipeline_failure"
+            assert signal["run_id"] == result.run_id
+            assert signal["delivery_context"] == "new_failure"
+            assert "synthetic private marker" not in error.call_args.args[0]
+            cursor = context.cursor
+
+        with build_sensor_context(instance=instance, cursor=cursor) as context:
+            with patch.object(context.log, "error") as error:
+                pipeline_definitions.operational_pipeline_failure_delivery(context)
+            error.assert_not_called()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is required for fixture inspection")
+def test_named_sensor_console_line_matches_fixture_inspector():
+    run_id = "12345678-1234-1234-1234-123456789abc"
+    stream = StringIO()
+    with redirect_stderr(stream):
+        logger = InstigationLogger(
+            repository_name="synthetic_repository",
+            instigator_name="operational_pipeline_failure_delivery",
+        )
+        logger.error(json.dumps({"event": "pipeline_failure", "run_id": run_id}))
+        logger.error(json.dumps({"event": "pipeline_failure_delivery_check_failed"}))
+    lines = stream.getvalue().splitlines()
+    assert len(lines) == 2
+    root = Path(__file__).resolve().parents[3]
+    script = """
+import assert from 'node:assert/strict';
+import { inspectLogs } from './tests/integration/m6-alerts/signals.mjs';
+let input = '';
+for await (const chunk of process.stdin) input += chunk;
+const { lines, runId } = JSON.parse(input);
+const raw = JSON.stringify(lines.map(content => ({ content })));
+const secrets = ['synthetic-secret'];
+assert(inspectLogs(raw, { event: 'pipeline_failure', run_id: runId }, secrets));
+assert(!inspectLogs(raw, { event: 'pipeline_failure', run_id: 'other' }, secrets));
+assert(inspectLogs(raw, { event: 'pipeline_failure_delivery_check_failed' }, secrets));
+"""
+    subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=root,
+        input=json.dumps({"lines": lines, "runId": run_id}),
+        text=True,
+        check=True,
+    )
 
 
 def test_failure_delivery_overlap_finds_late_committed_event():

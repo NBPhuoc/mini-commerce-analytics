@@ -86,6 +86,22 @@ test('matches structured nested application logs by event and exact correlation'
   );
 });
 
+test('matches named Dagster sensor messages without accepting malformed or unrelated lines', () => {
+  const signal = { event: 'pipeline_failure', run_id: 'run-a' };
+  const line = `2026-11-28 12:00:00 +0000 - dagster - ERROR - repo - operational_pipeline_failure_delivery - ${JSON.stringify(signal)}`;
+  const logs = JSON.stringify([{ content: line }]);
+  assert(inspectLogs(logs, signal, [secret]));
+  assert(!inspectLogs(logs, { ...signal, run_id: 'run-b' }, [secret]));
+  assert(!containsSignal(line.replace('failure_delivery', 'other'), signal));
+  assert(!containsSignal(`unrelated - ${line}`, signal));
+  assert(!containsSignal(line.replace(' - dagster - ', ' - other - '), signal));
+  assert(!containsSignal(`${line} trailing`, signal));
+  assert.throws(
+    () => inspectLogs(JSON.stringify([{ content: `${line} ${secret}` }]), signal, [secret]),
+    /secret leaked/,
+  );
+});
+
 test('identifies new matching records when a bounded log tail rolls over', () => {
   const signal = { event: 'pipeline_freshness_check_failed' };
   const record = (timestamp, payload = signal) => ({
