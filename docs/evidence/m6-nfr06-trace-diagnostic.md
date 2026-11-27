@@ -53,6 +53,157 @@ evidence is summarized in [M6 readiness](m6.md); the remaining dashboard,
 alert-delivery and live-log redaction checks remain open. NFR-06 is not marked
 complete.
 
+## Actual Aspire dashboard and TLS · 27 November 2026
+
+At `6c04076`, a separately owned, isolated Full graph used persistent
+PostgreSQL and RustFS storage (`MEC_TEST_MEMORY_STORAGE=0`), random fixture
+credentials and the ordinary Aspire OTLP exporters. No `MEC_LOAD_OTLP_ORIGIN`
+or scoped test collector was configured. The available CLI was **17.0.0**,
+not the pinned **13.6.5**; the AppHost SDK configuration remained at 13.6.5.
+This version difference limits the result to this mixed-toolchain run.
+Node 24.22.3, pnpm 10.27.0 and Docker 29.8.2 matched the pins.
+
+Setup used `pnpm install --offline --frozen-lockfile --ignore-scripts`,
+`pnpm build`, and `aspire restore --apphost infra/apphost/apphost.mts`.
+There were no Aspire sessions before launch. An owned
+`aspire run --detach --isolated --no-build --format Json` Full graph reached
+healthy API, worker, Dagster, Metabase, storage and browser resources; the
+initialization jobs finished. Existing unrelated Docker containers were not
+stopped. The graph was stopped by its exact AppHost path; its randomly named
+RustFS volume was removed only after its container detached.
+
+The actual dashboard URL used HTTPS and a browser token. A system-trusted HTTPS
+request without credentials to `/api/telemetry/resources` returned 401.
+`dotnet dev-certs https --check --trust` reported a trusted development
+certificate. The three producer resources' Aspire environment metadata
+reported HTTPS OTLP endpoints and configured OTLP headers. In the Dagster code
+container, a Python `requests` probe using its default CA failed with a
+self-signed certificate verification error; the same unauthenticated OTLP
+request with the configured `SSL_CERT_FILE` explicitly passed as `verify`
+completed TLS and returned 401. The exporter explicitly selects that bundle.
+This proves the distinction between requests' default trust and the configured
+exporter trust; it does not justify disabling certificate verification.
+
+The existing `tests/integration/m6-load/full-trace-fixture.mjs` ran on this
+graph and exited zero, reporting 14 PASS lines and one synthetic order over
+IPC. The durable `OrderPlaced` event and its joined order journal row selected
+exactly one candidate. `aspire otel spans --apphost <apphost> --format Json`
+read the actual dashboard, not a test collector. Its JSON includes link IDs
+but omits link attributes. `aspire export --apphost <apphost> --output
+<temporary-zip>` supplied the dashboard's OTLP JSON, including link
+attributes; the temporary export was deleted after in-memory inspection.
+Exports can contain sensitive resource data and must not be committed.
+
+Comparing identities in that export against the one persisted candidate found
+one checkout API span, one child worker notification, two linked payment
+attempt spans, one linked hosted outcome, one child callback dispatch, one
+child authenticated callback receive, and two Dagster extraction spans linking
+to the same checkout span with the exact persisted journal revision. The
+Dagster link revision was represented as an OTLP `stringValue` in this export;
+the first comparison incorrectly assumed `intValue` and returned zero matches.
+Comparing its value independently of that representation produced both exact
+matches. The CLI-only span query also matched the identities and both
+extraction windows contained the revision, but cannot independently check the
+link attribute. The fixture's authenticated callback and business assertions,
+not the presence of a span name alone, establish the exercised path.
+
+No auth tokens, exported telemetry, callback bodies or raw identifiers were
+retained in this evidence. This closes only the observed dashboard/TLS trace
+path for this synthetic graph. Independent alert delivery and comprehensive
+live-log redaction remain unverified; **NFR-06 remains open**.
+
+## Reproduction and comparison boundaries
+
+The runnable connected-trace assertion uses a scoped test collector; it is not
+an Aspire dashboard check. To rerun that assertion on a disposable Full graph:
+
+```powershell
+$env:APP_PROFILE = 'full'
+$env:MEC_TEST_MEMORY_STORAGE = '0'
+pnpm test:m5:acceptance
+```
+
+`tests/e2e/aspire-core.mjs` launches its own isolated Full graph and credentials,
+then tears that graph down. For `--acceptance`, it forks
+`tests/integration/m6-load/full-trace-fixture.mjs` with Node IPC. The fixture
+runs the existing M5 journey and sends its order ID only over IPC. The parent
+uses that ID to select the persisted `OrderPlaced` event and order journal
+revision, then compares the scoped collector spans with `connectedTrace`.
+This is application-path evidence only; it does not inspect dashboard export
+or prove dashboard TLS. This command was not run for this documentation change.
+
+The dashboard/TLS section above is a historical manual observation, not a
+reproduction supplied by `pnpm test:m5:acceptance`. Although that observation
+used the same Full graph for the fixture and dashboard export, the repository
+does not currently provide an executable command to fork the IPC fixture onto
+an already-running graph and compare its persisted identity with dashboard
+exported spans. The descriptions of that historical identity comparison,
+including its order-specific SQL and span/link counts, are therefore manual
+and incomplete as a repeatable procedure. Do not treat the commands below as
+reproducing that comparison.
+
+For manual dashboard/TLS capture only, use a separately isolated graph, never
+a shared running graph. First create a new directory with a protected Windows
+ACL. The following PowerShell commands remove inherited access, grant full
+control only to the current user and SYSTEM, and verify the resulting ACL with
+the existing `assertPrivateAccess` helper. The check fails closed and runs
+before any dashboard output or export:
+
+```powershell
+$private = Join-Path $env:TEMP ("mec-otel-" + [guid]::NewGuid().ToString('N'))
+if (Test-Path $private) { throw 'Private directory already exists; choose a new path' }
+New-Item -ItemType Directory -Path $private -ErrorAction Stop | Out-Null
+icacls $private /inheritance:r /grant:r `
+  "$($env:USERDOMAIN)\$($env:USERNAME):(OI)(CI)F" `
+  "SYSTEM:(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Unable to set private directory ACL' }
+node --input-type=module -e `
+  "import { assertPrivateAccess } from './scripts/pilot/private-access.mjs'; await assertPrivateAccess(process.argv[1], { kind: 'directory', protectedAcl: true })" `
+  $private
+if ($LASTEXITCODE -ne 0) { throw 'Private directory ACL verification failed' }
+```
+
+Do not proceed if directory creation, ACL configuration, or verification fails.
+The helper does not repair permissions. Keep the directory for this invocation;
+do not reuse a path or write over existing files. Redirect all CLI output into
+new files inside the verified private directory, and check that no destination
+exists before invoking a command that creates it:
+
+```powershell
+$spans = Join-Path $private 'spans.json'
+$export = Join-Path $private 'dashboard-export.zip'
+$exportLog = Join-Path $private 'export-command.txt'
+if ((Test-Path $spans) -or (Test-Path $export) -or (Test-Path $exportLog)) {
+  throw 'Private output path already exists; choose a new directory'
+}
+aspire otel spans --apphost infra/apphost/apphost.mts --format Json `
+  *> $spans
+if ($LASTEXITCODE -ne 0) { throw 'Aspire span query failed; see private output' }
+aspire export --apphost infra/apphost/apphost.mts --output $export `
+  *> $exportLog
+if ($LASTEXITCODE -ne 0) { throw 'Aspire export failed; see private output' }
+```
+
+The span query and export can contain identifiers, resource data, or
+credentials. Keep all output, the archive, any fixture IPC message, and
+database results private; compare only in memory. Never paste, print, or commit
+their contents. These capture commands do not perform the missing
+fixture-to-dashboard identity comparison and do not establish that a rerun
+matches the historical result.
+
+After an operator has completed any manual inspection, stop only the isolated
+graph and remove its private artifacts:
+
+```powershell
+aspire stop --apphost infra/apphost/apphost.mts --non-interactive --nologo
+Remove-Item -Recurse -Force $private
+```
+
+The prior mixed-version dashboard/TLS observation remains historical
+evidence only. No Aspire Full graph or export was run for this issue update.
+Alert delivery and comprehensive live-log redaction remain open; NFR-06 is not
+complete.
+
 ## Persistent Full signal repeat · 27 November 2026
 
 At `6c04076`, the pinned Aspire CLI 13.6.5 reported `[]` from
