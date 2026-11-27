@@ -26,6 +26,7 @@ import {
   backupStorage,
   seedStorage,
 } from '../../tests/integration/aspire-recovery/storage.mjs';
+import { assertPrivateAccess } from './private-access.mjs';
 import { runPilotDay, supervisePilot } from './schedule.mjs';
 
 const { values } = parseArgs({
@@ -60,6 +61,7 @@ assert(
   /^(?:\.\.(?:[\\/]|$)|[a-zA-Z]:)/u.test(relative(root, parent)),
   'archives must be outside the worktree',
 );
+await assertPrivateAccess(parent, { kind: 'directory', protectedAcl: true });
 const adminPassword = process.env.MEC_PILOT_ADMIN_PASSWORD;
 assert(
   adminPassword && /^[a-f0-9]{64}$/u.test(adminPassword),
@@ -80,6 +82,7 @@ process.once('SIGTERM', requestStop);
 let run;
 try {
   const directory = await realpath(await mkdtemp(join(parent, 'mec-pilot-')));
+  await assertPrivateAccess(directory, { kind: 'directory' });
   const owner = randomBytes(16).toString('hex');
   await writeFile(join(directory, '.pilot-owner'), `${owner}\n`, {
     flag: 'wx',
@@ -95,8 +98,13 @@ try {
     owner,
     randomBytes(32).toString('hex'),
   );
-  const capture = () =>
-    context.captureWithWritersStopped(async () => {
+  const capture = async () => {
+    await assertPrivateAccess(parent, {
+      kind: 'directory',
+      protectedAcl: true,
+    });
+    await assertPrivateAccess(directory, { kind: 'directory' });
+    const result = await context.captureWithWritersStopped(async () => {
       const files = await backupPostgres(context);
       const object = await backupStorage(context, owner);
       const productMedia = [];
@@ -109,6 +117,13 @@ try {
         productMedia,
       };
     });
+    await assertPrivateAccess(parent, {
+      kind: 'directory',
+      protectedAcl: true,
+    });
+    await assertPrivateAccess(directory, { kind: 'directory' });
+    return result;
+  };
   const schedule = { directory, owner, capture };
   console.log(`Pilot archives ${directory}`);
   console.log(`Pilot Storefront ${context.urls.storefront}`);

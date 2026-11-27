@@ -47,6 +47,21 @@ absolute archive-parent directory outside the repository. Generate separate
 provide the identical key to both commands; never print or commit either value.
 If the source key is lost or changed, pseudonym continuity is lost and a full
 analytics rebuild is required; this verifier does not perform that rebuild.
+
+The launcher refuses an unverified or non-private archive parent before it
+creates a child. On Linux, the parent must be owned by the effective user with
+no group or other permissions (`0700` is suitable). On Windows, disable ACL
+inheritance on the parent and grant access only to the current user and SYSTEM;
+the owner must be the current user. The current user needs an allow entry that
+inherits to both files and directories without the no-propagate flag. The check
+examines inherited and inherit-only allow entries as well as explicit entries,
+and refuses unsupported ACL entries. Provision and inspect the directory yourself; the launcher never
+changes its ACL. Linux and Windows are supported; other platforms fail closed.
+Restore also checks the archive's immediate directory and file without changing
+their permissions. Ensure the complete path and its ancestors are controlled by
+the operator, and keep permissions unchanged throughout the run: checks are
+point-in-time and cannot prevent privileged access or concurrent ACL/path
+replacement. Checksums do not authenticate an archive.
 Then run:
 
 ```sh

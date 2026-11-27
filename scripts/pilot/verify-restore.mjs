@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { lstat, open, unlink } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readArchive } from '../../tests/integration/aspire-recovery/archive.mjs';
@@ -20,6 +20,7 @@ import {
   verifyProductMediaStorage,
   verifyStorage,
 } from '../../tests/integration/aspire-recovery/storage.mjs';
+import { assertPrivateAccess } from './private-access.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -45,6 +46,8 @@ assert(
   customerHmacKey && /^[a-f0-9]{64}$/u.test(customerHmacKey),
   'MEC_CUSTOMER_HMAC_KEY requires the source pilot key as 64 lower-case hexadecimal characters',
 );
+await assertPrivateAccess(dirname(values.archive), { kind: 'directory' });
+await assertPrivateAccess(values.archive, { kind: 'file' });
 const archive = await readArchive(values.archive);
 assert(Array.isArray(archive.productMedia), 'catalog media inventory required');
 const lockPath = join(root, 'infra', 'apphost', '.aspire', 'mec-recovery.lock');
