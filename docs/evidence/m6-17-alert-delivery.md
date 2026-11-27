@@ -384,3 +384,21 @@ found no matching processes.
 
 This failed attempt does not prove alert delivery or comprehensive redaction.
 NFR-06, dashboard/TLS, retention and release acceptance remain open.
+
+## Transport-diagnostic follow-up
+
+The request helper uses `fetch` with a 12-second abort signal and rejects
+redirects; it also parses the response body as JSON before returning. A fetch
+transport failure, rejected redirect, or body-stream failure can produce a
+type error. A JSON syntax failure and the helper's timeout have separate
+categories. None is established as the cause of the recorded run. The merchant
+commits the attempt before accessing the separately pooled mock provider, and
+maps provider exceptions to an unknown outcome; the three-second pool connection
+timeout is not a bound on the entire request.
+
+Diagnostics now map only four exact `TypeError.cause.code` values to fixed
+transport categories: `ECONNREFUSED`, `ECONNRESET`, `UND_ERR_SOCKET`, and
+`UND_ERR_CONNECT_TIMEOUT`. Unknown causes remain generic; a redirect is not
+inferred from arbitrary exception text. No messages, cause contents, URLs or
+payloads are emitted. These categories describe the client-side failure, not
+whether the payment attempt committed. No live retry or acceptance is claimed.

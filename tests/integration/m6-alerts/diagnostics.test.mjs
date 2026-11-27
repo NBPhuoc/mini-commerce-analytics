@@ -43,6 +43,36 @@ test('classifies timeout and parsing failures without exposing error details', (
   }
 });
 
+test('reports only allowlisted transport causes and never their details', () => {
+  const secret = 'private-' + Math.random();
+  for (const [code, category] of [
+    ['ECONNREFUSED', 'transport connection refused'],
+    ['ECONNRESET', 'transport connection reset'],
+    ['UND_ERR_SOCKET', 'transport socket error'],
+    ['UND_ERR_CONNECT_TIMEOUT', 'transport connect timeout'],
+    [secret, 'type error'],
+    ['ECONNRESET ' + secret, 'type error'],
+  ]) {
+    const error = new TypeError(secret, {
+      cause: { code, message: secret, address: secret, payload: secret },
+    });
+    error.stack = secret;
+    const diagnostic = failureDiagnostic('payment attempt request', error);
+    assert.equal(
+      JSON.parse(diagnostic.slice('M6_ALERT_FAILURE '.length)).category,
+      category,
+    );
+    assert(!diagnostic.includes(secret));
+  }
+  const unrelated = new Error(secret, { cause: { code: 'ECONNRESET' } });
+  assert.equal(
+    JSON.parse(
+      failureDiagnostic('payment attempt request', unrelated).slice(17),
+    ).category,
+    'error details withheld',
+  );
+});
+
 test('unauthorized invocation exits nonzero with a safe diagnostic, without launching Full', () => {
   const result = spawnSync(
     process.execPath,

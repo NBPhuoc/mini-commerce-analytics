@@ -6,6 +6,22 @@ const frameFiles = [
   'tests/integration/m3-live/cart-quote.mjs',
 ];
 
+function transportCategory(error) {
+  if (!(error instanceof TypeError)) return undefined;
+  switch (error.cause?.code) {
+    case 'ECONNREFUSED':
+      return 'transport connection refused';
+    case 'ECONNRESET':
+      return 'transport connection reset';
+    case 'UND_ERR_SOCKET':
+      return 'transport socket error';
+    case 'UND_ERR_CONNECT_TIMEOUT':
+      return 'transport connect timeout';
+    default:
+      return undefined;
+  }
+}
+
 // Never serialize arbitrary exception text, assertion values, causes or paths.
 export function failureDiagnostic(stage, error) {
   const message = typeof error?.message === 'string' ? error.message : '';
@@ -21,9 +37,10 @@ export function failureDiagnostic(stage, error) {
         ? 'operation timed out'
         : error instanceof SyntaxError
           ? 'syntax error'
-          : error instanceof TypeError
-            ? 'type error'
-            : 'error details withheld';
+          : (transportCategory(error) ??
+            (error instanceof TypeError
+              ? 'type error'
+              : 'error details withheld'));
   const stack = typeof error?.stack === 'string' ? error.stack : '';
   const frames = stack.split('\n').flatMap((line) => {
     for (const file of frameFiles) {
