@@ -476,3 +476,44 @@ and the optional allowlisted `causeCode` field without forwarding other output.
 No Full run or alert acceptance is claimed by this preparation.
 
 No-Docker verification: `node --test tests/integration/m6-alerts/diagnostics.test.mjs tests/integration/m6-alerts/payment-diagnostic.test.mjs tests/integration/m6-alerts/signals.test.mjs` passed 20 tests. Scoped ESLint and Prettier checks passed on the changed fixture files and this evidence.
+
+## Post-restore diagnostic run · 28 November 2026
+
+One synthetic Full fixture ran at `ae9ae0de0df000aec4ae45423000c41b712bccf4`
+in the clean `issue/17-alert-live-fixture` worktree. The pinned Aspire CLI
+reported 13.6.5, Node 24.22.3, pnpm 10.27.0 and Docker server 29.8.2. The
+pinned CLI directory was prepended using the Windows `;` separator.
+Preflight reported no Aspire sessions, running Docker containers, Aspire,
+Docker CLI or dotnet processes, recovery-named volumes, or alert worktree
+lock. Ten pilot-named volumes, one other `mec-` volume and four stopped
+containers were present. These snapshots do not enforce daemon-wide exclusion
+or establish the state of other worktree locks.
+
+The launcher set `MEC_M6_ALERT_FULL=1` and `MEC_TEST_MEMORY_STORAGE=0` and
+ran `node tests/integration/m6-alerts/run.mjs` once, capturing both streams
+in memory. Only validated structured diagnostics and fixed progress messages
+were retained. Full became ready in **59.3 seconds**; the M3 cart/quote and
+order/reservation checks passed. No alert-delivery pass was reported.
+
+**Failed, exit 1.** The fixture emitted the following post-restore
+point-in-time observation and the same failure record twice:
+
+```text
+M6_ALERT_PAYMENT_DIAGNOSTIC {"storefront":"responded-2xx","merchantApi":"unavailable","attempt":"not-observed","alert":"not-checked"}
+M6_ALERT_FAILURE {"stage":"payment attempt request","category":"transport connection reset","frames":[],"causeCode":"ECONNRESET"}
+```
+
+No separate provider-restore failure was reported. The observation does not
+prove that the attempt could not commit later, why the API was unavailable,
+or which component reset the connection. The alert was not checked because
+no committed attempt was observed at the snapshot. No payment or fixture
+retry was made. The graph was cleaned by the fixture, so the snapshot cannot
+be revisited on that graph.
+
+Postflight reported no Aspire sessions, running containers, recovery-named
+volumes, alert worktree lock, or Aspire, Docker CLI or dotnet processes. The
+same ten pilot volume names, other `mec-` volume name and four stopped container
+IDs remained present. Names and IDs do not establish volume contents. No
+manual cleanup, broad prune, Gitleaks scan or push was performed. The failed
+run does not prove alert delivery or comprehensive redaction; NFR-06 and the
+remaining release gates remain open.
