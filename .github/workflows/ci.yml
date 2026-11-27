@@ -29,8 +29,33 @@ jobs:
       - run: pnpm test:integration
       - run: pnpm test:recovery
       - run: node --test tests/integration/aspire-recovery/archive.test.mjs
+      - name: Isolated pilot ownership, runtime, scanner, and scheduler tests
+        run: >-
+          node --test
+          scripts/pilot/ownership.test.mjs
+          tests/integration/aspire-recovery/runtime.test.mjs
+          tests/integration/aspire-recovery/volume-seal.test.mjs
+          tests/integration/retention/pilot-schedule.test.mjs
+          tests/integration/retention/private-access.test.mjs
       - run: pnpm --filter mec-shell-browser-smoke exec playwright-core install --with-deps chromium
       - run: pnpm test:e2e
+  windows-pilot:
+    name: Windows pilot ownership, scheduler, and ACL
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Windows pilot ownership, scheduler, and ACL tests
+        run: >-
+          node --test
+          scripts/pilot/ownership.test.mjs
+          tests/integration/retention/pilot-schedule.test.mjs
+          tests/integration/retention/private-access.test.mjs
   data:
     runs-on: ubuntu-24.04
     steps:
