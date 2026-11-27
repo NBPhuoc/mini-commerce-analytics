@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import pins from '../../../infra/versions.lock.json' with { type: 'json' };
@@ -180,6 +180,47 @@ try {
   assert.match(registeredCookies.cookies[0], /HttpOnly/u);
   assert.match(registeredCookies.cookies[0], /Path=\/api\/v1\/auth\/refresh/u);
   assert.equal((await request('register', { body: credentials })).status, 409);
+  const registeredRefreshDigest = createHash('sha256')
+    .update(registeredCookies.refresh.split('=')[1])
+    .digest('hex');
+  const expiredSession = await admin.query(
+    `UPDATE merchant.sessions SET created_at = statement_timestamp() - interval '8 days',
+       expires_at = statement_timestamp() - interval '1 day'
+     WHERE id = (SELECT session_id FROM merchant.refresh_tokens WHERE digest = $1)
+       AND account_id = $2 AND revoked_at IS NULL RETURNING id`,
+    [registeredRefreshDigest, registerJson.profile.id],
+  );
+  assert.equal(expiredSession.rowCount, 1);
+  assert.equal(
+    (
+      await request('logout', {
+        headers: {
+          authorization: `Bearer ${registerJson.accessToken}`,
+          cookie: registeredCookies.csrf,
+          'x-csrf-token': registeredCookies.csrf.split('=')[1],
+        },
+      })
+    ).status,
+    401,
+    'an unexpired access token cannot authorize an expired session',
+  );
+  assert.equal(
+    (
+      await request('refresh', {
+        headers: {
+          cookie: `${registeredCookies.refresh}; ${registeredCookies.csrf}`,
+          'x-csrf-token': registeredCookies.csrf.split('=')[1],
+        },
+      })
+    ).status,
+    401,
+    'an expired session cannot refresh',
+  );
+  await admin.query(
+    `UPDATE merchant.sessions SET created_at = statement_timestamp(),
+       expires_at = statement_timestamp() + interval '7 days' WHERE id = $1`,
+    [expiredSession.rows[0].id],
+  );
   assert.equal(
     (
       await request('login', {
@@ -295,6 +336,44 @@ try {
   assert.equal(messageList.messages.length, 1, 'one reset email delivered');
   const resetPassword = `${randomBytes(16).toString('hex')} replacement`;
   const replayPassword = `${randomBytes(16).toString('hex')} replay`;
+  const resetDigest = createHash('sha256').update(resetToken).digest('hex');
+  const resetBeforeExpiry = await admin.query(
+    `UPDATE merchant.reset_tokens SET created_at = statement_timestamp() - interval '31 minutes',
+       expires_at = statement_timestamp() - interval '1 minute'
+     WHERE digest = $1 AND account_id = $2 AND consumed_at IS NULL RETURNING digest`,
+    [resetDigest, registerJson.profile.id],
+  );
+  assert.equal(resetBeforeExpiry.rowCount, 1);
+  const beforeRejectedReset = await admin.query(
+    'SELECT password_hash, authz_version FROM merchant.accounts WHERE id = $1',
+    [registerJson.profile.id],
+  );
+  assert.equal(
+    (
+      await request('password-reset/confirm', {
+        body: { token: resetToken, newPassword: resetPassword },
+      })
+    ).status,
+    409,
+    'an expired reset token cannot change the password',
+  );
+  const afterRejectedReset = await admin.query(
+    `SELECT a.password_hash, a.authz_version, r.consumed_at, s.revoked_at
+     FROM merchant.accounts a JOIN merchant.reset_tokens r ON r.account_id = a.id
+     JOIN merchant.sessions s ON s.account_id = a.id
+     WHERE a.id = $1 AND r.digest = $2 AND s.id = $3`,
+    [registerJson.profile.id, resetDigest, expiredSession.rows[0].id],
+  );
+  assert.deepEqual(afterRejectedReset.rows[0], {
+    ...beforeRejectedReset.rows[0],
+    consumed_at: null,
+    revoked_at: null,
+  });
+  await admin.query(
+    `UPDATE merchant.reset_tokens SET created_at = statement_timestamp(),
+       expires_at = statement_timestamp() + interval '30 minutes' WHERE digest = $1`,
+    [resetDigest],
+  );
   const confirm = await request('password-reset/confirm', {
     body: { token: resetToken, newPassword: resetPassword },
   });
@@ -413,7 +492,7 @@ try {
   assert.ok(sensitive.rows[0].password_hash.startsWith('$argon2id$'));
   restoreOutputCapture();
   console.log(
-    'M1 identity integration passed: register/login, fixed-window Redis limits, scoped cookies/CSRF, rotation/reuse revocation, logout, generic reset, Mailpit delivery, single use, whole-account revoke, audit and journal.',
+    'M1 identity integration passed: register/login, expired session and reset rejection, fixed-window Redis limits, scoped cookies/CSRF, rotation/reuse revocation, logout, generic reset, Mailpit delivery, single use, whole-account revoke, audit and journal.',
   );
 } finally {
   restoreOutputCapture();
