@@ -1,14 +1,55 @@
 import 'reflect-metadata';
-import type { INestApplication } from '@nestjs/common';
+import {
+  ServiceUnavailableException,
+  type INestApplication,
+} from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Queue, QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HealthController } from '../dist/health.controller.js';
+import { HealthService } from '../dist/health.service.js';
+import { JobsService } from '../dist/jobs.service.js';
 import { WorkerModule } from '../dist/worker.module.js';
 
 const databaseUrl = process.env.TEST_MERCHANT_DATABASE_URL;
 const redisUrl = process.env.TEST_REDIS_URL;
+
+it('uses emitted Nest constructor metadata for both health dependencies', () => {
+  expect(Reflect.getMetadata('design:paramtypes', HealthController)).toEqual([
+    HealthService,
+    JobsService,
+  ]);
+});
+
+it('resolves both providers and reports retention independently of liveness', async () => {
+  vi.stubEnv('MERCHANT_DATABASE_URL', '');
+  vi.stubEnv('REDIS_URL', '');
+  vi.stubEnv('MERCHANT_API_INTERNAL_URL', '');
+  vi.stubEnv('MEC_PILOT_DIAGNOSTICS_PURGE', '');
+  vi.stubEnv('MEC_PILOT_DIAGNOSTICS', '');
+  let app: INestApplication | undefined;
+  try {
+    app = await NestFactory.create(WorkerModule, {
+      logger: false,
+      abortOnError: false,
+    });
+    await app.init();
+    const controller = app.get(HealthController);
+    const jobs = app.get(JobsService);
+    expect(controller.live()).toEqual({ status: 'ok' });
+    expect(() => controller.diagnosticsRetention()).toThrow(
+      ServiceUnavailableException,
+    );
+    vi.spyOn(jobs, 'diagnosticsRetentionHealthy').mockReturnValue(true);
+    expect(controller.diagnosticsRetention()).toEqual({ status: 'ok' });
+  } finally {
+    await app?.close();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  }
+});
 
 describe.skipIf(!databaseUrl || !redisUrl)(
   'worker health with isolated PostgreSQL and Redis',

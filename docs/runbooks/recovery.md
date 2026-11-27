@@ -79,15 +79,19 @@ and a later successful run clears earlier failure state. A 200 is a recent
 snapshot, not proof of continuous retention or complete capture.
 
 After the exclusive window, run `pnpm build` then `pnpm test:pilot:diagnostics`
-in a separate worktree with an exclusively controlled disposable Docker daemon;
-the fixture creates its own pinned PostgreSQL container and removes only its
-own resources. Also start a separate synthetic worker against that migrated
-database with purge enabled and an independent HTTP monitor. Verify startup,
-successful purge, locked expired-row backlog, revoked function execution or
-database outage, recovery, worker stop and unreachable probe; confirm 503 or
-unreachable alerts without logging credentials. Preserve the real pilot and
-compare synthetic business and provider rows before and after. This live
-worker/probe exercise is not performed by the database fixture alone.
+in a separate worktree with an exclusively controlled disposable Docker daemon.
+The fixture creates and removes its own pinned PostgreSQL container; its
+database does not exist after the fixture exits.
+
+A separate, independently owned disposable database and migration setup for a
+live synthetic worker/probe exercise remains to be provided and verified. Do
+not point that exercise at the fixture's removed database or at the real pilot.
+Once such a setup exists, run a separate synthetic worker with purge enabled
+and an independent HTTP monitor. Verify startup, successful purge, locked
+expired-row backlog, revoked function execution or database outage, recovery,
+worker stop and unreachable probe; confirm 503 or unreachable alerts without
+logging credentials. Compare synthetic business and provider rows before and
+after. The database fixture alone does not perform this worker/probe exercise.
 
 Missed ticks are not replayed. A worker restart initiates a new bounded run
 against the available database, then resumes the hourly schedule. A stopped
