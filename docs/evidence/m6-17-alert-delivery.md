@@ -56,9 +56,47 @@ raw identifier or diagnostic output is retained in this record.
 
 ## Remaining work
 
-Implement and test an operator-protected local delivery path for all three
-categories, including safe failure handling and the existing producer limitations.
-On an isolated persistent Full graph, trigger each controlled synthetic
-condition and verify arrival at the protected destination, unauthorized access
-denial and redaction in the relevant live sinks. The present run does not prove
-those properties. NFR-06 and this issue's alert-delivery work remain open.
+The local dashboard/log is the A06 destination; an external service or Mailpit
+inbox is not required. Verify each producer reaches that destination before
+adding any delivery mechanism. NFR-06 and this issue's alert-delivery work
+remain open.
+
+## Dashboard access and Full repeat · 27 November 2026
+
+At `5e13e18`, Aspire 13.6.5 reported no running sessions before the test.
+The CLI archive's SHA-512 matched the published checksum. Docker reported no
+running containers; three unrelated stopped containers were left untouched.
+The pinned Node, pnpm and Docker versions matched `infra/versions.lock.json`.
+
+```powershell
+$env:PATH = (Join-Path (Get-Location) ".tmp-issue17-cli\bin") + ";" + $env:PATH
+$env:MEC_TEST_MEMORY_STORAGE = "0"
+pnpm test:m5:full
+```
+
+During that isolated persistent Full run, an anonymous request to the dashboard
+root returned 302 to login. The session URL returned 302 and issued a cookie;
+the root returned 200 with that cookie. This local HTTPS probe bypassed
+certificate validation, so it does not prove certificate trust or TLS export.
+Neither the session URL nor cookie was recorded.
+
+The authenticated Aspire CLI `logs` command retrieved resource logs for
+`merchant-api`, `dagster-code` and `dagster-daemon`. During the run the code
+resource contained `pipeline_freshness_check_failed`; its cause was not
+established. The injected broken-connection marker `127.0.0.1:1/fixture` and
+the string `postgresql://` were absent from those retrieved logs at the time of
+inspection. After the fixture reported the failed publication and stale sensor
+evaluation, neither `pipeline_failure` nor `pipeline_stale` appeared in the
+retrieved Dagster code or daemon logs. The fixture invokes those evaluations
+through separate `docker exec` processes, so this absence does not establish
+whether ordinary scheduled executions reach the dashboard.
+
+The Full command exited 0. Its fixture reported that the prior publication
+remained visible and stale after the failed job, and that its explicit freshness
+evaluation emitted a safe run ID and cleared after recovery. Its selected
+captured output is not dashboard delivery evidence. Controlled payment
+unknown/late, inventory
+inconsistency and database outage were not injected in this repeat. Match each
+injection to its signal and sensitive markers in the authenticated destination;
+test ordinary Dagster scheduling separately. The CLI snapshots above do not
+prove comprehensive live-log redaction or alert retention.
