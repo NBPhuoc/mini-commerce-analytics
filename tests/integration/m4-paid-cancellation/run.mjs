@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -200,7 +200,8 @@ try {
     'INSERT INTO merchant.carts (id,account_id) VALUES ($1,$2)',
     [cart, owner.accountId],
   );
-  const foreignAddress = randomUUID(), foreignCart = randomUUID();
+  const foreignAddress = randomUUID(),
+    foreignCart = randomUUID();
   await admin.query(
     "INSERT INTO merchant.addresses (id,account_id,recipient,phone,locality,detail) VALUES ($1,$2,'Synthetic','12345678','Local','Synthetic')",
     [foreignAddress, other.accountId],
@@ -216,7 +217,13 @@ try {
       reservation = randomUUID();
     await admin.query(
       `INSERT INTO merchant.checkout_quotes (id,account_id,cart_id,cart_version,address_id,address_version,settings_version,recipient,phone,locality,address_detail,lines,subtotal_vnd,shipping_fee_vnd,total_vnd,fingerprint,issued_at,expires_at) SELECT $1,$2,$3,1,$4,1,1,'Synthetic','12345678','Local','Synthetic','[{}]',100,0,100,$5,t,t+interval '10 minutes' FROM (SELECT clock_timestamp() t) c`,
-      [quote, customer.accountId, customer === owner ? cart : foreignCart, customer === owner ? address : foreignAddress, 'a'.repeat(64)],
+      [
+        quote,
+        customer.accountId,
+        customer === owner ? cart : foreignCart,
+        customer === owner ? address : foreignAddress,
+        'a'.repeat(64),
+      ],
     );
     await admin.query(
       `INSERT INTO merchant.orders (id,code,account_id,quote_id,recipient,phone,locality,address_detail,subtotal_vnd,shipping_fee_vnd,total_vnd,created_at,updated_at,payment_deadline) SELECT $1,$2,$3,$4,'Synthetic','12345678','Local','Synthetic',100,0,100,t,t,t+interval '15 minutes' FROM (SELECT clock_timestamp() t) c`,
@@ -304,33 +311,136 @@ try {
   assert(operations.body.items.some((entry) => entry.id === foreign.orderId));
   const snapshot = async () => {
     const tables = [
-      'orders', 'order_lines', 'reservations', 'payment_obligations',
-      'payment_attempts', 'receipts', 'refund_obligations',
-      'inventory_balances', 'stock_movements', 'audit_events',
-      'change_journal', 'business_events', 'business_event_deliveries',
-      'notifications', 'notification_attempts', 'operation_keys',
+      'orders',
+      'order_lines',
+      'reservations',
+      'payment_obligations',
+      'cancellation_requests',
+      'payment_attempts',
+      'receipts',
+      'refund_obligations',
+      'inventory_balances',
+      'stock_movements',
+      'audit_events',
+      'change_journal',
+      'business_events',
+      'business_event_deliveries',
+      'notifications',
+      'notification_attempts',
+      'operation_keys',
     ];
     const state = {};
     for (const table of tables) {
-      state[table] = (await admin.query(
-        `SELECT COALESCE(jsonb_agg(row_data ORDER BY row_data::text), '[]'::jsonb) AS rows FROM (SELECT to_jsonb(t) AS row_data FROM merchant.${table} t) s`,
-      )).rows[0].rows;
+      state[table] = (
+        await admin.query(
+          `SELECT COALESCE(jsonb_agg(row_data ORDER BY row_data::text), '[]'::jsonb) AS rows FROM (SELECT to_jsonb(t) AS row_data FROM merchant.${table} t) s`,
+        )
+      ).rows[0].rows;
     }
     return state;
   };
   const beforeDenials = await snapshot();
+  const missing = randomUUID();
+  for (const target of [foreign.orderId, missing]) {
+    for (const suffix of ['cancel', 'cancellation-requests']) {
+      const result = await post(`/orders/${target}/${suffix}`, owner, {
+        expectedVersion: '1',
+        reason: 'Synthetic denial',
+      });
+      assert.equal(result.status, 404);
+      assert.equal(result.body.code, 'NOT_FOUND');
+      assert.deepEqual(await snapshot(), beforeDenials);
+    }
+  }
+  for (const suffix of [
+    'actions/cancel',
+    `cancellation-requests/${randomUUID()}/approve`,
+    `cancellation-requests/${randomUUID()}/reject`,
+  ]) {
+    const result = await post(
+      `/admin/orders/${missing}/${suffix}`,
+      administrator,
+      {
+        expectedVersion: '1',
+        reason: 'Synthetic denial',
+      },
+    );
+    assert.equal(result.status, 404);
+    assert.equal(result.body.code, 'NOT_FOUND');
+    assert.deepEqual(await snapshot(), beforeDenials);
+  }
   assert.equal(
-    (await post(`/admin/orders/${foreign.orderId}/actions/cancel`, owner, {
-      expectedVersion: '1', reason: 'Synthetic denial',
-    })).status,
+    (
+      await post(`/admin/orders/${foreign.orderId}/actions/cancel`, owner, {
+        expectedVersion: '1',
+        reason: 'Synthetic denial',
+      })
+    ).status,
     403,
   );
   assert.equal((await get(`/orders/${foreign.orderId}`, owner)).status, 404);
   assert.deepEqual(await snapshot(), beforeDenials);
+  for (const [suffix, action, requestId] of [
+    ['cancel', 'order.cancelOwn', undefined],
+    ['cancellation-requests', 'order.requestCancellation', null],
+  ]) {
+    const key = randomUUID();
+    const input = { expectedVersion: '999', reason: 'Synthetic conflict' };
+    const path = `/orders/${unionOwn.orderId}/${suffix}`;
+    const failure = await post(path, owner, input, key);
+    assert.equal(failure.status, 409);
+    assert.deepEqual(await post(path, owner, input, key), failure);
+    const conflict = await post(
+      `/orders/${foreign.orderId}/${suffix}`,
+      owner,
+      input,
+      key,
+    );
+    assert.equal(conflict.status, 409);
+    assert.equal(conflict.body.code, 'IDEMPOTENCY_CONFLICT');
+
+    const historicalKey = randomUUID();
+    const payload =
+      requestId === undefined
+        ? { orderId: foreign.orderId, ...input }
+        : { orderId: foreign.orderId, requestId, ...input };
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify(payload))
+      .digest('hex');
+    const historicalResponse = {
+      code: 'NOT_FOUND',
+      message: 'Historical failure',
+    };
+    await admin.query(
+      `INSERT INTO merchant.operation_keys (actor_id,action,key,fingerprint,outcome,result_ref,result_body)
+       VALUES ($1,$2,$3,$4,'NOT_FOUND',$5,$6::jsonb)`,
+      [
+        owner.accountId,
+        action,
+        historicalKey,
+        fingerprint,
+        randomUUID(),
+        JSON.stringify({ response: historicalResponse, status: 404 }),
+      ],
+    );
+    const historical = await post(
+      `/orders/${foreign.orderId}/${suffix}`,
+      owner,
+      input,
+      historicalKey,
+    );
+    assert.equal(historical.status, 404);
+    assert.deepEqual(historical.body, historicalResponse);
+    const historicalConflict = await post(path, owner, input, historicalKey);
+    assert.equal(historicalConflict.status, 409);
+    assert.equal(historicalConflict.body.code, 'IDEMPOTENCY_CONFLICT');
+  }
   assert.equal(
-    (await post(`/orders/${unionOwn.orderId}/cancel`, owner, {
-      expectedVersion: '1',
-    })).status,
+    (
+      await post(`/orders/${unionOwn.orderId}/cancel`, owner, {
+        expectedVersion: '1',
+      })
+    ).status,
     200,
   );
   assert.equal((await effects(unionOwn)).reservation, 'RELEASED');
@@ -344,9 +454,11 @@ try {
   assert.equal((await get(`/orders/${expiring.orderId}`, owner)).status, 401);
   assert.equal((await get('/admin/orders', owner)).status, 401);
   assert.equal(
-    (await post(`/orders/${expiring.orderId}/cancel`, owner, {
-      expectedVersion: '1',
-    })).status,
+    (
+      await post(`/orders/${expiring.orderId}/cancel`, owner, {
+        expectedVersion: '1',
+      })
+    ).status,
     401,
   );
   assert.deepEqual(await snapshot(), beforeExpiryDenials);

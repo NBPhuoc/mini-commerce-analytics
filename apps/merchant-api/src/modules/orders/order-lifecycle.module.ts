@@ -535,14 +535,14 @@ export class OrderLifecycleService {
         committed = true;
         return response;
       }
+      const result = await client.query(
+        'SELECT id,status,version::text FROM merchant.orders WHERE id=$1 AND ($2::uuid IS NULL OR account_id=$2) FOR UPDATE',
+        [orderId, ops ? null : actor.accountId],
+      );
+      if (!result.rowCount) checkoutError('NOT_FOUND', 404);
+      const order = result.rows[0];
       await client.query('SAVEPOINT command');
       try {
-        const result = await client.query(
-          'SELECT id,status,version::text FROM merchant.orders WHERE id=$1 AND ($2::uuid IS NULL OR account_id=$2) FOR UPDATE',
-          [orderId, ops ? null : actor.accountId],
-        );
-        if (!result.rowCount) checkoutError('NOT_FOUND', 404);
-        const order = result.rows[0];
         const obligation = await client.query(
           'SELECT status,settling_receipt_id FROM merchant.payment_obligations WHERE order_id=$1 FOR UPDATE',
           [orderId],
@@ -752,14 +752,14 @@ export class OrderLifecycleService {
         committed = true;
         return saved.result_body;
       }
+      const rows = await client.query(
+        'SELECT id,status,version::text FROM merchant.orders WHERE id=$1 AND ($2::uuid IS NULL OR account_id=$2) FOR UPDATE',
+        [orderId, decision === 'request' ? actor.accountId : null],
+      );
+      if (!rows.rowCount) checkoutError('NOT_FOUND', 404);
+      const order = rows.rows[0];
       await client.query('SAVEPOINT command');
       try {
-        const rows = await client.query(
-          'SELECT id,status,version::text FROM merchant.orders WHERE id=$1 AND ($2::uuid IS NULL OR account_id=$2) FOR UPDATE',
-          [orderId, decision === 'request' ? actor.accountId : null],
-        );
-        if (!rows.rowCount) checkoutError('NOT_FOUND', 404);
-        const order = rows.rows[0];
         const obligation = await client.query(
           'SELECT status,settling_receipt_id FROM merchant.payment_obligations WHERE order_id=$1 FOR UPDATE',
           [orderId],
