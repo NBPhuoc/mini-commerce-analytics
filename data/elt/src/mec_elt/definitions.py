@@ -3,6 +3,7 @@
 import json
 import os
 from heapq import merge
+from time import time
 from uuid import UUID
 
 import psycopg
@@ -92,6 +93,9 @@ def operational_pipeline_failure_delivery(context: SensorEvaluationContext):
     cursor. Delivery still depends on eventual successful ticks, retained event
     records, and commits becoming visible within the ID window; logging and
     cursor persistence are not atomic, so replay can produce duplicate alerts.
+    Events timestamped before cursor initialization are labeled historical
+    replay; later events are newly observed, including late commits. Legacy
+    cursors acquire this boundary on their next successful tick.
     """
     try:
         state = json.loads(context.cursor) if context.cursor else {}
@@ -101,6 +105,7 @@ def operational_pipeline_failure_delivery(context: SensorEvaluationContext):
         floor = state.get("sweep_floor", max(high - _FAILURE_OVERLAP_IDS, 0))
         sweep = state.get("sweep", floor) if "sweep_target" in state else floor
         seen = set(state.get("seen", []))
+        replay_boundary = state["replay_boundary"] if "replay_boundary" in state else time()
 
         def fetch(after):
             cursor = EventLogCursor.from_storage_id(after).to_string() if after else None
@@ -144,6 +149,12 @@ def operational_pipeline_failure_delivery(context: SensorEvaluationContext):
                         "severity": "error",
                         "job": "operational_pipeline_job",
                         "run_id": run_id,
+                        "event_timestamp": entry.timestamp,
+                        "delivery_context": (
+                            "historical_replay"
+                            if entry.timestamp < replay_boundary
+                            else "new_failure"
+                        ),
                         "action": "inspect_pipeline_run",
                     }
                 )
@@ -163,9 +174,8 @@ def operational_pipeline_failure_delivery(context: SensorEvaluationContext):
                 "sweep": sweep,
                 "sweep_floor": floor,
                 "sweep_target": target,
-                "seen": sorted(
-                    record_id for record_id in seen if record_id > floor
-                ),
+                "replay_boundary": replay_boundary,
+                "seen": sorted(record_id for record_id in seen if record_id > floor),
             }
         )
     )

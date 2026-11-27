@@ -65,13 +65,17 @@ def test_failure_delivery_reads_real_run_failure_before_first_tick(monkeypatch, 
         with build_sensor_context(instance=instance) as context:
             with patch.object(context.log, "error") as error:
                 pipeline_definitions.operational_pipeline_failure_delivery(context)
-            assert json.loads(error.call_args.args[0]) == {
+            signal = json.loads(error.call_args.args[0])
+            assert signal == {
                 "event": "pipeline_failure",
                 "severity": "error",
                 "job": "operational_pipeline_job",
                 "run_id": result.run_id,
+                "event_timestamp": signal["event_timestamp"],
+                "delivery_context": "historical_replay",
                 "action": "inspect_pipeline_run",
             }
+            assert isinstance(signal["event_timestamp"], float)
             error.assert_called_once()
             cursor = context.cursor
         with build_sensor_context(instance=instance, cursor=cursor) as context:
@@ -85,7 +89,9 @@ def test_failure_delivery_overlap_finds_late_committed_event():
     record = SimpleNamespace(
         storage_id=99,
         event_log_entry=SimpleNamespace(
-            run_id=run_id, dagster_event=SimpleNamespace(job_name="operational_pipeline_job")
+            run_id=run_id,
+            timestamp=1.0,
+            dagster_event=SimpleNamespace(job_name="operational_pipeline_job"),
         ),
     )
     cursor = json.dumps({"high": 100, "sweep": 0, "seen": [100]})
@@ -102,12 +108,14 @@ def test_failure_delivery_overlap_finds_late_committed_event():
             assert json.loads(context.cursor)["high"] == 100
             assert fetch.call_count == 2
 
+
 def test_failure_delivery_orders_forward_and_late_overlap_records():
     def record(storage_id):
         return SimpleNamespace(
             storage_id=storage_id,
             event_log_entry=SimpleNamespace(
                 run_id=str(UUID(int=storage_id)),
+                timestamp=1.0,
                 dagster_event=SimpleNamespace(job_name="operational_pipeline_job"),
             ),
         )
@@ -133,10 +141,9 @@ def test_failure_delivery_orders_forward_and_late_overlap_records():
             ):
                 with patch.object(context.log, "error") as error:
                     pipeline_definitions.operational_pipeline_failure_delivery(context)
-            delivered = [
-                json.loads(call.args[0])["run_id"] for call in error.call_args_list
-            ]
+            delivered = [json.loads(call.args[0])["run_id"] for call in error.call_args_list]
     assert delivered == [str(UUID(int=99)), str(UUID(int=110))]
+
 
 def test_failure_delivery_revisits_late_commit_behind_unfinished_sweep(monkeypatch):
     monkeypatch.setattr(pipeline_definitions, "_FAILURE_BATCH_SIZE", 2)
@@ -146,25 +153,37 @@ def test_failure_delivery_revisits_late_commit_behind_unfinished_sweep(monkeypat
     def fetch(_event_type, *, limit, cursor, ascending):
         assert ascending
         after = next(
-            (number for number in range(1, 117)
-             if EventLogCursor.from_storage_id(number).to_string() == cursor),
+            (
+                number
+                for number in range(1, 117)
+                if EventLogCursor.from_storage_id(number).to_string() == cursor
+            ),
             0,
         )
-        return SimpleNamespace(records=[
-            SimpleNamespace(
-                storage_id=number,
-                event_log_entry=SimpleNamespace(
-                    run_id=str(UUID(int=number)),
-                    dagster_event=SimpleNamespace(job_name="operational_pipeline_job"),
-                ),
-            )
-            for number in sorted(visible) if number > after
-        ][:limit])
+        return SimpleNamespace(
+            records=[
+                SimpleNamespace(
+                    storage_id=number,
+                    event_log_entry=SimpleNamespace(
+                        run_id=str(UUID(int=number)),
+                        timestamp=1.0,
+                        dagster_event=SimpleNamespace(job_name="operational_pipeline_job"),
+                    ),
+                )
+                for number in sorted(visible)
+                if number > after
+            ][:limit]
+        )
 
-    cursor = json.dumps({
-        "high": 110, "sweep": 100, "sweep_floor": 100,
-        "sweep_target": 110, "seen": [],
-    })
+    cursor = json.dumps(
+        {
+            "high": 110,
+            "sweep": 100,
+            "sweep_floor": 100,
+            "sweep_target": 110,
+            "seen": [],
+        }
+    )
     delivered = []
     with DagsterInstance.ephemeral() as instance:
         with patch.object(instance, "fetch_run_status_changes", side_effect=fetch):
@@ -190,34 +209,56 @@ def test_failure_delivery_replays_all_retained_pages_and_deduplicates(monkeypatc
 
     def fetch(_event_type, *, limit, cursor, ascending):
         after = next(
-            (number for number in ids
-             if EventLogCursor.from_storage_id(number).to_string() == cursor),
+            (
+                number
+                for number in ids
+                if EventLogCursor.from_storage_id(number).to_string() == cursor
+            ),
             0,
         )
-        return SimpleNamespace(records=[
-            SimpleNamespace(
-                storage_id=number,
-                event_log_entry=SimpleNamespace(
-                    run_id=str(UUID(int=number)),
-                    dagster_event=SimpleNamespace(job_name="operational_pipeline_job"),
-                ),
-            )
-            for number in ids if number > after
-        ][:limit])
+        return SimpleNamespace(
+            records=[
+                SimpleNamespace(
+                    storage_id=number,
+                    event_log_entry=SimpleNamespace(
+                        run_id=str(UUID(int=number)),
+                        timestamp=99.0 if number <= 3 else 101.0,
+                        dagster_event=SimpleNamespace(job_name="operational_pipeline_job"),
+                    ),
+                )
+                for number in ids
+                if number > after
+            ][:limit]
+        )
 
     cursor = None
-    delivered = []
+    signals = []
     with DagsterInstance.ephemeral() as instance:
-        with patch.object(instance, "fetch_run_status_changes", side_effect=fetch):
+        with (
+            patch.object(pipeline_definitions, "time", return_value=100.0),
+            patch.object(instance, "fetch_run_status_changes", side_effect=fetch),
+        ):
             for _ in range(8):
                 with build_sensor_context(instance=instance, cursor=cursor) as context:
                     with patch.object(context.log, "error") as error:
                         pipeline_definitions.operational_pipeline_failure_delivery(context)
-                    delivered.extend(
-                        json.loads(call.args[0])["run_id"] for call in error.call_args_list
-                    )
+                    signals.extend(json.loads(call.args[0]) for call in error.call_args_list)
                     cursor = context.cursor
-    assert delivered == [str(UUID(int=number)) for number in ids]
+    assert [signal["run_id"] for signal in signals] == [str(UUID(int=number)) for number in ids]
+    assert [signal["delivery_context"] for signal in signals] == [
+        "historical_replay",
+        "historical_replay",
+        "historical_replay",
+        "new_failure",
+        "new_failure",
+    ]
+    assert [signal["event_timestamp"] for signal in signals] == [
+        99.0,
+        99.0,
+        99.0,
+        101.0,
+        101.0,
+    ]
 
 
 def test_failure_delivery_advances_past_unrelated_failures():

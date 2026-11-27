@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { containsSignal, countSignals, inspectLogs } from './signals.mjs';
+import {
+  containsSignal,
+  hasNewSignal,
+  inspectLogs,
+  signalIdentities,
+} from './signals.mjs';
 import {
   freshSensorFailure,
   freshSensorStale,
@@ -51,17 +56,43 @@ test('matches structured nested application logs by event and exact correlation'
   );
 });
 
-test('counts only newly observed matching records', () => {
+test('identifies new matching records when a bounded log tail rolls over', () => {
   const signal = { event: 'pipeline_freshness_check_failed' };
-  const baseline = JSON.stringify([{ message: JSON.stringify(signal) }]);
-  const after = JSON.stringify([
-    { message: JSON.stringify(signal) },
-    { message: JSON.stringify({ event: 'other' }) },
-    { message: JSON.stringify(signal) },
-  ]);
-  assert.equal(countSignals(baseline, signal), 1);
-  assert.equal(countSignals(after, signal), 2);
-  assert.throws(() => countSignals('{}', signal), /must be an array/);
+  const record = (timestamp, payload = signal) => ({
+    resourceName: 'dagster-code',
+    timestamp,
+    content: JSON.stringify(payload),
+    isError: true,
+  });
+  const old = record('2026-01-01T00:00:00.000Z');
+  const recent = record('2026-01-01T00:00:01.000Z');
+  const unrelated = record('2026-01-01T00:00:02.000Z', { event: 'other' });
+  const baseline = signalIdentities(JSON.stringify([old, unrelated]), signal);
+  assert.equal(
+    hasNewSignal(JSON.stringify([unrelated, old]), signal, baseline),
+    false,
+  );
+  assert.equal(
+    hasNewSignal(JSON.stringify([unrelated, recent]), signal, baseline),
+    true,
+  );
+  assert.equal(
+    hasNewSignal(
+      JSON.stringify({ logs: [unrelated, recent] }),
+      signal,
+      baseline,
+    ),
+    true,
+  );
+  assert.throws(() => signalIdentities('{}', signal), /must be an array/);
+  assert.throws(
+    () =>
+      signalIdentities(
+        JSON.stringify([{ content: JSON.stringify(signal) }]),
+        signal,
+      ),
+    /requires timestamp/,
+  );
 });
 
 test('rejects invalid log format, missing canaries and secret leakage without exposing the secret', () => {
@@ -99,6 +130,24 @@ test('rejects canaries hidden by JSON escaping at every nesting level', () => {
         /leaked/.test(error.message) &&
         !error.message.includes(secret) &&
         !error.message.includes(quotedSecret),
+    );
+  }
+});
+
+test('rejects escaped canaries embedded in mixed text and nested escaped payloads', () => {
+  const escaped = `\\u${secret.charCodeAt(0).toString(16).padStart(4, '0')}${secret.slice(1)}`;
+  const mixed = `prefix credential=${escaped} suffix`;
+  const nested = `prefix ${JSON.stringify({ payload: mixed })} suffix`;
+  for (const message of [
+    mixed,
+    nested,
+    `prefix ${JSON.stringify(nested)} suffix`,
+  ]) {
+    assert.throws(
+      () =>
+        inspectLogs(JSON.stringify([{ message }]), { event: 'x' }, [secret]),
+      (error) =>
+        /leaked/.test(error.message) && !error.message.includes(secret),
     );
   }
 });

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { relative, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createRun } from '../aspire-recovery/runtime.mjs';
-import { countSignals, inspectLogs } from './signals.mjs';
+import { hasNewSignal, inspectLogs, signalIdentities } from './signals.mjs';
 import {
   freshSensorFailure,
   freshSensorStale,
@@ -66,6 +66,7 @@ try {
       resource,
       '--format',
       'Json',
+      '--timestamps',
       '--tail',
       '1000',
       '--apphost',
@@ -114,6 +115,7 @@ try {
     '-j',
     'operational_pipeline_job',
   ]);
+  const publicationCompletedAt = Date.now();
   assert.match(placed.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
   const paymentOrderVersion = sql(
     `SELECT version::text FROM merchant.orders WHERE id='${placed.id}';`,
@@ -297,6 +299,18 @@ try {
       );
     }
   }
+  authorize();
+  const analyticsDatabase = ctx.docker([
+    'exec',
+    ctx.containers.analytics,
+    'printenv',
+    'POSTGRES_DB',
+  ]);
+  assert.match(
+    analyticsDatabase,
+    /^analytics_[0-9a-f]{24}$/u,
+    'Expected the owned Full graph analytics database',
+  );
   const analyticsSql = (input) => {
     authorize();
     return ctx.docker(
@@ -309,7 +323,7 @@ try {
         '-U',
         'postgres',
         '-d',
-        'postgres',
+        analyticsDatabase,
         '-qAt',
         '-v',
         'ON_ERROR_STOP=1',
@@ -344,11 +358,25 @@ try {
       tick: sensors[0].sensorState.ticks[0],
     };
   }
-  const baseline = await freshnessState();
-  assert.equal(
-    baseline.cursor,
-    'current',
-    'Freshness sensor must be healthy before injections',
+  const healthyDeadline = Date.now() + 360000;
+  let baseline;
+  do {
+    baseline = await freshnessState();
+    if (
+      baseline.cursor === 'current' &&
+      baseline.tick?.status === 'SKIPPED' &&
+      Number.isFinite(baseline.tick.timestamp) &&
+      baseline.tick.timestamp * 1000 >= publicationCompletedAt
+    )
+      break;
+    await delay(2000);
+  } while (Date.now() < healthyDeadline);
+  assert(
+    baseline.cursor === 'current' &&
+      baseline.tick?.status === 'SKIPPED' &&
+      Number.isFinite(baseline.tick.timestamp) &&
+      baseline.tick.timestamp * 1000 >= publicationCompletedAt,
+    'Freshness sensor did not report healthy after publication',
   );
   const dagsterRunId = analyticsSql(
     "SELECT r.manifest->>'dagster_run_id' FROM published.status s JOIN ops.publication_runs r ON r.run_id = s.current_version;",
@@ -359,7 +387,10 @@ try {
     reason: 'publication_stale',
     run_id: dagsterRunId,
   };
-  const previousStaleCount = countSignals(logs('dagster-code'), staleSignal);
+  const previousStaleSignals = signalIdentities(
+    logs('dagster-code'),
+    staleSignal,
+  );
   assert.equal(
     analyticsSql(
       'SELECT stale::text FROM ops.publication_state WHERE singleton;',
@@ -386,7 +417,7 @@ try {
       ]);
       matched =
         freshSensorStale(state, injectedAt) &&
-        countSignals(snapshot, staleSignal) > previousStaleCount;
+        hasNewSignal(snapshot, staleSignal, previousStaleSignals);
       if (!matched) await delay(2000);
     } while (!matched && Date.now() < deadline);
     assert(
@@ -418,7 +449,10 @@ try {
     'Publisher must initially be enabled',
   );
   const outageSignal = { event: 'pipeline_freshness_check_failed' };
-  const previousOutageCount = countSignals(logs('dagster-code'), outageSignal);
+  const previousOutageSignals = signalIdentities(
+    logs('dagster-code'),
+    outageSignal,
+  );
   let publisherChanged = false;
   try {
     const injectedAt = Date.now();
@@ -438,7 +472,7 @@ try {
       ]);
       matched =
         freshSensorFailure(state, injectedAt) &&
-        countSignals(snapshot, outageSignal) > previousOutageCount;
+        hasNewSignal(snapshot, outageSignal, previousOutageSignals);
       if (!matched) await delay(2000);
     } while (!matched && Date.now() < deadline);
     assert(

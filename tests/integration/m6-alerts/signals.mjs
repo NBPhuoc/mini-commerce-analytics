@@ -18,27 +18,59 @@ export function containsSignal(value, expected) {
   return Object.values(value).some((item) => containsSignal(item, expected));
 }
 
-export function countSignals(raw, expected) {
-  let records;
+function parseRecords(raw) {
+  let result;
   try {
-    records = JSON.parse(raw);
+    result = JSON.parse(raw);
   } catch {
     throw new Error('Aspire resource logs were not JSON');
   }
+  const records = Array.isArray(result) ? result : result?.logs;
   assert(Array.isArray(records), 'Aspire resource logs must be an array');
-  return records.filter((record) => containsSignal(record, expected)).length;
+  return records;
+}
+
+export function signalIdentities(raw, expected) {
+  return new Set(
+    parseRecords(raw)
+      .filter((record) => containsSignal(record, expected))
+      .map((record) => {
+        assert(
+          typeof record.timestamp === 'string' &&
+            !Number.isNaN(Date.parse(record.timestamp)) &&
+            typeof record.resourceName === 'string' &&
+            typeof record.content === 'string',
+          'Matching Aspire log record requires timestamp, resourceName and content',
+        );
+        return JSON.stringify([
+          record.timestamp,
+          record.resourceName,
+          record.content,
+        ]);
+      }),
+  );
+}
+
+export function hasNewSignal(raw, expected, baseline) {
+  return [...signalIdentities(raw, expected)].some(
+    (identity) => !baseline.has(identity),
+  );
 }
 
 function containsSecret(value, secrets) {
   if (typeof value === 'string') {
     if (secrets.some((secret) => value.includes(secret))) return true;
-    let decoded;
     try {
-      decoded = JSON.parse(value);
+      const decoded = JSON.parse(value);
+      if (containsSecret(decoded, secrets)) return true;
     } catch {
-      return false;
+      // Application messages can contain escaped JSON inside surrounding text.
     }
-    return containsSecret(decoded, secrets);
+    const unescaped = value.replace(
+      /\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})/gu,
+      (escape) => JSON.parse(`"${escape}"`),
+    );
+    return unescaped !== value && containsSecret(unescaped, secrets);
   }
   if (!value || typeof value !== 'object') return false;
   return Object.entries(value).some(
@@ -58,12 +90,7 @@ export function inspectLogs(raw, expected, secrets) {
   );
   for (const secret of secrets)
     assert(!raw.includes(secret), 'synthetic secret leaked into resource logs');
-  let records;
-  try {
-    records = JSON.parse(raw);
-  } catch {
-    throw new Error('Aspire resource logs were not JSON');
-  }
+  const records = parseRecords(raw);
   assert(
     !containsSecret(records, secrets),
     'synthetic secret leaked into resource logs',

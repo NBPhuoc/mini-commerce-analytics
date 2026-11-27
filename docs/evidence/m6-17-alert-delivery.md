@@ -171,6 +171,14 @@ open for coordinated live validation and any unresolved dashboard/TLS or
 retention requirements. Payment exception and all other delivery claims remain
 unaccepted until that run completes.
 
+The follow-up resolves the analytics target from the owned container's
+`POSTGRES_DB`, validates its generated name, and waits for a post-publication
+healthy freshness tick before injecting faults. Matching stale and outage logs
+uses record identities rather than counts in a rolling tail. The failure relay
+includes original event time and an initialization-boundary replay label; see
+the runbook for clock, duplicate-delivery and cursor-reset limitations. These
+changes do not constitute a Full run or acceptance evidence.
+
 Non-Full checks:
 
 - `node --test tests/integration/m6-alerts/signals.test.mjs`: 9 passed.
