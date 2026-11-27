@@ -217,25 +217,28 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
       return;
     }
     const value = event.traceparent;
-    const valid = value !== null &&
+    const valid =
+      value !== null &&
       /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/u.test(value) &&
       value.slice(3, 35) !== '0'.repeat(32) &&
       value.slice(36, 52) !== '0'.repeat(16);
     const parent = valid
       ? propagation.extract(ROOT_CONTEXT, { traceparent: value })
       : ROOT_CONTEXT;
-    await trace.getTracer('merchant-worker').startActiveSpan(
-      'OrderPlaced notification',
-      { kind: SpanKind.CONSUMER },
-      parent,
-      async (span) => {
-        try {
-          await this.processClaimedNotification(event);
-        } finally {
-          span.end();
-        }
-      },
-    );
+    await trace
+      .getTracer('merchant-worker')
+      .startActiveSpan(
+        'OrderPlaced notification',
+        { kind: SpanKind.CONSUMER },
+        parent,
+        async (span) => {
+          try {
+            await this.processClaimedNotification(event);
+          } finally {
+            span.end();
+          }
+        },
+      );
   }
 
   private async processClaimedNotification(event: Delivery): Promise<void> {

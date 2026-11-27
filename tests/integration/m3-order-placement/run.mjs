@@ -9,15 +9,25 @@ import { fileURLToPath } from 'node:url';
 import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 import pg from '../../../apps/merchant-api/node_modules/pg/lib/index.js';
 import { verifyAmbiguousNotification } from './notification.mjs';
+import { verifyWorkerOtlp } from './worker-otlp.mjs';
 
 const sdkRequire = createRequire(
-  new URL('../../../apps/merchant-api/node_modules/@opentelemetry/sdk-node/package.json', import.meta.url),
+  new URL(
+    '../../../apps/merchant-api/node_modules/@opentelemetry/sdk-node/package.json',
+    import.meta.url,
+  ),
 );
 const { NodeSDK } = sdkRequire('@opentelemetry/sdk-node');
-const sdkDependencyRequire = createRequire(realpathSync(sdkRequire.resolve('@opentelemetry/sdk-node')));
-const { InMemorySpanExporter, SimpleSpanProcessor } = sdkDependencyRequire('@opentelemetry/sdk-trace-base');
+const sdkDependencyRequire = createRequire(
+  realpathSync(sdkRequire.resolve('@opentelemetry/sdk-node')),
+);
+const { InMemorySpanExporter, SimpleSpanProcessor } = sdkDependencyRequire(
+  '@opentelemetry/sdk-trace-base',
+);
 const exporter = new InMemorySpanExporter();
-const sdk = new NodeSDK({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+const sdk = new NodeSDK({
+  spanProcessors: [new SimpleSpanProcessor(exporter)],
+});
 sdk.start();
 const traceId = '1234567890abcdef1234567890abcdef';
 const incomingParent = '1234567890abcdef';
@@ -427,17 +437,27 @@ try {
   const persisted = traceRow.rows[0].traceparent;
   assert.match(persisted, new RegExp(`^00-${traceId}-[0-9a-f]{16}-01$`));
   assert.deepEqual(traceRow.rows[0].payload, {});
-  const consumerSpans = exporter.getFinishedSpans().filter((span) => span.name === 'OrderPlaced notification');
+  const consumerSpans = exporter
+    .getFinishedSpans()
+    .filter((span) => span.name === 'OrderPlaced notification');
   assert.equal(consumerSpans.length, 2);
   for (const span of consumerSpans) {
     assert.equal(span.spanContext().traceId, traceId);
     assert.equal(span.parentSpanContext?.spanId, persisted.slice(36, 52));
     assert.deepEqual(span.attributes, {});
   }
-  const apiSpan = exporter.getFinishedSpans().find((span) => span.spanContext().spanId === persisted.slice(36, 52));
+  const apiSpan = exporter
+    .getFinishedSpans()
+    .find((span) => span.spanContext().spanId === persisted.slice(36, 52));
   assert.equal(apiSpan?.parentSpanContext?.spanId, incomingParent);
   assert.equal(apiSpan?.spanContext().traceId, traceId);
-  console.log('PASS OrderPlaced trace: API parent persisted and consumed by PostgreSQL fallback and BullMQ');
+  console.log(
+    'PASS OrderPlaced trace: API parent persisted and consumed by PostgreSQL fallback and BullMQ',
+  );
+  await verifyWorkerOtlp(admin, created.id, {
+    databaseUrl: url('merchant_runtime', port),
+    traceparent: persisted,
+  });
   // A fixture-only server error after stock and audit writes forces a real
   // transaction rollback; the sequence survives rollback to fault only once.
   const retrySkus = [randomUUID(), randomUUID()].sort();
