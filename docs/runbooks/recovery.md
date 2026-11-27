@@ -66,6 +66,29 @@ and missing completion heartbeats; alert delivery is not established here.
 Investigate failures and persistent backlog, including database availability,
 locks and ingest rate.
 
+The worker also exposes `GET /health/diagnostics-retention` for an independent
+operator monitor. It returns 200 only after a purge finishes with no expired rows
+observed and until two hours after that completion; disabled purge, startup,
+failure, backlog, overlapping ticks, stale completion and shutdown return 503.
+Unreachable or timed-out probes must also alert. Keep this worker endpoint on a
+trusted operator network, and configure an independent monitor and notification
+route; this repository does not provide or verify alert delivery. Do not use it
+as business readiness or restart the worker automatically on a retention alert.
+The probe does not detect dropped diagnostics from the API or worker queues,
+and a later successful run clears earlier failure state. A 200 is a recent
+snapshot, not proof of continuous retention or complete capture.
+
+After the exclusive window, run `pnpm build` then `pnpm test:pilot:diagnostics`
+in a separate worktree with an exclusively controlled disposable Docker daemon;
+the fixture creates its own pinned PostgreSQL container and removes only its
+own resources. Also start a separate synthetic worker against that migrated
+database with purge enabled and an independent HTTP monitor. Verify startup,
+successful purge, locked expired-row backlog, revoked function execution or
+database outage, recovery, worker stop and unreachable probe; confirm 503 or
+unreachable alerts without logging credentials. Preserve the real pilot and
+compare synthetic business and provider rows before and after. This live
+worker/probe exercise is not performed by the database fixture alone.
+
 Missed ticks are not replayed. A worker restart initiates a new bounded run
 against the available database, then resumes the hourly schedule. A stopped
 worker, disabled purge, repeated failures or sustained backlog can leave rows

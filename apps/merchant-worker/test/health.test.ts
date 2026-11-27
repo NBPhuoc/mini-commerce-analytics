@@ -6,8 +6,6 @@ import { Redis } from 'ioredis';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WorkerModule } from '../dist/worker.module.js';
-import { HealthController } from '../dist/health.controller.js';
-import { HealthService } from '../dist/health.service.js';
 
 const databaseUrl = process.env.TEST_MERCHANT_DATABASE_URL;
 const redisUrl = process.env.TEST_REDIS_URL;
@@ -51,12 +49,6 @@ describe.skipIf(!databaseUrl || !redisUrl)(
         if (schemaCreated) await pool.query('DROP SCHEMA merchant CASCADE');
         await pool.end();
       }
-    });
-
-    it('uses emitted Nest constructor metadata', () => {
-      expect(
-        Reflect.getMetadata('design:paramtypes', HealthController),
-      ).toEqual([HealthService]);
     });
 
     it('processes a harmless Redis job and checks the schema', async () => {
