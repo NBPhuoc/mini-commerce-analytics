@@ -190,14 +190,18 @@ await withJourneyDiagnostics(async (stage) => {
     expireOwnedSession(expirySession);
     sessionClaims(expirySession);
     stage('session-expiry-denial');
-    const expiredRequest = responseTo(expiryShopper, '/me', 'PATCH');
-    const expiredRefresh = responseTo(expiryShopper, '/auth/refresh', 'POST');
-    await expiryShopper.getByRole('button', { name: 'Lưu hồ sơ' }).click();
-    assert.equal(
-      (await expiredRequest).status(),
-      401,
-      'Expired protected request',
+    const expiredRequest = responseTo(expiryShopper, '/me', 'PATCH').then(
+      (response) => {
+        sessionClaims(expirySession);
+        return response;
+      },
     );
+    const expiredRefresh = responseTo(expiryShopper, '/auth/refresh', 'POST');
+    const [expiredResponse] = await Promise.all([
+      expiredRequest,
+      expiryShopper.getByRole('button', { name: 'Lưu hồ sơ' }).click(),
+    ]);
+    assert.equal(expiredResponse.status(), 401, 'Expired protected request');
     assert.equal((await expiredRefresh).status(), 401, 'Expired refresh');
     await expiryShopper
       .getByRole('status')

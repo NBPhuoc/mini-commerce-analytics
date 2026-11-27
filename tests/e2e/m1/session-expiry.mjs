@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const sql = `BEGIN;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '5s';
 WITH aged AS (
   UPDATE merchant.sessions
   SET created_at = statement_timestamp() - interval '2 days',

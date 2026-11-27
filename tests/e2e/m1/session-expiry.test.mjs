@@ -40,6 +40,15 @@ test('only an owned running exact container receives the targeted transaction', 
   assert(calls[1].args.includes(`account=${account}`));
   assert.match(
     calls[1].input,
+    /^BEGIN;\s+SET LOCAL lock_timeout = '2s';\s+SET LOCAL statement_timeout = '5s';\s+WITH aged AS \(/u,
+  );
+  assert.match(
+    calls[1].input,
+    /SELECT 1 \/ count\(\*\)::integer FROM aged;\s+COMMIT;/u,
+  );
+  assert(calls[1].args.includes('ON_ERROR_STOP=1'));
+  assert.match(
+    calls[1].input,
     /revoked_at IS NULL AND expires_at > statement_timestamp\(\)/u,
   );
   assert.match(calls[1].input, /SELECT 1 \/ count\(\*\)::integer FROM aged/u);
