@@ -14,6 +14,9 @@ const roles = {
   mock_migrator: 'MOCK_MIGRATOR_PASSWORD',
   mock_runtime: 'MOCK_RUNTIME_PASSWORD',
 };
+if (process.env.MERCHANT_TRACING_PASSWORD) {
+  roles.merchant_tracing = 'MERCHANT_TRACING_PASSWORD';
+}
 const adminUrl = localDatabaseUrl('BOOTSTRAP_ADMIN_DATABASE_URL');
 if (!adminUrl || Object.values(roles).some((key) => !process.env[key])) {
   throw new Error(
@@ -45,6 +48,9 @@ try {
   await client.query(
     await readFile(new URL('./bootstrap-schemas.sql', import.meta.url), 'utf8'),
   );
+  if (roles.merchant_tracing) {
+    await client.query('GRANT USAGE ON SCHEMA merchant TO merchant_tracing');
+  }
   await client.query('COMMIT');
 } catch (error) {
   await client.query('ROLLBACK').catch(() => {});
