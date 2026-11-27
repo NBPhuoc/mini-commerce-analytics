@@ -21,7 +21,7 @@ Baseline CR-001 on main 2bb7dc8. These checks use the project’s pinned images,
 
 ## Reproduce
 
-Use the pinned prerequisites and frozen install. Run these commands from the repository root.
+These commands record the original procedure at the time of the M0 checks. The secret-scan command was subsequently removed under issue #10 and is not reproducible from the current checkout. Use the historical commit for that procedure. Use pinned prerequisites and a frozen install for the remaining commands.
 
 ```sh
 pnpm verify

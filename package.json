@@ -51,7 +51,6 @@
     "test:e2e": "pnpm --filter mec-shell-browser-smoke smoke",
     "test:recovery": "node tests/integration/recovery/run.mjs",
     "test:recovery:full": "node tests/integration/aspire-recovery/run.mjs",
-    "scan:secrets": "node scripts/scan-secrets.mjs",
     "backup": "node scripts/recovery/cli.mjs backup",
     "restore": "node scripts/recovery/cli.mjs restore",
     "db:reset": "node scripts/recovery/cli.mjs reset"

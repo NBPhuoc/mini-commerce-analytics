@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -115,6 +116,79 @@ test('writes exclusively and restores exactly the five verified binary payloads'
   await assert.rejects(writeArchive(path, original), {
     code: 'ERR_ARCHIVE_EXISTS',
   });
+});
+
+test('authenticates the archive against the source customer HMAC key', async () => {
+  const path = join(folder, 'authenticated.json');
+  const customerHmacKey = 'ab'.repeat(32);
+  const original = source();
+  await writeArchive(path, { ...original, customerHmacKey });
+
+  const raw = await readFile(path, 'utf8');
+  assert.equal(raw.includes(customerHmacKey), false);
+  assert.deepEqual(await readArchive(path, { customerHmacKey }), original);
+  await assert.rejects(
+    readArchive(path, { customerHmacKey: 'cd'.repeat(32) }),
+    /source customer HMAC key does not authenticate this archive/u,
+  );
+
+  const archive = JSON.parse(raw);
+  archive.manifest.sourceCommit = '1'.repeat(40);
+  archive.checksum = createHash('sha256')
+    .update(JSON.stringify(archive.manifest))
+    .digest('hex');
+  await writeFile(path, JSON.stringify(archive));
+  await assert.rejects(
+    readArchive(path, { customerHmacKey }),
+    /source customer HMAC key does not authenticate this archive/u,
+  );
+
+  const alteredPayload = JSON.parse(raw);
+  const replacement = Buffer.from('replacement');
+  alteredPayload.payloads.oltp = replacement.toString('base64');
+  alteredPayload.manifest.digests.oltp = createHash('sha256')
+    .update(replacement)
+    .digest('hex');
+  alteredPayload.checksum = createHash('sha256')
+    .update(JSON.stringify(alteredPayload.manifest))
+    .digest('hex');
+  await writeFile(path, JSON.stringify(alteredPayload));
+  await assert.rejects(
+    readArchive(path, { customerHmacKey }),
+    /source customer HMAC key does not authenticate this archive/u,
+  );
+
+  const stripped = JSON.parse(raw);
+  delete stripped.manifest.sourceKeyAuthentication;
+  stripped.checksum = createHash('sha256')
+    .update(JSON.stringify(stripped.manifest))
+    .digest('hex');
+  await writeFile(path, JSON.stringify(stripped));
+  await assert.rejects(
+    readArchive(path, { customerHmacKey }),
+    /archive lacks source customer HMAC key authentication/u,
+  );
+});
+
+test('refuses keyed restore of legacy archives and malformed source keys', async () => {
+  const path = join(folder, 'legacy.json');
+  await writeArchive(path, source());
+  assert.deepEqual(await readArchive(path), source());
+  await assert.rejects(
+    readArchive(path, { customerHmacKey: 'ab'.repeat(32) }),
+    /archive lacks source customer HMAC key authentication/u,
+  );
+  await assert.rejects(
+    readArchive(path, { customerHmacKey: 'invalid' }),
+    /Invalid source customer HMAC key/u,
+  );
+  await assert.rejects(
+    writeArchive(join(folder, 'invalid-key.json'), {
+      ...source(),
+      customerHmacKey: 'invalid',
+    }),
+    /Invalid archive input/u,
+  );
 });
 
 test('archives one bounded fixture product image with legacy input shape', async () => {

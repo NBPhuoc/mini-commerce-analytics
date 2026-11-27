@@ -1,14 +1,6 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import {
-  lstat,
-  mkdtemp,
-  open,
-  realpath,
-  unlink,
-  writeFile,
-} from 'node:fs/promises';
-import { isAbsolute, join, relative } from 'node:path';
+import { lstat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
@@ -17,149 +9,248 @@ import {
 } from '../../tests/integration/aspire-recovery/business.mjs';
 import {
   backupPostgres,
+  seedPilotMetadataPostgres,
   seedPostgres,
 } from '../../tests/integration/aspire-recovery/postgres.mjs';
-import { createRun } from '../../tests/integration/aspire-recovery/runtime.mjs';
-import { seedServices } from '../../tests/integration/aspire-recovery/services.mjs';
+import {
+  createRun,
+  preflightPilotResume,
+  preflightPilotScanner,
+} from '../../tests/integration/aspire-recovery/runtime.mjs';
+import { acquireRecoveryLock } from '../../tests/integration/aspire-recovery/recovery-lock.mjs';
+import {
+  captureWithVerifiedServices,
+  seedServices,
+  verifyServices,
+} from '../../tests/integration/aspire-recovery/services.mjs';
 import {
   backupProductMedia,
   backupStorage,
   seedStorage,
 } from '../../tests/integration/aspire-recovery/storage.mjs';
+import { syncDirectory } from './durability.mjs';
+import {
+  checkpointPilot,
+  releasePilotLock,
+  restoreUnstartedPilot,
+  runPilotStartup,
+  supervisePilotForLauncher,
+} from './lifecycle.mjs';
+import { openPilot } from './ownership.mjs';
 import { assertPrivateAccess } from './private-access.mjs';
-import { runPilotDay, supervisePilot } from './schedule.mjs';
+import { installStopHandlers } from './stop.mjs';
+import { runPilotDay } from './schedule.mjs';
+
+const stop = installStopHandlers();
 
 const { values } = parseArgs({
   options: {
     'isolated-pilot': { type: 'boolean' },
+    'pilot-directory': { type: 'string' },
     'archive-parent': { type: 'string' },
+    init: { type: 'boolean' },
+    resume: { type: 'boolean' },
+    destroy: { type: 'boolean' },
+    'confirm-owner': { type: 'string' },
     once: { type: 'boolean' },
   },
 });
+assert(
+  values['archive-parent'] === undefined,
+  '--archive-parent is no longer supported. Create a private empty directory outside Git and use --pilot-directory <absolute-path> --init --once; existing archives are not adopted. See docs/runbooks/recovery.md.',
+);
 assert(values['isolated-pilot'], 'explicit --isolated-pilot required');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 assert(
   (await lstat(join(root, '.git'))).isFile(),
   'run from a dedicated Git worktree',
 );
+stop.signal.throwIfAborted();
 assert(
   process.env.MEC_TEST_MEMORY_STORAGE !== '1',
   'the pilot requires persistent storage',
 );
-const parentInput = values['archive-parent'];
 assert(
-  parentInput && isAbsolute(parentInput),
-  'absolute --archive-parent required',
+  [values.init, values.resume, values.destroy].filter(Boolean).length === 1,
+  'specify exactly one of --init, --resume or --destroy',
 );
-const parentInfo = await lstat(parentInput);
-assert(
-  parentInfo.isDirectory() && !parentInfo.isSymbolicLink(),
-  'archive parent must be a real directory',
-);
-const parent = await realpath(parentInput);
-assert(
-  /^(?:\.\.(?:[\\/]|$)|[a-zA-Z]:)/u.test(relative(root, parent)),
-  'archives must be outside the worktree',
-);
-await assertPrivateAccess(parent, { kind: 'directory', protectedAcl: true });
-const adminPassword = process.env.MEC_PILOT_ADMIN_PASSWORD;
-assert(
-  adminPassword && /^[a-f0-9]{64}$/u.test(adminPassword),
-  'MEC_PILOT_ADMIN_PASSWORD requires 64 lower-case hexadecimal characters',
-);
-const customerHmacKey = process.env.MEC_CUSTOMER_HMAC_KEY;
-assert(
-  customerHmacKey && /^[a-f0-9]{64}$/u.test(customerHmacKey),
-  'MEC_CUSTOMER_HMAC_KEY requires 64 lower-case hexadecimal characters',
-);
+assert(values['pilot-directory'], 'absolute --pilot-directory required');
+await assertPrivateAccess(values['pilot-directory'], {
+  kind: 'directory',
+  protectedAcl: true,
+});
+stop.signal.throwIfAborted();
 
 const lockPath = join(root, 'infra', 'apphost', '.aspire', 'mec-recovery.lock');
-const lock = await open(lockPath, 'wx', 0o600);
-const stop = new AbortController();
-const requestStop = () => stop.abort();
-process.once('SIGINT', requestStop);
-process.once('SIGTERM', requestStop);
+const lock = await acquireRecoveryLock(lockPath);
+
 let run;
+let pilot;
+let completedNormally = false;
+let launchAttempted = false;
+let sealVerificationStarted = false;
+let sealVerified = false;
+let restoreUnstarted;
+const checkpoint = () => checkpointPilot(stop.signal);
 try {
-  const directory = await realpath(await mkdtemp(join(parent, 'mec-pilot-')));
-  await assertPrivateAccess(directory, { kind: 'directory' });
-  const owner = randomBytes(16).toString('hex');
-  await writeFile(join(directory, '.pilot-owner'), `${owner}\n`, {
-    flag: 'wx',
-    mode: 0o600,
+  stop.signal.throwIfAborted();
+  await lock.handle.sync();
+  await syncDirectory(dirname(lockPath));
+  stop.signal.throwIfAborted();
+  if (!values.destroy) preflightPilotScanner();
+  if (values.resume) preflightPilotResume();
+  pilot = await openPilot({
+    directory: values['pilot-directory'],
+    mode: values.init ? 'init' : values.destroy ? 'destroy' : 'resume',
   });
-  run = createRun({ adminPassword, customerHmacKey, diagnostics: true });
   stop.signal.throwIfAborted();
-  const context = await run.start();
-  stop.signal.throwIfAborted();
-  await seedPostgres(context, owner);
-  stop.signal.throwIfAborted();
-  await seedStorage(context, owner);
-  stop.signal.throwIfAborted();
-  await seedBusiness(context);
-  stop.signal.throwIfAborted();
-  const services = await seedServices(
-    context,
-    owner,
-    randomBytes(32).toString('hex'),
-  );
-  stop.signal.throwIfAborted();
-  const capture = async () => {
-    await assertPrivateAccess(parent, {
-      kind: 'directory',
-      protectedAcl: true,
-    });
-    await assertPrivateAccess(directory, { kind: 'directory' });
-    const result = await context.captureWithWritersStopped(async () => {
-      const files = await backupPostgres(context);
-      const object = await backupStorage(context, owner);
-      const productMedia = [];
-      for (const media of await catalogProductMedia(context))
-        productMedia.push(await backupProductMedia(context, media));
-      return {
-        marker: owner,
-        files: { ...files, object },
-        serviceEvidence: services,
-        productMedia,
-      };
-    });
-    await assertPrivateAccess(parent, {
-      kind: 'directory',
-      protectedAcl: true,
-    });
-    await assertPrivateAccess(directory, { kind: 'directory' });
-    return result;
-  };
-  const schedule = { directory, owner, capture };
-  console.log(`Pilot archives ${directory}`);
-  console.log(`Pilot Storefront ${context.urls.storefront}`);
-  console.log(`Pilot Admin ${context.urls.admin}`);
-  if (values.once) {
-    const result = await runPilotDay(schedule);
-    stop.signal.throwIfAborted();
-    assert.equal(result.status, 'success');
-    console.log(`PASS pilot durable archive ${result.day}`);
+  const { config, archiveDirectory: directory } = pilot;
+  const { owner } = config;
+  if (values.destroy) {
+    run = createRun({ pilot: { ...config, fresh: Boolean(values.init) } });
+    assert.equal(
+      values['confirm-owner'],
+      owner,
+      'exact --confirm-owner required',
+    );
+    await pilot.destroyVolumes(() => run.destroyPilot(owner));
+    console.log('Destroyed isolated pilot volumes; archive directory retained');
   } else {
-    await supervisePilot({
-      ...schedule,
+    let context;
+    let services = pilot.serviceEvidence;
+    await runPilotStartup(stop.signal, [
+      () => {
+        run = createRun({
+          pilot: { ...config, fresh: Boolean(values.init) },
+          diagnostics: true,
+        });
+      },
+      async () => {
+        if (values.resume) {
+          sealVerificationStarted = true;
+          await run.verifyPilotSeal(
+            pilot.volumeManifest,
+            config.customerHmacKey,
+          );
+          sealVerified = true;
+        }
+      },
+      async () => {
+        launchAttempted = true;
+        context = await run.start();
+      },
+      ...(values.init
+        ? [
+            () => seedPostgres(context, owner),
+            () => seedPilotMetadataPostgres(context, owner),
+            () => seedStorage(context, owner),
+            () => seedBusiness(context),
+            async () => {
+              services = await seedServices(
+                context,
+                owner,
+                config.servicePassword,
+              );
+            },
+            () => pilot.markReady(services),
+          ]
+        : []),
+      () => verifyServices(context, services, config.servicePassword),
+    ]);
+    const capture = async () => {
+      await checkpoint();
+      await assertPrivateAccess(values['pilot-directory'], {
+        kind: 'directory',
+        protectedAcl: true,
+      });
+      await assertPrivateAccess(directory, { kind: 'directory' });
+      await checkpoint();
+      await verifyServices(context, services, config.servicePassword);
+      await checkpoint();
+      const result = await captureWithVerifiedServices(
+        context,
+        services,
+        async () => {
+          await checkpoint();
+          const files = await backupPostgres(context);
+          await checkpoint();
+          const object = await backupStorage(context, owner);
+          await checkpoint();
+          const productMedia = [];
+          for (const media of await catalogProductMedia(context)) {
+            await checkpoint();
+            productMedia.push(await backupProductMedia(context, media));
+          }
+          await checkpoint();
+          return {
+            marker: owner,
+            files: { ...files, object },
+            serviceEvidence: services,
+            customerHmacKey: config.customerHmacKey,
+            productMedia,
+          };
+        },
+      );
+      await checkpoint();
+      await assertPrivateAccess(values['pilot-directory'], {
+        kind: 'directory',
+        protectedAcl: true,
+      });
+      await assertPrivateAccess(directory, { kind: 'directory' });
+      await checkpoint();
+      return result;
+    };
+    const schedule = {
+      directory,
+      owner,
+      capture,
+      customerHmacKey: config.customerHmacKey,
       signal: stop.signal,
-      onError: () =>
+    };
+    console.log(`Pilot archives ${directory}`);
+    console.log(`Pilot Storefront ${context.urls.storefront}`);
+    console.log(`Pilot Admin ${context.urls.admin}`);
+    stop.signal.throwIfAborted();
+    if (values.once) {
+      const result = await runPilotDay(schedule);
+      if (result.status !== 'stopped') {
+        assert.equal(result.status, 'success');
+        console.log(`PASS pilot archive ${result.day}`);
+      }
+    } else {
+      await supervisePilotForLauncher(schedule, () => {
         console.error(
           'Pilot backup failed. Inspect the owned pilot and archive directory.',
-        ),
-    });
-  }
-} finally {
-  stop.abort();
-  try {
-    try {
-      await run?.cleanup();
-    } finally {
-      await lock.close();
-      await unlink(lockPath);
+        );
+      });
     }
-  } finally {
-    process.removeListener('SIGINT', requestStop);
-    process.removeListener('SIGTERM', requestStop);
+    completedNormally = true;
   }
+} catch (error) {
+  if (
+    error !== stop.signal.reason ||
+    !stop.signal.aborted ||
+    !values.resume ||
+    !pilot ||
+    launchAttempted
+  )
+    throw error;
+  restoreUnstarted = async () => {
+    run ??= createRun({ pilot: { ...pilot.config, fresh: false } });
+    await restoreUnstartedPilot({
+      pilot,
+      run,
+      sealVerificationStarted,
+      sealVerified,
+    });
+  };
+} finally {
+  stop.remove();
+  await releasePilotLock(lock, {
+    run,
+    pilot,
+    completedNormally,
+    restoreUnstarted,
+  });
+  await syncDirectory(dirname(lockPath));
 }

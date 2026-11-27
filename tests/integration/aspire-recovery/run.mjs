@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdtemp, open, rm, rmdir } from 'node:fs/promises';
+import { lstat, mkdtemp, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,7 @@ import {
   verifyPostgres,
 } from './postgres.mjs';
 import { createRun } from './runtime.mjs';
+import { acquireRecoveryLock, releaseRecoveryLock } from './recovery-lock.mjs';
 import {
   seedServices,
   verifyFreshServices,
@@ -48,16 +49,17 @@ function archiveMedia(archive) {
     : [archive.productMedia];
 }
 
-async function drill(path, business) {
+async function drill(path, business, runs) {
   const fixture = business
     ? { customerHmacKey: randomBytes(32).toString('hex'), pendingReplay: true }
     : {};
   const source = createRun(fixture);
+  runs.push(source);
   const marker = randomBytes(16).toString('hex');
   const operatorPassword = 'Aa1!' + randomBytes(24).toString('hex');
   let target;
   let rollback;
-  try {
+  {
     const from = await source.start();
     await seedPostgres(from, marker);
     await verifyPostgres(from, marker);
@@ -99,9 +101,13 @@ async function drill(path, business) {
           marker,
           serviceEvidence,
           files: { ...postgres, object },
-          ...(business ? { productMedia } : {}),
+          ...(business
+            ? { productMedia, customerHmacKey: fixture.customerHmacKey }
+            : {}),
         });
-        const checked = await readArchive(path);
+        const checked = await readArchive(path, {
+          customerHmacKey: fixture.customerHmacKey,
+        });
         assert.equal(checked.marker, marker);
         assert.deepEqual(checked.serviceEvidence, serviceEvidence);
         if (business) assert.deepEqual(checked.productMedia, productMedia);
@@ -120,8 +126,11 @@ async function drill(path, business) {
       'Rejected a mismatched reset and removed source-owned containers and volumes',
     );
 
-    const backup = await readArchive(path);
+    const backup = await readArchive(path, {
+      customerHmacKey: fixture.customerHmacKey,
+    });
     target = createRun(fixture);
+    runs.push(target);
     assert.notEqual(target.id, source.id);
     const to = await target.start();
     assert.notEqual(to.s3.secret, from.s3.secret);
@@ -186,6 +195,7 @@ async function drill(path, business) {
       // never roll back a graph with unknown writers or pre-existing resources.
       await target.reset(target.id);
       rollback = createRun(fixture);
+      runs.push(rollback);
       const reverted = await rollback.start();
       await verifyFreshPostgres(reverted, backup.marker);
       await verifyFreshStorage(reverted, backup.marker);
@@ -217,16 +227,6 @@ async function drill(path, business) {
     console.log(
       'Recovered database owners and grants, private object bytes, successful Dagster run and Metabase collection',
     );
-  } finally {
-    try {
-      await rollback?.cleanup();
-    } finally {
-      try {
-        await target?.cleanup();
-      } finally {
-        await source.cleanup();
-      }
-    }
   }
 }
 
@@ -242,21 +242,25 @@ assert(
   (await lstat(join(root, '.git'))).isFile(),
   'run from a dedicated Git worktree',
 );
-const lock = join(root, 'infra', 'apphost', '.aspire', 'mec-recovery.lock');
-const handle = await open(lock, 'wx');
+const lock = await acquireRecoveryLock(
+  join(root, 'infra', 'apphost', '.aspire', 'mec-recovery.lock'),
+);
+const runs = [];
 const start = performance.now();
 try {
   const folder = await mkdtemp(join(tmpdir(), 'mec-aspire-recovery-'));
   const archive = join(folder, 'fixture.json');
   try {
-    await drill(archive, business);
+    await drill(archive, business, runs);
   } finally {
     await rm(archive, { force: true });
     await rmdir(folder);
   }
 } finally {
-  await handle.close();
-  await rm(lock);
+  await releaseRecoveryLock(
+    lock,
+    runs.reverse().map((run) => () => run.cleanup()),
+  );
 }
 console.log(
   'Isolated backup, reset, restore and cleanup passed in ' +
