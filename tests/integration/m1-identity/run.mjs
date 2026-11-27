@@ -41,11 +41,24 @@ const run = (file, env) => {
   assert.equal(result.status, 0, `${file} failed: ${result.stderr}`);
 };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let app;
+let admin;
+let apiOutput = '';
+let originalStdoutWrite;
+let originalStderrWrite;
 let pgStarted = false;
 let redisStarted = false;
 let mailpitStarted = false;
-let app;
-let admin;
+let captureApiOutput = false;
+const captureWrite = (original) => function (chunk, ...args) {
+  if (captureApiOutput) apiOutput += chunk.toString();
+  return original.call(this, chunk, ...args);
+};
+const restoreOutputCapture = () => {
+  captureApiOutput = false;
+  if (originalStdoutWrite) process.stdout.write = originalStdoutWrite;
+  if (originalStderrWrite) process.stderr.write = originalStderrWrite;
+};
 try {
   for (const [name, image, ports] of [
     [names.postgres, pins.images.postgres, ['5432']],
@@ -118,9 +131,18 @@ try {
     await import('../../../apps/merchant-api/dist/modules/identity/identity.module.js');
   class IsolatedIdentityTestModule {}
   Module({ imports: [IdentityModule] })(IsolatedIdentityTestModule);
-  app = await NestFactory.create(IsolatedIdentityTestModule, { logger: false });
+  originalStdoutWrite = process.stdout.write;
+  originalStderrWrite = process.stderr.write;
+  process.stdout.write = captureWrite(originalStdoutWrite);
+  process.stderr.write = captureWrite(originalStderrWrite);
+  captureApiOutput = true;
+  app = await NestFactory.create(IsolatedIdentityTestModule, { logger: true });
   await app.listen(0, '127.0.0.1');
   const base = await app.getUrl();
+  const apiListener = new URL(base).host;
+  new (requireApp('@nestjs/common').Logger)('M1IdentityProbe').log(
+    `M1 isolated identity listener ${base}`,
+  );
   const request = async (path, { method = 'POST', body, headers = {} } = {}) =>
     fetch(`${base}/api/v1/auth/${path}`, {
       method,
@@ -273,6 +295,7 @@ try {
   assert.ok(resetUrl, 'reset link exists only in Mailpit message');
   const resetToken = new URL(resetUrl).searchParams.get('reset');
   assert.ok(resetToken);
+  assert.equal(messageList.messages.length, 1, 'one reset email delivered');
   const resetPassword = `${randomBytes(16).toString('hex')} replacement`;
   const replayPassword = `${randomBytes(16).toString('hex')} replay`;
   const confirm = await request('password-reset/confirm', {
@@ -324,6 +347,37 @@ try {
   });
   assert.equal(rateLimited.status, 429);
   assert.ok(Number(rateLimited.headers.get('retry-after')) > 0);
+  const privateValues = [
+    credentials.email.trim().toLowerCase(),
+    credentials.password,
+    `unknown-${suffix}@example.test`,
+    resetPassword,
+    replayPassword,
+    resetToken,
+    resetUrl,
+    passwords.admin,
+    passwords.merchant_migrator,
+    passwords.merchant_runtime,
+    passwords.merchant_extractor,
+    passwords.mock_migrator,
+    passwords.mock_runtime,
+    process.env.JWT_SECRET,
+    ...registeredCookies.cookies,
+    ...logoutCookies.cookies,
+    registerJson.accessToken,
+    logoutJson.accessToken,
+  ];
+  assert.ok(
+    apiOutput.includes(`M1 isolated identity listener ${base}`) &&
+      apiOutput.includes(apiListener),
+    'captured API output identifies the actual isolated listener',
+  );
+  assert.ok(
+    privateValues.every(
+      (value) => typeof value !== 'string' || !apiOutput.includes(value),
+    ),
+    'API output excludes reset secrets, credentials, tokens, cookies, and PII',
+  );
 
   const badOrigin = await fetch(`${base}/api/v1/auth/login`, {
     method: 'POST',
@@ -364,6 +418,7 @@ try {
     'M1 identity integration passed: register/login, fixed-window Redis limits, scoped cookies/CSRF, rotation/reuse revocation, logout, generic reset, Mailpit delivery, single use, whole-account revoke, audit and journal.',
   );
 } finally {
+  restoreOutputCapture();
   if (app) await app.close();
   if (admin) await admin.end().catch(() => {});
   if (mailpitStarted) docker('rm', '-f', '-v', names.mailpit);
