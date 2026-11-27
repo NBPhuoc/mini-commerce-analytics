@@ -9,6 +9,7 @@ import {
   type ReferenceExpression,
 } from '../apphost/.aspire/modules/aspire.mjs';
 import lock from '../versions.lock.json' with { type: 'json' };
+import { dagsterContainerArgs } from './dagster-container.mjs';
 
 const metabaseImage = lock.images.metabase;
 
@@ -144,7 +145,12 @@ export async function registerFull(
     builder
       .addDockerfile(name, root, { dockerfilePath: 'data/Dockerfile' })
       .withArgs([mode])
-      .withContainerRuntimeArgs(dagsterArgs)
+      .withContainerRuntimeArgs(
+        dagsterContainerArgs(
+          dagsterArgs,
+          name === 'dagster-code' && Boolean(traceCollector),
+        ),
+      )
       .withEnvironment('DAGSTER_HOME', '/tmp/mec-dagster')
       .withEnvironment('DAGSTER_STORAGE_URL', dagsterStorage)
       .waitForCompletion(init);
