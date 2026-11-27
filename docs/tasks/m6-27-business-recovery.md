@@ -64,3 +64,30 @@ point-in-time check found no running Docker containers and no matching
 Aspire, Docker CLI or pilot Node processes; this does not guarantee exclusive
 access later. Aspire was not on the current PATH. Seven-day retention, Windows
 power-loss durability and the live restart checks above remain open.
+
+### Exclusive-daemon check · 27 November 2026
+
+At `2026-11-27T22:08:59+07:00`, on branch `issue/27-pilot-resume`
+at `5373e3f`, the `desktop-linux` context addressed Docker Desktop's Linux
+named pipe. `docker ps` showed no running containers; `docker ps -a` showed
+four stopped containers, which were not touched. No `docker.exe` or
+`aspire.exe` process was present at the process snapshot. The pinned Python
+scanner digest inspected successfully. Node was `v24.22.3`, pnpm `10.27.0`,
+and Docker client/server `29.8.2`.
+
+Exclusivity was **not established**. Another live OMP process, PID 33760,
+was an `omp run` started by a different shell under the same Codex parent;
+its command line contained `docker`, but did not identify this issue or a
+worktree. Its task and future daemon use could not be established from the
+available project-scoped peer listing. Other OMP server processes were also
+present. Empty container and CLI snapshots do not exclude future Docker API
+requests by these actors. No command lines, credentials or private data were
+recorded. The process may be unrelated; the uncertainty itself blocks the
+runbook's exclusive-operator requirement.
+
+No pilot was initialized and no backup, post-backup write, stop, seal or
+resume was attempted. Existing volumes and locks were not touched. The live
+data, authorization, image and archive checks remain unverified; no acceptance
+is claimed. Retry only after the operator establishes an exclusive Docker
+window with all other potential daemon users coordinated, then recheck the
+prerequisites immediately before the run.
