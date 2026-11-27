@@ -81,8 +81,18 @@ try {
     MERCHANT_API_BASE_URL: ctx.urls.api,
     MEC_DEMO_ADMIN_PASSWORD: ctx.adminPassword,
   });
-  const { admin, customer, placed, shop, sku, staff, stockRoute, call } =
-    await import('../m3-live/cart-quote.mjs');
+  const {
+    admin,
+    cookie,
+    credentials,
+    customer,
+    placed,
+    shop,
+    sku,
+    staff,
+    stockRoute,
+    call,
+  } = await import('../m3-live/cart-quote.mjs');
   const sql = (input) => {
     authorize();
     return ctx.docker(
@@ -157,6 +167,9 @@ try {
     let matched = false;
     do {
       matched = inspectLogs(logs('merchant-api'), paymentSignal, [
+        cookie,
+        credentials.password,
+        customer.accessToken,
         staff.accessToken,
         ctx.adminPassword,
       ]);

@@ -281,4 +281,5 @@ export {
   productId,
   stockRoute,
   credentials,
+  cookie,
 };
