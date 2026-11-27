@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
-import { withJourneyDiagnostics } from './journey-diagnostics.mjs';
+import {
+  closeJourneyBrowser,
+  withJourneyDiagnostics,
+} from './journey-diagnostics.mjs';
 
 function sandboxOrigin(name) {
   const value = new URL(process.env[name]);
@@ -86,7 +89,9 @@ await withJourneyDiagnostics(async (stage) => {
       assert.equal(response.status, 404, 'Mailpit message lookup status');
       await delay(250);
     }
-    throw new Error('Timed out waiting for Mailpit reset email');
+    const error = new Error('Timed out waiting for Mailpit reset email');
+    error.name = 'TimeoutError';
+    throw error;
   }
 
   async function tabTo(page, control) {
@@ -434,11 +439,7 @@ await withJourneyDiagnostics(async (stage) => {
     journeyFailed = true;
     throw error;
   } finally {
-    try {
-      await browser.close();
-    } catch (error) {
-      if (!journeyFailed) throw error;
-    }
+    await closeJourneyBrowser(browser, stage, journeyFailed);
   }
 }).catch(() => {
   // The child exits unsuccessfully without printing Playwright's sensitive error.

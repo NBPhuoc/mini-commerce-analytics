@@ -11,7 +11,17 @@ const stages = new Set([
   'admin-keyboard-login',
   'admin-account-lock',
   'admin-revocation-audit',
+  'browser-cleanup',
 ]);
+
+export async function closeJourneyBrowser(browser, stage, journeyFailed) {
+  try {
+    if (!journeyFailed) stage('browser-cleanup');
+    await browser.close();
+  } catch (error) {
+    if (!journeyFailed) throw error;
+  }
+}
 
 export async function withJourneyDiagnostics(journey, report = console.error) {
   let stage = 'setup';

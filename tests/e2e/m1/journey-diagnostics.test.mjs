@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { withJourneyDiagnostics } from './journey-diagnostics.mjs';
+import {
+  closeJourneyBrowser,
+  withJourneyDiagnostics,
+} from './journey-diagnostics.mjs';
 
 test('journey failure reports a fixed stage and category and preserves the error', async () => {
   const secret = 'https://example.test/reset?token=private';
@@ -94,4 +97,68 @@ test('live child fails with only a sanitized setup diagnostic', () => {
     result.stderr.trim(),
     'M1 browser failure: stage=setup category=other',
   );
+});
+
+test('cleanup failure is attributed to cleanup and preserves the error', async () => {
+  const lines = [];
+  const error = new Error('private browser close detail');
+  let closeAttempts = 0;
+  await assert.rejects(
+    withJourneyDiagnostics(
+      (stage) =>
+        closeJourneyBrowser(
+          {
+            async close() {
+              closeAttempts += 1;
+              throw error;
+            },
+          },
+          stage,
+          false,
+        ),
+      (line) => lines.push(line),
+    ),
+    (actual) => actual === error,
+  );
+  assert.equal(closeAttempts, 1);
+  assert.deepEqual(lines, [
+    'M1 browser failure: stage=browser-cleanup category=other',
+  ]);
+});
+
+test('cleanup failure cannot replace a journey failure or its stage', async () => {
+  const lines = [];
+  const journeyError = new Error('private journey detail');
+  let closeAttempts = 0;
+  await assert.rejects(
+    withJourneyDiagnostics(
+      async (stage) => {
+        let journeyFailed = false;
+        try {
+          stage('password-reset');
+          throw journeyError;
+        } catch (error) {
+          journeyFailed = true;
+          throw error;
+        } finally {
+          await closeJourneyBrowser(
+            {
+              async close() {
+                closeAttempts += 1;
+                throw new Error('private browser close detail');
+              },
+            },
+            stage,
+            journeyFailed,
+          );
+        }
+      },
+      (line) => lines.push(line),
+    ),
+    (actual) => actual === journeyError,
+  );
+  assert.equal(closeAttempts, 1);
+  assert.deepEqual(lines, [
+    'M1 browser failure: stage=password-reset category=other',
+  ]);
 });
