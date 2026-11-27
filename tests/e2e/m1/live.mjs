@@ -134,7 +134,7 @@ async function tabTo(page, control) {
           );
         }),
         true,
-        'Keyboard focus outline contrasts with its surrounding background',
+        'Computed focus outline contrasts with the nearest opaque ancestor background',
       );
       return;
     }

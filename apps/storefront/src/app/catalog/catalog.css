@@ -201,6 +201,11 @@
   outline: 3px solid #14532d;
   outline-offset: 2px;
 }
+
+.catalog-shell .product-image-link:focus-visible {
+  outline-offset: -3px;
+}
+
 @media (max-width: 650px) {
   .catalog-header {
     padding: 0.85rem;
