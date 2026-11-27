@@ -402,3 +402,40 @@ transport categories: `ECONNREFUSED`, `ECONNRESET`, `UND_ERR_SOCKET`, and
 inferred from arbitrary exception text. No messages, cause contents, URLs or
 payloads are emitted. These categories describe the client-side failure, not
 whether the payment attempt committed. No live retry or acceptance is claimed.
+
+## Merged-branch Full alert retry · 28 November 2026
+
+One synthetic Full fixture ran at merged branch HEAD
+`facbc9e8e13472da354cf6b0e5d40845f8f94fa7`. The worktree was clean.
+Preflight reported Aspire 13.6.5, Node 24.22.3, pnpm 10.27.0 and Docker
+server 29.8.2. Aspire reported no sessions, Docker no running containers,
+the alert worktree lock was absent, and no Aspire, Docker CLI or dotnet
+process was observed. Ten pilot-named volumes and four stopped containers
+were present. These snapshots do not enforce daemon-wide exclusion.
+
+The launcher prepended the pinned Aspire directory with the Windows `;`
+separator, set `MEC_M6_ALERT_FULL=1` and `MEC_TEST_MEMORY_STORAGE=0`,
+and ran `node tests/integration/m6-alerts/run.mjs` once. It captured both
+streams in memory, surfaced only fixed progress and validated diagnostic
+records, and withheld zero other nonempty lines.
+
+**Failed, exit 1.** Full was ready in 61.0 seconds. M3 cart/quote and
+order/reservation checks passed; no alert-delivery pass was reported. The
+fixture emitted this record twice:
+
+```text
+M6_ALERT_FAILURE {"stage":"payment attempt request","category":"transport connection reset","frames":[]}
+```
+
+The client-side reset does not identify which component closed the connection
+or whether the payment attempt committed. It does not by itself establish a
+source defect. No retry was made; investigate before another run.
+
+Postflight Aspire reported no sessions, Docker reported no running
+containers, the alert lock and recovery-named volumes were absent, and the
+same ten pilot volume names and four stopped container IDs remained. The
+process snapshot included two `docker` processes; their identities and
+lifetimes were not established. Resource names and IDs do not prove volume
+contents or the state of other worktree locks. No manual cleanup or broad
+prune ran. This failure proves neither alert delivery nor comprehensive log
+redaction; NFR-06 and the other release gates remain open.
