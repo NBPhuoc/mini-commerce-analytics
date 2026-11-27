@@ -92,8 +92,8 @@ modified.
   The operator inserted one synthetic 31-day-old diagnostic and one current
   diagnostic, recorded a digest of order, business-event and receipt IDs, then
   requested normal IPC stop. The launcher exited 0 after cleanup and sealing.
-- The next `--resume` failed before startup with `Foreign entry in pilot
-  directory`: the operator had mistakenly written the digest file into the
+- The next `--resume` failed before startup with `Foreign entry in pilot directory`:
+  the operator had mistakenly written the digest file into the
   pilot root, which the launcher correctly rejects. This is an operator error,
   not evidence of a purge implementation failure. The attempt stopped; the
   directory, volumes, execution checkout and any locks are preserved. No
