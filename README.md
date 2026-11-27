@@ -15,6 +15,10 @@ node tests/integration/merchant-db/run.mjs
 
 The integration command starts disposable PostgreSQL and Redis containers on loopback. Run it after `pnpm verify` builds the API and worker.
 
+Local tooling and CI do not scan for secrets. `.gitignore` excludes `.env` files except `.env.example` at any depth; it does not protect already tracked files, force-added files, credentials in other paths, or Git history. Keep examples free of secrets and review changes before committing.
+
+This removal was requested in [#10](https://github.com/NBPhuoc/mini-commerce-analytics/issues/10). It leaves the secret-scan requirement in immutable [SC05](docs/baseline/scaffolding/sc05.md) and the secret/PII scan evidence in [A07](docs/baseline/architecture/a07.md) unmet until the owner resolves the baseline discrepancy; it does not change the baseline.
+
 ## Start the local preview
 
 With the pinned prerequisites available, bootstrap the workspace, build the apps, then start Aspire. Bootstrap installs frozen dependencies and restores the Aspire SDK. Each AppHost run generates its local credentials.
