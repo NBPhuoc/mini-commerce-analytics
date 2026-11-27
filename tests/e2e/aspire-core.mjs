@@ -236,6 +236,47 @@ try {
             : 240_000,
     });
   }
+  if (suite === 'm5-full' && process.argv[3] === '--acceptance') {
+    const required = [
+      ['merchant-api', 'mock-payment.webhook.dispatch'],
+      ['merchant-worker', 'OrderPlaced notification'],
+      ['dagster-elt', 'dagster.operational_pipeline.extract'],
+    ];
+    const deadline = Date.now() + 20_000;
+    let missing;
+    do {
+      const spans = JSON.parse(
+        aspire('otel', 'spans', '--format', 'Json', '--limit', '1000'),
+      );
+      const apiPosts = new Map();
+      for (const { source, name, traceId } of spans) {
+        if (source === 'merchant-api' && name === 'HTTP POST')
+          apiPosts.set(traceId, (apiPosts.get(traceId) ?? 0) + 1);
+      }
+      missing = required.filter(
+        ([service, expectedName]) =>
+          !spans.some(
+            ({ source, name, traceId, attributes }) =>
+              source === service &&
+              name === expectedName &&
+              /^[0-9a-f]{32}$/u.test(traceId) &&
+              (service === 'dagster-elt'
+                ? Number(attributes?.['linked.order_trace_count']) > 0
+                : (apiPosts.get(traceId) ?? 0) >=
+                  (service === 'merchant-api' ? 2 : 1)),
+          ),
+      );
+      if (missing.length) await delay(500);
+    } while (missing.length && Date.now() < deadline);
+    assert.deepEqual(
+      missing,
+      [],
+      'Full dashboard is missing expected trace spans',
+    );
+    console.log(
+      'PASS Full dashboard receives API, signed callback, worker and Dagster spans',
+    );
+  }
   if (suite === 'm4-browser') {
     const logs = aspire(
       'logs',

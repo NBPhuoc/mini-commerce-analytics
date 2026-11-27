@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   EndpointProperty,
+  OtlpProtocol,
   refExpr,
   type DistributedApplicationBuilder,
   type ExecutableResource,
@@ -20,6 +21,7 @@ export async function registerFull(
   postgresArgs: string[] = [],
   loadRunId?: string,
   fixtureLabel?: string,
+  traceConnection?: ReferenceExpression,
 ) {
   const recoveryArgs = recoveryRunId
     ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
@@ -167,6 +169,10 @@ export async function registerFull(
     )
     .waitForCompletion(sourceReady)
     .withEndpoint({ name: 'grpc', targetPort: 4000 });
+  if (traceConnection)
+    await code
+      .withEnvironment('MEC_ELT_TRACING_DSN', traceConnection)
+      .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });
   const codeEndpoint = code.getEndpoint('grpc');
   const codeHost = await codeEndpoint.property(EndpointProperty.Host);
   const codePort = await codeEndpoint.property(EndpointProperty.Port);

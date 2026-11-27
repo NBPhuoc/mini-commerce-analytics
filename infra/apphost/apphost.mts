@@ -128,6 +128,8 @@ const dbUrl = (role: string, password: typeof pgPassword) =>
 const merchantMigrator = await secret('merchant-migrator-password');
 const merchantRuntime = await secret('merchant-runtime-password');
 const merchantExtractor = await secret('merchant-extractor-password');
+const merchantTracing =
+  profile === 'full' ? await secret('merchant-tracing-password') : undefined;
 const mockMigrator = await secret('mock-migrator-password');
 const mockRuntime = await secret('mock-runtime-password');
 const bootstrap = await builder
@@ -145,6 +147,8 @@ const bootstrap = await builder
   .withEnvironment('MOCK_MIGRATOR_PASSWORD', mockMigrator)
   .withEnvironment('MOCK_RUNTIME_PASSWORD', mockRuntime)
   .waitFor(postgres);
+if (merchantTracing)
+  await bootstrap.withEnvironment('MERCHANT_TRACING_PASSWORD', merchantTracing);
 
 const migrate = await builder
   .addExecutable('merchant-migrate', 'node', root, ['scripts/migrate.mjs'])
@@ -257,6 +261,7 @@ if (loadOtlpOrigin && loadOtlpToken) {
 }
 const merchantWorker = await merchant('merchant-worker')
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
+  .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf })
   .waitFor(redis);
 
 const storefront = await builder
@@ -420,6 +425,8 @@ if (profile === 'full') {
     postgresArgs,
     loadRunId,
     fixtureLabel,
+    merchantTracing &&
+      refExpr`postgresql://merchant_tracing:${merchantTracing}@${source}/${database}`,
   );
   await merchantApi.withEnvironment('ANALYTICS_BI_DATABASE_URL', biConnection);
 }
