@@ -54,15 +54,15 @@ With a healthy worker and no backlog or locks, an eligible row normally waits
 up to the next hourly tick plus execution time; scheduling and database delays
 can extend that interval.
 
-The worker emits `Pilot diagnostics purge completed` after a short batch, a
-heartbeat that does not prove no expired rows remain: locked rows are skipped.
-After 100 full batches it emits `Pilot diagnostics purge may have a retention
-backlog`; this is a warning, not proof that rows remain. A skipped overlapping
-tick emits `Pilot diagnostics purge still running; tick skipped`, and an error
-emits `Pilot diagnostics purge failed`. These messages omit database details
-and depend on worker warning output being collected and monitored. Configure
-operators to alert on failure, backlog and skipped ticks and on a missing
-completion heartbeat; alert collection and delivery are not established here.
+After each bounded run the worker reports either `Pilot diagnostics purge
+completed; retention backlog remains` or `Pilot diagnostics purge completed;
+no expired rows observed`. The latter is only a non-locking database snapshot:
+concurrent transactions or newly expired rows can change the result. A skipped
+overlapping tick emits `Pilot diagnostics purge still running; tick skipped`,
+and an error, including a failed backlog check, emits `Pilot diagnostics purge
+failed`. These messages omit database details and depend on worker warning
+output being collected and monitored. Alert on failure, backlog, skipped ticks
+and missing completion heartbeats; alert delivery is not established here.
 Investigate failures and persistent backlog, including database availability,
 locks and ingest rate.
 

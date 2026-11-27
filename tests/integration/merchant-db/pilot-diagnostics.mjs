@@ -96,7 +96,7 @@ try {
       ),
     ),
   });
-  for (const migration of migrations.slice(0, -1))
+  for (const migration of migrations.slice(0, -2))
     for (const sql of migration.sql) await migrator.query(sql);
   const upgradeEventId = randomUUID();
   await assert.rejects(
@@ -106,7 +106,8 @@ try {
     ),
     (error) => error.code === '23514',
   );
-  for (const sql of migrations.at(-1).sql) await migrator.query(sql);
+  for (const migration of migrations.slice(-2))
+    for (const sql of migration.sql) await migrator.query(sql);
   let runtime = await connect('merchant_runtime');
   const other = await connect('merchant_runtime');
   const extractor = await connect('merchant_extractor');
@@ -279,6 +280,10 @@ try {
     (error) => error.code === '42501',
   );
   await assert.rejects(
+    extractor.query('SELECT merchant.pilot_diagnostics_has_expired()'),
+    (error) => error.code === '42501',
+  );
+  await assert.rejects(
     extractor.query('SELECT * FROM merchant.pilot_diagnostics'),
     (error) => error.code === '42501',
   );
@@ -384,6 +389,40 @@ try {
     1,
   );
   await admin.query('COMMIT');
+
+  await admin.query('TRUNCATE merchant.pilot_diagnostics');
+  await admin.query(
+    "INSERT INTO merchant.pilot_diagnostics (occurred_at,source,event,fields) VALUES (now() - interval '31 days','worker','worker.job.started','{}')",
+  );
+  await admin.query('BEGIN');
+  await admin.query('SELECT id FROM merchant.pilot_diagnostics FOR UPDATE');
+  assert.equal(
+    (await runtime.query('SELECT merchant.purge_pilot_diagnostics() AS n'))
+      .rows[0].n,
+    0,
+  );
+  assert.equal(
+    (
+      await runtime.query(
+        'SELECT merchant.pilot_diagnostics_has_expired() AS remaining',
+      )
+    ).rows[0].remaining,
+    true,
+  );
+  await admin.query('COMMIT');
+  assert.equal(
+    (await runtime.query('SELECT merchant.purge_pilot_diagnostics() AS n'))
+      .rows[0].n,
+    1,
+  );
+  assert.equal(
+    (
+      await runtime.query(
+        'SELECT merchant.pilot_diagnostics_has_expired() AS remaining',
+      )
+    ).rows[0].remaining,
+    false,
+  );
 
   await admin.query('TRUNCATE merchant.pilot_diagnostics');
   await admin.query(

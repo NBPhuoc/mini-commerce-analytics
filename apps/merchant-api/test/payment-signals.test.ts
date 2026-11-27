@@ -32,6 +32,9 @@ describe('payment operational signals', () => {
     expect(warn).toHaveBeenCalledOnce();
     expect(JSON.parse(warn.mock.calls[0][0] as string)).toEqual({
       event: 'payment.capture_late',
+      orderId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      attemptId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+      traceId: '12345678901234567890123456789012',
     });
     expect(recordPilotDiagnostic).toHaveBeenCalledWith({
       source: 'application',
@@ -39,6 +42,21 @@ describe('payment operational signals', () => {
       orderId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
       attemptId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
       traceId: '12345678901234567890123456789012',
+    });
+  });
+
+  it('preserves validated stderr correlation when the selected sink fails', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(recordPilotDiagnostic).mockImplementationOnce(() => {
+      throw new Error('private');
+    });
+    paymentSignal(
+      'payment.outcome_unknown',
+      'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    );
+    expect(JSON.parse(warn.mock.calls[0][0] as string)).toEqual({
+      event: 'payment.outcome_unknown',
+      orderId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     });
   });
 

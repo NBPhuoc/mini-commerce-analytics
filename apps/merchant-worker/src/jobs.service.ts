@@ -509,14 +509,16 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
       if (!url) throw new Error('Missing database URL');
       for (let batch = 0; batch < diagnosticsPurgeBatchLimit; batch++) {
         if (this.diagnosticsStopping) return;
-        if ((await purgePilotDiagnostics(url)) < 1000) {
-          this.warnDiagnosticsPurge('Pilot diagnostics purge completed');
+        const { deleted, remaining } = await purgePilotDiagnostics(url);
+        if (deleted < 1000 || batch === diagnosticsPurgeBatchLimit - 1) {
+          this.warnDiagnosticsPurge(
+            remaining
+              ? 'Pilot diagnostics purge completed; retention backlog remains'
+              : 'Pilot diagnostics purge completed; no expired rows observed',
+          );
           return;
         }
       }
-      this.warnDiagnosticsPurge(
-        'Pilot diagnostics purge may have a retention backlog',
-      );
     } catch {
       this.warnDiagnosticsPurge('Pilot diagnostics purge failed');
     }

@@ -194,7 +194,7 @@ export function startPilotDiagnostics(): void {
 /** Execute one bounded retention batch using the runtime database role. */
 export async function purgePilotDiagnostics(
   databaseUrl: string,
-): Promise<number> {
+): Promise<{ deleted: number; remaining: boolean }> {
   let client: pg.Client | undefined;
   try {
     client = new pg.Client({
@@ -215,7 +215,13 @@ export async function purgePilotDiagnostics(
       deleted > 1000
     )
       throw new Error('Invalid diagnostics purge result');
-    return deleted;
+    const backlog = await client.query<{ remaining: boolean }>(
+      'SELECT merchant.pilot_diagnostics_has_expired() AS remaining',
+    );
+    const remaining = backlog.rows[0]?.remaining;
+    if (typeof remaining !== 'boolean')
+      throw new Error('Invalid diagnostics backlog result');
+    return { deleted, remaining };
   } catch {
     throw new Error('Pilot diagnostics purge failed');
   } finally {

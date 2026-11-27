@@ -89,27 +89,37 @@ describe('notification diagnostics', () => {
 
 describe('pilot retention monitoring', () => {
   it.each([
-    ['completed', [0], 'Pilot diagnostics purge completed'],
     [
-      'backlogged',
-      Array(100).fill(1000),
-      'Pilot diagnostics purge may have a retention backlog',
+      'empty',
+      [{ deleted: 0, remaining: false }],
+      'Pilot diagnostics purge completed; no expired rows observed',
     ],
-  ])(
-    'reports a %s purge without database details',
-    async (_name, batches, message) => {
-      vi.stubEnv('MERCHANT_DATABASE_URL', 'postgres://private');
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const purge = vi.mocked(purgePilotDiagnostics);
-      for (const count of batches as number[])
-        purge.mockResolvedValueOnce(count);
-      const service = Object.create(JobsService.prototype) as {
-        runDiagnosticsPurge: () => Promise<void>;
-      };
-      await service.runDiagnosticsPurge();
-      expect(warn).toHaveBeenCalledExactlyOnceWith(message);
-    },
-  );
+    [
+      'locked backlog',
+      [{ deleted: 0, remaining: true }],
+      'Pilot diagnostics purge completed; retention backlog remains',
+    ],
+    [
+      'batch limit backlog',
+      Array(100).fill({ deleted: 1000, remaining: true }),
+      'Pilot diagnostics purge completed; retention backlog remains',
+    ],
+    [
+      'batch limit cleared',
+      Array(100).fill({ deleted: 1000, remaining: false }),
+      'Pilot diagnostics purge completed; no expired rows observed',
+    ],
+  ])('reports %s without database details', async (_name, batches, message) => {
+    vi.stubEnv('MERCHANT_DATABASE_URL', 'postgres://private');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const purge = vi.mocked(purgePilotDiagnostics);
+    for (const result of batches) purge.mockResolvedValueOnce(result);
+    const service = Object.create(JobsService.prototype) as {
+      runDiagnosticsPurge: () => Promise<void>;
+    };
+    await service.runDiagnosticsPurge();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(message);
+  });
 
   it('reports purge failure without exposing the error', async () => {
     vi.stubEnv('MERCHANT_DATABASE_URL', 'postgres://private');

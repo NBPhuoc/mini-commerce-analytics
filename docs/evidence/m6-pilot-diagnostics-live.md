@@ -54,12 +54,11 @@ and the other limitations above remain open.
 
 ## Retention monitoring follow-up
 
-The worker reports bounded purge completion, failure, a possible backlog after
-100 full batches and overlapping skipped ticks through its warning stream.
-These messages do not themselves deliver alerts; operators must collect and
-monitor them, including missing completion heartbeats. A short batch can still
-leave locked expired rows. Payment process warnings contain only event names;
-validated correlation identifiers remain in the selected best-effort database
-sink when enabled. The sink can drop records and is disabled outside the pilot.
-These changes do not establish live scheduled purge, alert delivery, full
-30-day retention, or redaction and retention of other sinks.
+The worker reports purge execution completion separately from a snapshot of
+remaining expired rows, including rows skipped due to locks. Failure and
+overlapping skipped ticks are also reported. Operators must collect and monitor
+these warnings, including missing completion heartbeats; alert delivery is not
+established. Payment process warnings retain validated correlation identifiers
+even when the selected database sink is disabled or drops records. The stderr
+sink's retention is unbounded and unverified. Live scheduled purge, full
+30-day retention, and redaction and retention of external sinks remain open.
