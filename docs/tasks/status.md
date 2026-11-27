@@ -297,4 +297,6 @@ The standard persistent connected-trace fixture passed at `a7f351a` with `MEC_TE
 
 Issue #27's Windows archive-pruning assessment leaves pruning disabled: namespace durability, replacement-race protection and a verified restorable recovery point remain unresolved. Seven-day retention is not accepted. [Assessment](m6-27-business-recovery.md#issue-27--windows-archive-pruning-assessment)
 
-Issue #17's coordinated Full retry observed a correlated payment alert but did not observe the injected pipeline failure alert before its deadline. Subsequent focused tests found a possible Dagster console-envelope parsing gap; the fix requires a new live Full verification. NFR-06 remains open. [Sanitized retry evidence](../evidence/m6-17-alert-retry-2026-11-28.md)
+Issue #17's coordinated Full retry observed correlated payment and Dagster pipeline failure alerts after the console-envelope parsing fix, then failed at the inventory invariant stage. NFR-06 remains open. [Sanitized retry evidence](../evidence/m6-17-alert-envelope-attempt-2026-11-28.md)
+
+Issue #56 adds a separate worker health probe for selected diagnostic-purge failure, backlog and stale completion. Independent alert delivery, live worker/database verification, dropped-event detection and complete 30-day source and copy coverage remain open. [Operator guidance](../runbooks/recovery.md)
