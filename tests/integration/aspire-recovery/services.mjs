@@ -71,8 +71,11 @@ function success(result, label) {
 function evidence(expected) {
   if (
     !expected ||
+    typeof expected.marker !== 'string' ||
     !markerPattern.test(expected.marker) ||
+    typeof expected.runId !== 'string' ||
     !runPattern.test(expected.runId) ||
+    typeof expected.metabaseId !== 'string' ||
     !idPattern.test(expected.metabaseId)
   )
     throw new Error('Invalid recovery service evidence');
@@ -211,8 +214,9 @@ export async function verifyServices(ctx, expected, password) {
     run.runId !== expected.runId ||
     run.jobName !== 'synthetic_runtime_job' ||
     run.status !== 'SUCCESS' ||
-    !run.tags?.some(
-      (tag) => tag.key === tagKey && tag.value === expected.marker,
+    !Array.isArray(run.tags) ||
+    !run.tags.some(
+      (tag) => tag?.key === tagKey && tag.value === expected.marker,
     )
   )
     throw new Error('Restored Dagster run does not match recovery evidence');
@@ -230,7 +234,8 @@ export async function verifyServices(ctx, expected, password) {
     );
     if (
       String(collection?.id) !== expected.metabaseId ||
-      collection?.name !== `recovery-${expected.marker}`
+      collection?.name !== `recovery-${expected.marker}` ||
+      collection?.archived === true
     ) {
       throw new Error('Metabase collection does not match recovery evidence');
     }

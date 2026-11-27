@@ -55,9 +55,13 @@ export async function registerFull(
       'The synthetic BI password requires the isolated Full acceptance graph.',
     );
   const biPassword = await builder.addParameter('analytics-bi-password', {
-    value: testBiPassword || (pilotOwner
-      ? createHmac('sha256', pilotSecret!).update('analytics-bi-password').digest('hex')
-      : randomBytes(24).toString('hex')),
+    value:
+      testBiPassword ||
+      (pilotOwner
+        ? createHmac('sha256', pilotSecret!)
+            .update('analytics-bi-password')
+            .digest('hex')
+        : randomBytes(24).toString('hex')),
     secret: true,
   });
   const dagsterPassword = await secret('analytics-dagster-password');
@@ -90,10 +94,12 @@ export async function registerFull(
     .withEnvironment('POSTGRES_DB', database)
     .withContainerRuntimeArgs([...recoveryArgs, ...postgresArgs])
     .withEndpoint({ name: 'postgres', targetPort: 5432 });
-  if (pilotOwner)
+  if (pilotOwner) {
+    await pg.withEnvironment('PGDATA', '/var/lib/postgresql/data/pgdata');
     await pg.withVolume('/var/lib/postgresql/data', {
       name: 'mec-analytics-pilot-' + pilotOwner,
     });
+  }
   const endpoint = pg.getEndpoint('postgres');
   const port = await endpoint.property(EndpointProperty.Port);
   const host = await endpoint.property(EndpointProperty.Host);
@@ -104,10 +110,14 @@ export async function registerFull(
   ) => refExpr`postgresql://${user}:${password}@${host}:${port}/${database}`;
 
   const init = await builder
-    .addExecutable('analytics-init', 'node', root,
+    .addExecutable(
+      'analytics-init',
+      'node',
+      root,
       pilotOwner && process.env.MEC_PILOT_RESUME === '1'
         ? ['infra/apphost/pilot-verify.mjs', 'barrier']
-        : ['infra/full/init.mjs'])
+        : ['infra/full/init.mjs'],
+    )
     .withEnvironment('APP_ENV', 'development')
     .withEnvironment(
       'ANALYTICS_ADMIN_DATABASE_URL',

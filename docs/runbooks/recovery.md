@@ -41,9 +41,12 @@ The pilot requires an exclusively controlled Docker daemon and operator: Docker
 does not prevent another authorized Docker client from mounting or replacing a
 volume. Do not run this beside another AppHost or Docker operator. Use a
 dedicated worktree, synthetic data, and an existing empty canonical directory
-outside every Git repository, owned by the current user with mode `0700`.
-Windows is rejected because Node cannot verify the directory's Windows ACL;
-use a private POSIX environment instead.
+outside every Git repository. On Linux it must be owned by the current user
+with mode `0700`. On Windows the directory ACL must be protected from
+inheritance and grant access only to the current user and SYSTEM, with the
+current user's allow entry inheritable by files and directories. The launcher
+checks ACLs without changing them. On Windows, file contents are flushed, but
+directory-entry durability after sudden power loss has not been established.
 
 ```sh
 node scripts/pilot/run.mjs --isolated-pilot --pilot-directory /absolute/private/pilot --init
@@ -57,6 +60,27 @@ the last archive or repeat fresh-only seeding. Preserve the private directory:
 losing its credentials prevents safe resumption. An interrupted initialization
 is not resumable. Stale ownership or worktree locks are never stolen; inspect
 the session and containers before manually removing them.
+
+After a process crash or reboot, stop all pilot processes and inspect the owned
+session, containers, locks and archive inventory before attempting resume.
+Never steal a lock from a live process. Preserve the directory, credentials and
+all volumes while investigating; do not rerun initialization over them. These
+procedures do not establish durability through sudden power loss: storage,
+filesystem and Docker volume guarantees and power-loss recovery remain
+unverified.
+
+If startup reports a missing volume ownership marker, including a crash between
+volume creation and marker creation, stop. Preserve the private directory and
+every volume. Do not modify, adopt or delete an unmarked volume based on Docker
+labels. Consult a Docker expert for read-only inspection and recover data from a
+verified archive to a separate fresh pilot through a separately reviewed
+recovery procedure. There is no automatic adoption, and the independent
+verifier below is a disposable verification graph, not a pilot recovery tool.
+The ownership error points to this runbook.
+
+Volumes created by older pilot launchers lack the root ownership markers
+required by this version. They are refused rather than adopted or deleted;
+no migration of those retained datasets has been verified.
 Retained archive validation currently requires the image pins in each archive
 to match the checkout's current pins. Do not change pins during a retention
 window; a pin change blocks new scheduled backups until the inventory is
@@ -74,3 +98,29 @@ partially removing volumes; inspect the owned resources before any manual
 recovery. Do not use Docker volume pruning as a substitute. Live restart,
 post-backup writes, authorization, and seven-day retention still require
 independent verification.
+
+The independent verifier is available for a trusted daily archive. Supply the
+original `customerHmacKey` from the private `.pilot-config.json` as
+`MEC_CUSTOMER_HMAC_KEY` in the process environment; never print or commit it.
+Use a dedicated worktree with no active AppHost, then run:
+
+```sh
+node scripts/pilot/verify-restore.mjs --isolated-fixture --archive <absolute-daily-archive>
+```
+
+The verifier checks privacy of the archive and its immediate directory and
+validates checksums before starting a fresh isolated graph. It stops and drains
+writers during restore, resumes them, and checks PostgreSQL roles and markers,
+private objects and catalog image bytes, public-image eligibility, the Dagster
+run and Metabase collection metadata. It cleans up its own graph. It does not
+prove post-backup writes, business reconciliation, callback replay or Metabase
+login. The operator must supply the original key: the archive does not
+authenticate it. Losing or changing that key loses pseudonym continuity and
+requires a full analytics rebuild, which this verifier does not perform.
+
+Keep the archive, its path and ancestors under the operator's control throughout
+the run; privacy checks are point-in-time and cannot prevent privileged access
+or concurrent replacement. Checksums detect corruption, not malicious
+substitution. Without `--once`, the pilot supervises a UTC daily schedule; it
+is not an OS scheduled task. Monitor stderr and alert on failures. Inspect
+stale locks, temporary files and partial retention before manual recovery.

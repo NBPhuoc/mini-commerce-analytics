@@ -15,8 +15,10 @@ if (profile !== 'core' && profile !== 'full')
 const pilotOwner = process.env.MEC_PILOT_OWNER;
 const pilotSecret = process.env.MEC_PILOT_SECRET;
 const pilotResume = process.env.MEC_PILOT_RESUME === '1';
-if (process.env.MEC_PILOT_RESUME !== undefined &&
-    (!pilotOwner || !['0', '1'].includes(process.env.MEC_PILOT_RESUME)))
+if (
+  process.env.MEC_PILOT_RESUME !== undefined &&
+  (!pilotOwner || !['0', '1'].includes(process.env.MEC_PILOT_RESUME))
+)
   throw new Error('Invalid pilot resume mode.');
 if (
   (pilotOwner !== undefined || pilotSecret !== undefined) &&
@@ -35,7 +37,8 @@ if (
   (!/^[0-9a-f]{32}$/u.test(recoveryRunId) ||
     profile !== 'full' ||
     process.env.MEC_S3_VOLUME !==
-      (pilotOwner ? 'mec-rustfs-pilot-' : 'mec-rustfs-recovery-') + recoveryRunId)
+      (pilotOwner ? 'mec-rustfs-pilot-' : 'mec-rustfs-recovery-') +
+        recoveryRunId)
 ) {
   throw new Error(
     'Isolated recovery requires the full profile and its dedicated RustFS volume.',
@@ -140,10 +143,12 @@ const postgres = await image(
   .withEnvironment('POSTGRES_DB', database)
   .withArgs(['-c', 'track_commit_timestamp=on'])
   .withEndpoint({ name: 'postgres', targetPort: 5432 });
-if (pilotOwner)
+if (pilotOwner) {
+  await postgres.withEnvironment('PGDATA', '/var/lib/postgresql/data/pgdata');
   await postgres.withVolume('/var/lib/postgresql/data', {
     name: 'mec-postgres-pilot-' + pilotOwner,
   });
+}
 const postgresPort = await postgres
   .getEndpoint('postgres')
   .property(EndpointProperty.Port);
@@ -158,9 +163,14 @@ const merchantTracing =
 const mockMigrator = await secret('mock-migrator-password');
 const mockRuntime = await secret('mock-runtime-password');
 const bootstrap = await builder
-  .addExecutable('oltp-init', 'node', root, pilotResume
-    ? ['infra/apphost/pilot-verify.mjs', 'oltp']
-    : ['infra/apphost/bootstrap-oltp.mjs'])
+  .addExecutable(
+    'oltp-init',
+    'node',
+    root,
+    pilotResume
+      ? ['infra/apphost/pilot-verify.mjs', 'oltp']
+      : ['infra/apphost/bootstrap-oltp.mjs'],
+  )
   .withEnvironment('APP_ENV', 'development')
   .withEnvironment(
     'BOOTSTRAP_ADMIN_DATABASE_URL',
@@ -172,7 +182,8 @@ const bootstrap = await builder
   .withEnvironment('MOCK_MIGRATOR_PASSWORD', mockMigrator)
   .withEnvironment('MOCK_RUNTIME_PASSWORD', mockRuntime)
   .waitFor(postgres);
-if (pilotResume) await bootstrap.withEnvironment('MEC_PILOT_OWNER', pilotOwner!);
+if (pilotResume)
+  await bootstrap.withEnvironment('MEC_PILOT_OWNER', pilotOwner!);
 if (merchantTracing)
   await bootstrap.withEnvironment('MERCHANT_TRACING_PASSWORD', merchantTracing);
 
@@ -210,7 +221,9 @@ if (!/^mec-rustfs-[a-z0-9-]+$/u.test(storageVolume)) {
   );
 }
 const storageRootKey = await builder.addParameter('rustfs-root-access-key', {
-  value: pilotOwner ? 'mec-' + pilotValue('rustfs-root-access-key').slice(0, 24) : `mec-${randomBytes(8).toString('hex')}`,
+  value: pilotOwner
+    ? 'mec-' + pilotValue('rustfs-root-access-key').slice(0, 24)
+    : `mec-${randomBytes(8).toString('hex')}`,
   secret: true,
 });
 const storageRootSecret = await secret('rustfs-root-secret-key');
@@ -239,9 +252,14 @@ if (!inMemoryTestStorage)
   await storage.withVolume('/data', { name: storageVolume });
 const storageEndpoint = storage.getEndpoint('s3');
 const storageInit = await builder
-  .addExecutable('object-storage-init', 'node', root, pilotResume
-    ? ['infra/apphost/pilot-verify.mjs', 'storage']
-    : ['infra/object-storage/init.mjs'])
+  .addExecutable(
+    'object-storage-init',
+    'node',
+    root,
+    pilotResume
+      ? ['infra/apphost/pilot-verify.mjs', 'storage']
+      : ['infra/object-storage/init.mjs'],
+  )
   .withEnvironment('S3_ENDPOINT', storageEndpoint)
   .withEnvironment('S3_BUCKET', storageBucket)
   .withEnvironment('S3_ACCESS_KEY', storageAccessKey)
@@ -249,7 +267,8 @@ const storageInit = await builder
   .withEnvironment('RUSTFS_ACCESS_KEY', storageRootKey)
   .withEnvironment('RUSTFS_SECRET_KEY', storageRootSecret)
   .waitFor(storage);
-if (pilotResume) await storageInit.withEnvironment('MEC_PILOT_OWNER', pilotOwner!);
+if (pilotResume)
+  await storageInit.withEnvironment('MEC_PILOT_OWNER', pilotOwner!);
 
 const merchant = (name: string) =>
   builder
@@ -359,7 +378,11 @@ if (
   );
 }
 const jwtSecret = await builder.addParameter('merchant-jwt-secret', {
-  value: proxyTestKey || (pilotOwner ? pilotValue('merchant-jwt-secret') : randomBytes(32).toString('hex')),
+  value:
+    proxyTestKey ||
+    (pilotOwner
+      ? pilotValue('merchant-jwt-secret')
+      : randomBytes(32).toString('hex')),
   secret: true,
 });
 const demoAdminPassword = await builder.addParameter('demo-admin-password', {
@@ -367,9 +390,14 @@ const demoAdminPassword = await builder.addParameter('demo-admin-password', {
   secret: true,
 });
 const demoAdminInit = await builder
-  .addExecutable('demo-admin-init', 'node', root, pilotResume
-    ? ['infra/apphost/pilot-verify.mjs', 'admin']
-    : ['scripts/seed-admin.mjs', '--order-jobs'])
+  .addExecutable(
+    'demo-admin-init',
+    'node',
+    root,
+    pilotResume
+      ? ['infra/apphost/pilot-verify.mjs', 'admin']
+      : ['scripts/seed-admin.mjs', '--order-jobs'],
+  )
   .withEnvironment('APP_ENV', 'development')
   .withEnvironment(
     'MERCHANT_DATABASE_URL',
@@ -381,7 +409,8 @@ const demoAdminInit = await builder
   )
   .withEnvironment('MEC_DEMO_ADMIN_PASSWORD', demoAdminPassword)
   .waitForCompletion(migrate);
-if (pilotResume) await demoAdminInit.withEnvironment('MEC_PILOT_OWNER', pilotOwner!);
+if (pilotResume)
+  await demoAdminInit.withEnvironment('MEC_PILOT_OWNER', pilotOwner!);
 
 if (testerSecret) {
   const credential = await builder.addParameter('mock-tester-secret', {
@@ -478,7 +507,10 @@ if (profile === 'full') {
   if (pilotResume) {
     await analyticsInit
       .withEnvironment('MEC_PILOT_OWNER', pilotOwner!)
-      .withEnvironment('BOOTSTRAP_ADMIN_DATABASE_URL', dbUrl('postgres', pgPassword))
+      .withEnvironment(
+        'BOOTSTRAP_ADMIN_DATABASE_URL',
+        dbUrl('postgres', pgPassword),
+      )
       .withEnvironment('S3_ENDPOINT', storageEndpoint)
       .withEnvironment('S3_BUCKET', storageBucket)
       .withEnvironment('S3_ACCESS_KEY', storageAccessKey)

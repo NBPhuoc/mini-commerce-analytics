@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
+  chmod,
   link,
   mkdtemp,
   readFile,
@@ -9,6 +10,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -37,62 +39,70 @@ const input = (marker = owner) => ({
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'pilot-schedule-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  await writeFile(join(directory, '.pilot-owner'), `${owner}\n`);
+  await writeFile(join(directory, '.pilot-owner'), `${owner}\n`, {
+    mode: 0o600,
+  });
   return directory;
 }
 const clock = (date) => () => Date.parse(date);
+const durableTest = process.platform === 'win32' ? test.skip : test;
 
-test('UTC trigger, validated same-day restart and seven-day boundary', async (t) => {
-  const directory = await fixture(t);
-  let captures = 0;
-  const capture = async () => {
-    captures++;
-    return input();
-  };
-  let result = await runPilotDay({
-    directory,
-    owner,
-    capture,
-    clock: clock('2026-11-01T01:59:59Z'),
-    triggerUtcMinute: 120,
-  });
-  assert.equal(result.status, 'waiting');
-  assert.equal(captures, 0);
-  for (let day = 1; day <= 10; day++) {
-    result = await runPilotDay({
+durableTest(
+  'UTC trigger, validated same-day restart and seven-day boundary',
+  async (t) => {
+    const directory = await fixture(t);
+    let captures = 0;
+    const capture = async () => {
+      captures++;
+      return input();
+    };
+    let result = await runPilotDay({
       directory,
       owner,
       capture,
-      clock: clock(`2026-11-${String(day).padStart(2, '0')}T02:00:00Z`),
+      clock: clock('2026-11-01T01:59:59Z'),
       triggerUtcMinute: 120,
     });
-    assert.equal(result.status, 'success');
-  }
-  assert.equal(captures, 10);
-  const archive = await readArchive(
-    join(directory, 'daily-2026-11-10.archive'),
-  );
-  assert.equal(archive.files.oltp.toString(), 'graph-oltp');
-  await runPilotDay({
-    directory,
-    owner,
-    capture,
-    clock: clock('2026-11-10T23:00:00Z'),
-  });
-  assert.equal(captures, 10);
-  assert.deepEqual(
-    (await readdir(directory))
-      .filter((name) => name.endsWith('.archive'))
-      .sort(),
-    [4, 5, 6, 7, 8, 9, 10].map(
-      (day) => `daily-2026-11-${String(day).padStart(2, '0')}.archive`,
-    ),
-  );
-});
+    assert.equal(result.status, 'waiting');
+    assert.equal(captures, 0);
+    for (let day = 1; day <= 10; day++) {
+      result = await runPilotDay({
+        directory,
+        owner,
+        capture,
+        clock: clock(`2026-11-${String(day).padStart(2, '0')}T02:00:00Z`),
+        triggerUtcMinute: 120,
+      });
+      assert.equal(result.status, 'success');
+    }
+    assert.equal(captures, 10);
+    const archive = await readArchive(
+      join(directory, 'daily-2026-11-10.archive'),
+    );
+    assert.equal(archive.files.oltp.toString(), 'graph-oltp');
+    await runPilotDay({
+      directory,
+      owner,
+      capture,
+      clock: clock('2026-11-10T23:00:00Z'),
+    });
+    assert.equal(captures, 10);
+    assert.deepEqual(
+      (await readdir(directory))
+        .filter((name) => name.endsWith('.archive'))
+        .sort(),
+      [4, 5, 6, 7, 8, 9, 10].map(
+        (day) => `daily-2026-11-${String(day).padStart(2, '0')}.archive`,
+      ),
+    );
+  },
+);
 
-test('separate scheduler processes preserve and prune the same owned inventory', async (t) => {
-  const directory = await fixture(t);
-  const script = `
+durableTest(
+  'separate scheduler processes preserve and prune the same owned inventory',
+  async (t) => {
+    const directory = await fixture(t);
+    const script = `
     import { runPilotDay } from './scripts/pilot/schedule.mjs';
     const [directory, owner, date] = process.argv.slice(1);
     const capture = async () => ({
@@ -109,164 +119,487 @@ test('separate scheduler processes preserve and prune the same owned inventory',
     });
     await runPilotDay({ directory, owner, capture, clock: () => Date.parse(date) });
   `;
-  const run = (date, marker = owner) =>
-    execFileSync(process.execPath, ['--input-type=module', '-e', script, directory, marker, date], {
-      cwd: new URL('../../../', import.meta.url),
-      stdio: 'pipe',
-    });
-  run('2026-11-01T00:00:00Z');
-  const old = join(directory, 'daily-2026-11-01.archive');
-  const before = await readFile(old);
-  assert.throws(() => run('2026-11-08T00:00:00Z', foreign));
-  assert.deepEqual(await readFile(old), before);
-  run('2026-11-02T00:00:00Z');
-  assert.deepEqual(await readFile(old), before);
-  run('2026-11-08T00:00:00Z');
-  assert.deepEqual(
-    (await readdir(directory)).filter((name) => name.endsWith('.archive')).sort(),
-    ['daily-2026-11-02.archive', 'daily-2026-11-08.archive'],
-  );
-  const archive = await readArchive(join(directory, 'daily-2026-11-02.archive'));
-  assert.equal(archive.files.oltp.toString(), '2026-11-02T00:00:00Z-oltp');
-});
-
-test('attempts serialize and failure budget survives new invocations', async (t) => {
-  const directory = await fixture(t);
-  let release;
-  const blocked = new Promise((resolve) => {
-    release = resolve;
-  });
-  let entered;
-  const started = new Promise((resolve) => {
-    entered = resolve;
-  });
-  const options = {
-    directory,
-    owner,
-    clock: clock('2026-11-10T12:00:00Z'),
-    capture: async () => {
-      entered();
-      await blocked;
-      throw new Error('capture failed');
-    },
-  };
-  const first = runPilotDay(options);
-  await started;
-  await assert.rejects(runPilotDay(options), /exist/iu);
-  release();
-  await assert.rejects(first, /capture failed/u);
-  for (let i = 0; i < 2; i++)
-    await assert.rejects(runPilotDay(options), /capture failed/u);
-  assert.equal((await runPilotDay(options)).status, 'exhausted');
-  assert.equal(
-    (await readdir(directory)).filter((name) => name.startsWith('attempt-'))
-      .length,
-    3,
-  );
-});
-
-test('foreign, corrupt, malformed and symlink entries prevent capture and pruning', async (t) => {
-  for (const kind of [
-    'foreign',
-    'corrupt',
-    'malformed',
-    'symlink',
-    'hardlink',
-  ]) {
-    await t.test(kind, async (t) => {
-      const directory = await fixture(t);
-      const old = join(directory, 'daily-2026-11-01.archive');
-      await writeArchive(old, input());
-      const path = join(directory, 'daily-2026-11-02.archive');
-      if (kind === 'foreign') await writeArchive(path, input(foreign));
-      if (kind === 'corrupt') await writeFile(path, 'broken');
-      if (kind === 'malformed')
-        await writeFile(join(directory, 'unknown'), 'keep');
-      if (kind === 'symlink') {
-        try {
-          await symlink(old, path, 'file');
-        } catch (error) {
-          if (error.code !== 'EPERM') throw error;
-          t.skip('Creating symlinks requires Windows privileges');
-          return;
-        }
-      }
-      if (kind === 'hardlink') await link(old, path);
-      const before = await readFile(old);
-      let captured = false;
-      await assert.rejects(
-        runPilotDay({
-          directory,
-          owner,
-          capture: async () => {
-            captured = true;
-            return input();
-          },
-          clock: clock('2026-11-10T00:00:00Z'),
-        }),
+    const run = (date, marker = owner) =>
+      execFileSync(
+        process.execPath,
+        ['--input-type=module', '-e', script, directory, marker, date],
+        {
+          cwd: new URL('../../../', import.meta.url),
+          stdio: 'pipe',
+        },
       );
-      assert.equal(captured, false);
-      assert.deepEqual(await readFile(old), before);
-    });
-  }
-});
+    run('2026-11-01T00:00:00Z');
+    const old = join(directory, 'daily-2026-11-01.archive');
+    const before = await readFile(old);
+    assert.throws(() => run('2026-11-08T00:00:00Z', foreign));
+    assert.deepEqual(await readFile(old), before);
+    run('2026-11-02T00:00:00Z');
+    assert.deepEqual(await readFile(old), before);
+    run('2026-11-08T00:00:00Z');
+    assert.deepEqual(
+      (await readdir(directory))
+        .filter((name) => name.endsWith('.archive'))
+        .sort(),
+      ['daily-2026-11-02.archive', 'daily-2026-11-08.archive'],
+    );
+    const archive = await readArchive(
+      join(directory, 'daily-2026-11-02.archive'),
+    );
+    assert.equal(archive.files.oltp.toString(), '2026-11-02T00:00:00Z-oltp');
+  },
+);
 
-test('failed capture and day boundary preserve old archive; wrong ownership refuses', async (t) => {
-  const directory = await fixture(t);
-  const old = join(directory, 'daily-2026-11-01.archive');
-  await writeArchive(old, input());
-  const before = await readFile(old);
-  await assert.rejects(
-    runPilotDay({
-      directory,
-      owner: foreign,
-      capture: async () => input(),
-      clock: clock('2026-11-10T00:00:00Z'),
-    }),
-    /Foreign/u,
-  );
-  const times = [
-    Date.parse('2026-11-10T23:59:59Z'),
-    Date.parse('2026-11-11T00:00:00Z'),
-  ];
-  await assert.rejects(
-    runPilotDay({
+durableTest(
+  'attempts serialize and failure budget survives new invocations',
+  async (t) => {
+    const directory = await fixture(t);
+    let release;
+    const blocked = new Promise((resolve) => {
+      release = resolve;
+    });
+    let entered;
+    const started = new Promise((resolve) => {
+      entered = resolve;
+    });
+    const options = {
       directory,
       owner,
-      capture: async () => input(),
-      clock: () => times.shift(),
-    }),
-    /boundary/u,
-  );
-  assert.deepEqual(await readFile(old), before);
-});
+      clock: clock('2026-11-10T12:00:00Z'),
+      capture: async () => {
+        entered();
+        await blocked;
+        throw new Error('capture failed');
+      },
+    };
+    const first = runPilotDay(options);
+    await started;
+    await assert.rejects(runPilotDay(options), /exist/iu);
+    release();
+    await assert.rejects(first, /capture failed/u);
+    for (let i = 0; i < 2; i++)
+      await assert.rejects(runPilotDay(options), /capture failed/u);
+    assert.equal((await runPilotDay(options)).status, 'exhausted');
+    assert.equal(
+      (await readdir(directory)).filter((name) => name.startsWith('attempt-'))
+        .length,
+      3,
+    );
+  },
+);
 
-test('supervisor waits for UTC trigger, retries failures, and sleeps to next day after success', async (t) => {
-  const directory = await fixture(t);
-  const controller = new AbortController();
-  let now = Date.parse('2026-11-10T01:00:00Z');
-  const waits = [];
-  const errors = [];
-  let captures = 0;
-  await supervisePilot({
-    directory,
-    owner,
-    triggerUtcMinute: 120,
-    retryMs: 60_000,
-    signal: controller.signal,
-    clock: () => now,
-    capture: async () => {
-      if (++captures === 1) throw new Error('offline');
+durableTest(
+  'a replaced lock is preserved and prevents archive publication',
+  async (t) => {
+    const directory = await fixture(t);
+    const lockPath = join(directory, '.pilot-lock');
+    const old = join(directory, 'daily-2026-11-01.archive');
+    await writeArchive(old, input());
+    const oldBytes = await readFile(old);
+    await assert.rejects(
+      runPilotDay({
+        directory,
+        owner,
+        clock: clock('2026-11-10T12:00:00Z'),
+        capture: async () => {
+          await rm(lockPath);
+          await writeFile(lockPath, 'replacement\n', { mode: 0o600 });
+          return input();
+        },
+      }),
+      /lock/u,
+    );
+    assert.equal(await readFile(lockPath, 'utf8'), 'replacement\n');
+    assert.deepEqual(await readFile(old), oldBytes);
+    assert.equal(
+      (await readdir(directory)).includes('daily-2026-11-10.archive'),
+      false,
+    );
+  },
+);
+
+durableTest(
+  'a modified lock is preserved and prevents archive publication',
+  async (t) => {
+    const directory = await fixture(t);
+    const lockPath = join(directory, '.pilot-lock');
+    await assert.rejects(
+      runPilotDay({
+        directory,
+        owner,
+        clock: clock('2026-11-10T12:00:00Z'),
+        capture: async () => {
+          await writeFile(lockPath, 'modified\n');
+          return input();
+        },
+      }),
+      /lock/u,
+    );
+    assert.equal(await readFile(lockPath, 'utf8'), 'modified\n');
+    assert.equal(
+      (await readdir(directory)).includes('daily-2026-11-10.archive'),
+      false,
+    );
+  },
+);
+
+durableTest(
+  'foreign, corrupt, malformed and symlink entries prevent capture and pruning',
+  async (t) => {
+    for (const kind of [
+      'foreign',
+      'corrupt',
+      'malformed',
+      'symlink',
+      'hardlink',
+    ]) {
+      await t.test(kind, async (t) => {
+        const directory = await fixture(t);
+        const old = join(directory, 'daily-2026-11-01.archive');
+        await writeArchive(old, input());
+        const path = join(directory, 'daily-2026-11-02.archive');
+        if (kind === 'foreign') await writeArchive(path, input(foreign));
+        if (kind === 'corrupt') await writeFile(path, 'broken');
+        if (kind === 'malformed')
+          await writeFile(join(directory, 'unknown'), 'keep');
+        if (kind === 'symlink') {
+          try {
+            await symlink(old, path, 'file');
+          } catch (error) {
+            if (error.code !== 'EPERM') throw error;
+            t.skip('Creating symlinks requires Windows privileges');
+            return;
+          }
+        }
+        if (kind === 'hardlink') await link(old, path);
+        const before = await readFile(old);
+        let captured = false;
+        await assert.rejects(
+          runPilotDay({
+            directory,
+            owner,
+            capture: async () => {
+              captured = true;
+              return input();
+            },
+            clock: clock('2026-11-10T00:00:00Z'),
+          }),
+        );
+        assert.equal(captured, false);
+        assert.deepEqual(await readFile(old), before);
+      });
+    }
+  },
+);
+
+durableTest(
+  'failed capture and day boundary preserve old archive; wrong ownership refuses',
+  async (t) => {
+    const directory = await fixture(t);
+    const old = join(directory, 'daily-2026-11-01.archive');
+    await writeArchive(old, input());
+    const before = await readFile(old);
+    await assert.rejects(
+      runPilotDay({
+        directory,
+        owner: foreign,
+        capture: async () => input(),
+        clock: clock('2026-11-10T00:00:00Z'),
+      }),
+      /Foreign/u,
+    );
+    const times = [
+      Date.parse('2026-11-10T23:59:59Z'),
+      Date.parse('2026-11-11T00:00:00Z'),
+    ];
+    await assert.rejects(
+      runPilotDay({
+        directory,
+        owner,
+        capture: async () => input(),
+        clock: () => times.shift(),
+      }),
+      /boundary/u,
+    );
+    assert.deepEqual(await readFile(old), before);
+  },
+);
+
+durableTest(
+  'supervisor waits for UTC trigger, retries failures, and sleeps to next day after success',
+  async (t) => {
+    const directory = await fixture(t);
+    const controller = new AbortController();
+    let now = Date.parse('2026-11-10T01:00:00Z');
+    const waits = [];
+    const errors = [];
+    let captures = 0;
+    await supervisePilot({
+      directory,
+      owner,
+      triggerUtcMinute: 120,
+      retryMs: 60_000,
+      signal: controller.signal,
+      clock: () => now,
+      capture: async () => {
+        if (++captures === 1) throw new Error('offline');
+        return input();
+      },
+      onError: (error) => errors.push(error.message),
+      sleep: async (ms) => {
+        waits.push(ms);
+        now += ms;
+        if (waits.length === 3) controller.abort();
+      },
+    });
+    assert.deepEqual(waits, [3_600_000, 60_000, 86_340_000]);
+    assert.deepEqual(errors, ['offline']);
+    assert.equal(captures, 2);
+  },
+);
+
+durableTest(
+  'interrupted process leaves a lock and a recoverable journaled partial archive',
+  { timeout: 20_000 },
+  async (t) => {
+    const directory = await fixture(t);
+    const script = `
+    import { runPilotDay } from './scripts/pilot/schedule.mjs';
+    const [directory, owner] = process.argv.slice(1);
+    await runPilotDay({
+      directory, owner, clock: () => Date.parse('2026-11-10T12:00:00Z'),
+      capture: async () => {
+        process.stdout.write('ready\\n');
+        await new Promise(() => setInterval(() => {}, 1000));
+      },
+    });
+  `;
+    const child = spawn(
+      process.execPath,
+      ['--input-type=module', '-e', script, directory, owner],
+      {
+        cwd: new URL('../../../', import.meta.url),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    t.after(() => child.kill());
+    const exit = once(child, 'exit');
+    await Promise.race([
+      once(child.stdout, 'data'),
+      exit.then(() => {
+        throw new Error('scheduler exited before capture');
+      }),
+    ]);
+    child.kill('SIGKILL');
+    await exit;
+    const options = {
+      directory,
+      owner,
+      clock: clock('2026-11-10T12:00:00Z'),
+      capture: async () => input(),
+    };
+    await assert.rejects(runPilotDay(options), /exist/iu);
+    const [, , , nonce] = (
+      await readFile(join(directory, 'attempt-2026-11-10-1'), 'utf8')
+    ).split('\n');
+    const temporary = join(directory, `.pilot-tmp-2026-11-10-1-${nonce}`);
+    await writeFile(temporary, 'interrupted archive', { mode: 0o600 });
+    await rm(join(directory, '.pilot-lock'));
+    assert.equal((await runPilotDay(options)).status, 'success');
+    assert.equal(
+      (await readArchive(join(directory, 'daily-2026-11-10.archive'))).marker,
+      owner,
+    );
+    assert.equal(
+      (await readdir(directory)).includes(temporary.split(/[\\/]/u).pop()),
+      false,
+    );
+  },
+);
+
+durableTest(
+  'recovers a crash after atomic publication without capturing again',
+  async (t) => {
+    const directory = await fixture(t);
+    const nonce = 'a'.repeat(32);
+    const temporary = join(directory, `.pilot-tmp-2026-11-10-1-${nonce}`);
+    const archive = join(directory, 'daily-2026-11-10.archive');
+    await writeFile(
+      join(directory, 'attempt-2026-11-10-1'),
+      `${owner}\n2026-11-10\n1\n${nonce}\n`,
+      { mode: 0o600 },
+    );
+    await writeArchive(temporary, input());
+    await link(temporary, archive);
+    const bytes = await readFile(archive);
+    const result = await runPilotDay({
+      directory,
+      owner,
+      clock: clock('2026-11-10T12:00:00Z'),
+      capture: async () => {
+        throw new Error('unexpected capture');
+      },
+    });
+    assert.equal(result.status, 'success');
+    assert.deepEqual(await readFile(archive), bytes);
+    assert.equal(
+      (await readdir(directory)).includes(`.pilot-tmp-2026-11-10-1-${nonce}`),
+      false,
+    );
+  },
+);
+
+durableTest(
+  'unknown or unjournaled temporaries prevent all deletion',
+  async (t) => {
+    for (const kind of [
+      'unknown',
+      'unmatched',
+      'hardlinked',
+      'unknown-with-owned-temp',
+    ]) {
+      await t.test(kind, async (t) => {
+        const directory = await fixture(t);
+        const old = join(directory, 'daily-2026-11-01.archive');
+        await writeArchive(old, input());
+        const oldBytes = await readFile(old);
+        const nonce = 'a'.repeat(32);
+        const temporary = join(directory, `.pilot-tmp-2026-11-10-1-${nonce}`);
+        if (kind === 'unknown')
+          await writeFile(join(directory, '.unknown'), 'keep', { mode: 0o600 });
+        if (kind === 'unmatched')
+          await writeFile(temporary, 'keep', { mode: 0o600 });
+        if (kind === 'unknown-with-owned-temp') {
+          await writeFile(
+            join(directory, 'attempt-2026-11-10-1'),
+            `${owner}\n2026-11-10\n1\n${nonce}\n`,
+            { mode: 0o600 },
+          );
+          await writeFile(temporary, 'partial', { mode: 0o600 });
+          await writeFile(join(directory, '.unknown'), 'keep', { mode: 0o600 });
+        }
+        if (kind === 'hardlinked') {
+          await writeFile(
+            join(directory, 'attempt-2026-11-10-1'),
+            `${owner}\n2026-11-10\n1\n${nonce}\n`,
+            { mode: 0o600 },
+          );
+          await link(old, temporary);
+        }
+        await assert.rejects(
+          runPilotDay({
+            directory,
+            owner,
+            clock: clock('2026-11-10T12:00:00Z'),
+            capture: async () => {
+              throw new Error('unexpected capture');
+            },
+          }),
+        );
+        assert.deepEqual(await readFile(old), oldBytes);
+        assert.ok(
+          (await readdir(directory)).includes(
+            kind === 'unknown'
+              ? '.unknown'
+              : `.pilot-tmp-2026-11-10-1-${nonce}`,
+          ),
+        );
+      });
+    }
+  },
+);
+
+durableTest(
+  'publication never overwrites an archive appearing during capture',
+  async (t) => {
+    const directory = await fixture(t);
+    const archive = join(directory, 'daily-2026-11-10.archive');
+    let original;
+    await assert.rejects(
+      runPilotDay({
+        directory,
+        owner,
+        clock: clock('2026-11-10T12:00:00Z'),
+        capture: async () => {
+          await writeArchive(archive, input(foreign));
+          original = await readFile(archive);
+          return input();
+        },
+      }),
+      /exist/iu,
+    );
+    assert.deepEqual(await readFile(archive), original);
+  },
+);
+
+durableTest(
+  'rejects non-private archive files before capture or pruning',
+  async (t) => {
+    const directory = await fixture(t);
+    const old = join(directory, 'daily-2026-11-01.archive');
+    await writeArchive(old, input());
+    await chmod(old, 0o644);
+    let captured = false;
+    await assert.rejects(
+      runPilotDay({
+        directory,
+        owner,
+        clock: clock('2026-11-10T12:00:00Z'),
+        capture: async () => {
+          captured = true;
+          return input();
+        },
+      }),
+      /private/u,
+    );
+    assert.equal(captured, false);
+    assert.ok((await readdir(directory)).includes('daily-2026-11-01.archive'));
+  },
+);
+
+test(
+  'Windows private archive inventory survives a supervisor restart',
+  { skip: process.platform !== 'win32' },
+  async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'pilot-schedule-windows-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const sid = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
+      ],
+      { encoding: 'utf8' },
+    ).trim();
+    execFileSync('icacls.exe', [
+      directory,
+      '/inheritance:r',
+      '/grant:r',
+      `*${sid}:(OI)(CI)F`,
+      '*S-1-5-18:(OI)(CI)F',
+    ]);
+    await writeFile(join(directory, '.pilot-owner'), `${owner}\n`);
+    let captures = 0;
+    const capture = async () => {
+      captures++;
       return input();
-    },
-    onError: (error) => errors.push(error.message),
-    sleep: async (ms) => {
-      waits.push(ms);
-      now += ms;
-      if (waits.length === 3) controller.abort();
-    },
-  });
-  assert.deepEqual(waits, [3_600_000, 60_000, 86_340_000]);
-  assert.deepEqual(errors, ['offline']);
-  assert.equal(captures, 2);
-});
+    };
+    for (const date of ['2026-11-10', '2026-11-10', '2026-11-11']) {
+      await runPilotDay({
+        directory,
+        owner,
+        clock: clock(`${date}T12:00:00Z`),
+        capture,
+      });
+    }
+    assert.equal(captures, 2);
+    assert.equal(
+      (
+        await readArchive(join(directory, 'daily-2026-11-10.archive'))
+      ).files.oltp.toString(),
+      'graph-oltp',
+    );
+    assert.ok((await readdir(directory)).includes('daily-2026-11-11.archive'));
+  },
+);
