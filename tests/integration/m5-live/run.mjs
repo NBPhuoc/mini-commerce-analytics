@@ -42,13 +42,17 @@ while (!available && Date.now() < deadline) {
   if (!available) await wait(500);
 }
 assert(available, 'Dagster could not load the operational job');
-function runPipeline({ brokenDependency, fullRefresh = false } = {}) {
-  const broken = !!brokenDependency;
+function runPipeline({
+  brokenDependency,
+  duplicateReceipt = false,
+  fullRefresh = false,
+} = {}) {
+  const broken = Boolean(brokenDependency || duplicateReceipt);
   const inline = fullRefresh || broken;
   const args = [
     'exec',
     ...(inline ? ['-i'] : []),
-    ...(broken
+    ...(brokenDependency
       ? [
           '--env',
           `${brokenDependency}=postgresql://127.0.0.1:1/fixture?connect_timeout=2`,
@@ -56,7 +60,12 @@ function runPipeline({ brokenDependency, fullRefresh = false } = {}) {
       : []),
     codeContainer,
     ...(inline
-      ? ['python', '-', fullRefresh ? 'full' : 'incremental']
+      ? [
+          'python',
+          '-',
+          fullRefresh ? 'full' : 'incremental',
+          duplicateReceipt ? 'duplicate-receipt' : 'none',
+        ]
       : [
           'dagster',
           'job',
@@ -76,9 +85,31 @@ function runPipeline({ brokenDependency, fullRefresh = false } = {}) {
     });
     if (inline) {
       job.stdin.on('error', reject);
-      job.stdin.end(`import json, sys
+      job.stdin.end(`import json, subprocess, sys
 from dagster import DagsterInstance
+from psycopg import sql
+from mec_elt import pipeline
 from mec_elt.definitions import operational_pipeline_job
+
+if sys.argv[2] == 'duplicate-receipt':
+    create_raw = pipeline._create_raw
+    run_dbt = pipeline._run_dbt
+
+    def add_duplicate(conn, schema, *args):
+        create_raw(conn, schema, *args)
+        table = sql.Identifier(schema, 'receipts')
+        rows = conn.execute(sql.SQL('INSERT INTO {} SELECT * FROM {} ORDER BY receipt_id LIMIT 1').format(table, table))
+        assert rows.rowcount == 1
+
+    def require_dbt_rejection(*args):
+        try:
+            run_dbt(*args)
+        except subprocess.CalledProcessError:
+            print('Malformed receipt rejected by dbt', flush=True)
+            raise
+
+    pipeline._create_raw = add_duplicate
+    pipeline._run_dbt = require_dbt_rejection
 
 instance = DagsterInstance.get()
 result = operational_pipeline_job.execute_in_process(
@@ -122,13 +153,19 @@ raise SystemExit(0 if result.success else 1)`);
       const failureSignal = /\bpipeline_failure\b/u.test(diagnostics);
       const fixtureLeaked =
         /127\.0\.0\.1:1\/fixture|Fixture connection exposed/u.test(diagnostics);
-      if (broken && (!failureSignal || fixtureLeaked)) {
+      const dbtRejected = diagnostics.includes(
+        'Malformed receipt rejected by dbt',
+      );
+      if (
+        broken &&
+        (!failureSignal || fixtureLeaked || (duplicateReceipt && !dbtRejected))
+      ) {
         const stages = diagnostics.match(
           /\b(?:STEP_START|STEP_FAILURE|RUN_FAILURE|PIPELINE_FAILURE|RESOURCE_INIT_FAILURE|SyntaxError|ModuleNotFoundError|DagsterInvalidConfigError|OperationalError|ConnectionError|PermissionError)\b/gu,
         );
         reject(
           new Error(
-            `Dagster diagnostics for ${brokenDependency} (exit ${code}, signal ${failureSignal}, connection exposed ${fixtureLeaked}, stages ${[...new Set(stages)].join(', ') || 'none'})`,
+            `Dagster diagnostics for ${brokenDependency ?? 'candidate validation'} (exit ${code}, signal ${failureSignal}, connection exposed ${fixtureLeaked}, dbt rejected ${dbtRejected}, stages ${[...new Set(stages)].join(', ') || 'none'})`,
           ),
         );
         return;
@@ -752,7 +789,10 @@ if (acceptance) {
   );
   const unavailable = await readPrior();
   assert.equal(unavailable.state, 'stale');
-  assert.deepEqual(unavailable.publication, prior.publication);
+  assert.deepEqual(unavailable.publication, {
+    ...prior.publication,
+    stale: true,
+  });
   assert.deepEqual(unavailable.items, prior.items);
   const invalidRange = new URLSearchParams(range);
   invalidRange.set('skuId', sku.id);
@@ -772,6 +812,11 @@ if (acceptance) {
   );
   console.log(
     'PASS AX-06 unreachable source preserves marked-stale cutoff and Orders rejects incompatible SKU filters for JSON and CSV',
+  );
+  assert.equal(await runPipeline({ duplicateReceipt: true }), 1);
+  assert.deepEqual(await readPrior(), unavailable);
+  console.log(
+    'PASS T62 dbt rejects a duplicate in a real candidate and preserves the previous stale publication',
   );
 }
 
