@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { open, unlink } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
@@ -20,6 +20,15 @@ const IMAGE_PINS = Object.fromEntries(
 );
 
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
+const SOURCE_KEY_DOMAIN = 'mec-pilot-recovery-source-key-v1\n';
+const validSourceKey = (key) =>
+  typeof key === 'string' && /^[a-f0-9]{64}$/u.test(key);
+const sourceKeyAuthentication = (key, manifest) =>
+  createHmac('sha256', Buffer.from(key, 'hex'))
+    .update(SOURCE_KEY_DOMAIN)
+    .update(JSON.stringify(manifest))
+    .digest('hex');
+class SourceKeyError extends Error {}
 const failInput = () => {
   throw new Error('Invalid archive input');
 };
@@ -166,8 +175,16 @@ function currentCommit() {
   return result.stdout.trim();
 }
 
-function encodeArchive({ marker, files, serviceEvidence, productMedia }) {
+function encodeArchive({
+  marker,
+  files,
+  serviceEvidence,
+  productMedia,
+  customerHmacKey,
+}) {
   if (typeof marker !== 'string' || !/^[a-f0-9]{32}$/u.test(marker))
+    failInput();
+  if (customerHmacKey !== undefined && !validSourceKey(customerHmacKey))
     failInput();
   validateFiles(files);
   validateEvidence(serviceEvidence, marker);
@@ -203,6 +220,11 @@ function encodeArchive({ marker, files, serviceEvidence, productMedia }) {
     }
   }
   manifest.digests = digests;
+  if (customerHmacKey !== undefined)
+    manifest.sourceKeyAuthentication = sourceKeyAuthentication(
+      customerHmacKey,
+      manifest,
+    );
   const archive = Buffer.from(
     JSON.stringify({
       manifest,
@@ -214,7 +236,7 @@ function encodeArchive({ marker, files, serviceEvidence, productMedia }) {
   return archive;
 }
 
-function decodeArchive(raw) {
+function decodeArchive(raw, customerHmacKey) {
   try {
     const archive = JSON.parse(raw.toString('utf8'));
     if (
@@ -242,6 +264,12 @@ function decodeArchive(raw) {
     ];
     const hasProductMedia = Object.hasOwn(manifest, 'productMedia');
     if (hasProductMedia) manifestKeys.push('productMedia');
+    const hasSourceKeyAuthentication = Object.hasOwn(
+      manifest,
+      'sourceKeyAuthentication',
+    );
+    if (hasSourceKeyAuthentication)
+      manifestKeys.push('sourceKeyAuthentication');
     if (!isDeepStrictEqual(Object.keys(manifest).sort(), manifestKeys.sort()))
       failArchive();
     if (
@@ -257,6 +285,12 @@ function decodeArchive(raw) {
       typeof checksum !== 'string' ||
       !/^[a-f0-9]{64}$/u.test(checksum) ||
       checksum !== sha256(JSON.stringify(manifest))
+    )
+      failArchive();
+    if (
+      hasSourceKeyAuthentication &&
+      (typeof manifest.sourceKeyAuthentication !== 'string' ||
+        !/^[a-f0-9]{64}$/u.test(manifest.sourceKeyAuthentication))
     )
       failArchive();
     try {
@@ -350,13 +384,35 @@ function decodeArchive(raw) {
       }
       restoredProductMedia = mediaIsArray ? restored : restored[0];
     }
+    if (customerHmacKey !== undefined) {
+      if (!hasSourceKeyAuthentication)
+        throw new SourceKeyError(
+          'Legacy archive lacks source customer HMAC key authentication; recapture from the source pilot',
+        );
+      const { sourceKeyAuthentication: actual, ...authenticatedManifest } =
+        manifest;
+      const expected = sourceKeyAuthentication(
+        customerHmacKey,
+        authenticatedManifest,
+      );
+      if (
+        !timingSafeEqual(
+          Buffer.from(actual, 'hex'),
+          Buffer.from(expected, 'hex'),
+        )
+      )
+        throw new SourceKeyError(
+          'The source customer HMAC key does not authenticate this archive',
+        );
+    }
     return {
       marker: manifest.marker,
       serviceEvidence: manifest.serviceEvidence,
       files: buffers,
       ...(restoredProductMedia ? { productMedia: restoredProductMedia } : {}),
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof SourceKeyError) throw error;
     failArchive();
   }
 }
@@ -399,14 +455,17 @@ export async function writeArchive(path, input) {
   }
 }
 
-export async function readArchive(path) {
+export async function readArchive(path, { customerHmacKey } = {}) {
+  if (customerHmacKey !== undefined && !validSourceKey(customerHmacKey))
+    throw new SourceKeyError('Invalid source customer HMAC key');
   let handle;
   try {
     handle = await open(path, 'r');
     const stats = await handle.stat();
     if (!stats.isFile() || stats.size > MAX_ARCHIVE_BYTES) failArchive();
-    return decodeArchive(await readBounded(handle));
-  } catch {
+    return decodeArchive(await readBounded(handle), customerHmacKey);
+  } catch (error) {
+    if (error instanceof SourceKeyError) throw error;
     failArchive();
   } finally {
     await handle?.close().catch(() => {});

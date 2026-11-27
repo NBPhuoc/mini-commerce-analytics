@@ -27,3 +27,167 @@ The 2026-11-26 physical diagnostic at `184d755` verified D: storage for both Pos
 The 2026-11-26 follow-up at `a310097` archived the actual synthetic checkout PNG and proved identical bytes through Storefront in restore and rollback, with direct anonymous RustFS reads denied. It restored and replayed the pending payment on disk and verified exact BI at RTO 201.094 seconds and fixture RPO upper bound 3.803 seconds. [Physical media recovery](../evidence/m6.md#persistent-storage-diagnostics)
 
 The 2026-11-27 coordinated physical run at source commit `5b73cedc83a8ca025fb66fe6c978133e6b7c04e6` passed `pnpm test:recovery:business` after an offline frozen install, pinned Aspire restore and workspace build. It restored two distinct catalog images byte-for-byte through private RustFS access and public Storefront URLs, verified anonymous object reads were denied and checked an independent rollback. Recovery-point lower bound: `2026-11-27T10:11:43.708Z`; incident: `2026-11-27T10:13:08.412Z`; verified readiness: `2026-11-27T10:17:28.599Z`; RTO **260.187 seconds**; fixture RPO upper bound **84.704 seconds**; complete run and cleanup **886.1 seconds**. No pre-existing container was stopped or removed, no recovery-owned container/volume or Aspire session remained, and no global prune ran. The initial attempt stopped before seeding on `dagster-daemon` Exited; cause was not isolated. [Recorded M6 evidence](../evidence/m6.md#coordinated-source-capture)
+
+## Pilot restart verification
+
+The launcher creates a private owner directory, isolated volumes, credentials
+and archive inventory. After a successful normal stop and cleanup, it seals the
+retained volumes and records private clean-stop evidence. Resume consumes that
+evidence and compares the final retained state against the seal offline before
+writable startup; it cannot detect an intermediate modification reverted before
+verification. Interrupted provisioning, missing or consumed clean evidence,
+and unverifiable contents fail closed. Automatic destruction still refuses
+retained volumes; preserve the directory and volumes and follow the
+[runbook](../runbooks/recovery.md#isolated-pilot-dataset). Windows directory
+entry durability after sudden power loss remains unproven. Windows pruning is
+disabled, so daily archives and attempt records accumulate indefinitely and
+can exhaust disk space; retained temporary hard links share archive data.
+
+The later synthetic pilot restart below verifies a post-backup category write,
+limited authorization checks, public images and archive inventory. Full
+business-digest and authorization coverage, O-11 and seven-day retention
+acceptance remain open, including the currently disabled Windows purge. This
+implementation does not close the production or release acceptance gates above.
+
+### IPC stop review · 27 November 2026
+
+At merge `1c6d88d`, the uncommitted IPC listener was reviewed but not
+validated against a live pilot. The launcher now installs the parent stop
+listener before asynchronous startup and checks cancellation between startup
+stages. An interrupted initialization is not resumable. Focused lifecycle
+tests cover cancellation before graph creation, during startup and seeding,
+and lock retention when partial cleanup cannot prove shutdown. They do not
+exercise real Docker resources, volume sealing or resume.
+
+On this workstation `node --test scripts/pilot/stop.test.mjs` passed. The
+exact pinned Python scanner image was made available locally by digest. A
+point-in-time check found no running Docker containers and no matching
+Aspire, Docker CLI or pilot Node processes; this does not guarantee exclusive
+access later. Aspire was not on the current PATH. Seven-day retention, Windows
+power-loss durability and the live restart checks above remain open.
+
+### Exclusive-daemon check · 27 November 2026
+
+At `2026-11-27T22:08:59+07:00`, on branch `issue/27-pilot-resume`
+at `5373e3f`, the `desktop-linux` context addressed Docker Desktop's Linux
+named pipe. `docker ps` showed no running containers; `docker ps -a` showed
+four stopped containers, which were not touched. No `docker.exe` or
+`aspire.exe` process was present at the process snapshot. The pinned Python
+scanner digest inspected successfully. Node was `v24.22.3`, pnpm `10.27.0`,
+and Docker client/server `29.8.2`.
+
+Exclusivity was **not established**. Another live OMP process, PID 33760,
+was an `omp run` started by a different shell under the same Codex parent;
+its command line contained `docker`, but did not identify this issue or a
+worktree. Its task and future daemon use could not be established from the
+available project-scoped peer listing. Other OMP server processes were also
+present. Empty container and CLI snapshots do not exclude future Docker API
+requests by these actors. No command lines, credentials or private data were
+recorded. The process may be unrelated; the uncertainty itself blocks the
+runbook's exclusive-operator requirement.
+
+No pilot was initialized and no backup, post-backup write, stop, seal or
+resume was attempted. Existing volumes and locks were not touched. The live
+data, authorization, image and archive checks remain unverified; no acceptance
+is claimed. Retry only after the operator establishes an exclusive Docker
+window with all other potential daemon users coordinated, then recheck the
+prerequisites immediately before the run.
+
+### Normal-stop/resume preflight · CLI pin mismatch
+
+At source `9587436b506e386cecfefe7bab806af620f77248`, the
+`desktop-linux` daemon reported no running containers, and Aspire
+`ps --format Json --non-interactive --nologo` returned `[]`. The process
+snapshot found no Docker CLI, Aspire or dotnet process; the other OMP
+processes were the worker daemon and embedding worker. The active OMP was
+this task. These are point-in-time observations, not proof that another
+Docker client cannot intervene. The coordinator's exclusive window remains
+an operational assumption.
+
+The exact digest-only Python scanner reference inspected successfully.
+Node was `24.22.3`, pnpm `10.27.0`, and Docker client/server `29.8.2`.
+The supplied `C:\Users\phcng\.aspire\bin\aspire.exe --version` reported
+`17.0.0`, while `infra/versions.lock.json` pins the Aspire toolchain to
+`13.6.5`. The AppHost SDK configuration also specifies `13.6.5`; the
+presence of its managed bundle does not establish that the 17.0.0 CLI is
+the pinned CLI. The runbook requires the pinned CLI, so this attempt stopped
+before creating a pilot directory or starting a graph.
+
+No initialization, backup, post-backup write, normal stop, seal, resume,
+authorization, image comparison or archive-inventory verification was
+performed. Existing containers, volumes and locks were not removed or changed.
+Use a verified Aspire CLI `13.6.5` under a coordinated exclusive operator
+window before retrying. Live restart, O-11, seven-day retention, Windows
+power-loss durability and release acceptance remain unverified.
+
+### Normal-stop/resume attempt · private directory check failed
+
+At source `3079455f517eee8d4eb1f244bd4299ac55639770`, the supplied
+Aspire CLI reported `13.6.5+b33d222049f1ecc3bc7257ec07b622fe550b2580`.
+At `2026-11-27T22:22:05+07:00`, Docker context `desktop-linux` had no
+running containers and Aspire reported `[]`; four stopped containers were
+present. The process snapshot identified this task and the OMP daemon and
+embedding worker, with no Docker CLI, Aspire or dotnet process. This is a
+point-in-time observation, not enforcement of exclusive Docker access.
+Node was `24.22.3`, pnpm `10.27.0`, and Docker client/server `29.8.2`.
+The pinned scanner and PostgreSQL digest-only references both inspected
+successfully. An initial PostgreSQL tag-plus-digest inspection failed; the
+launcher uses the successful digest-only reference instead.
+
+A new temporary directory was created and `icacls` returned success applying
+the requested protected ACL. The subsequent Node ACL verification did not
+run: the operator's inline JavaScript was incorrectly quoted and exited with
+`SyntaxError`. The directory is
+`%TEMP%\mec-issue27-pilot-95deae27f20941618ccbb11dcb0401f1`; preserve it.
+The ACL has not been independently verified. Per the stop-on-failure
+instruction, no pilot launcher was started and no retry was attempted.
+
+Initialization, normal stop, backup, post-backup business write, sealing,
+resume, authorization, image and archive-inventory checks remain unexecuted.
+No existing container, volume or lock was intentionally changed. This attempt
+does not establish live restart, O-11, seven-day retention, power-loss
+durability or release acceptance.
+
+### Synthetic pilot stop and resume · 27 November 2026
+
+At `b7f9ac5`, the pinned Aspire CLI reported `13.6.5+b33d222049f1ecc3bc7257ec07b622fe550b2580`.
+Docker `desktop-linux` had no running containers, Aspire reported no sessions,
+and the process snapshot showed no Docker CLI, Aspire or dotnet process. The
+digest-only Python scanner and PostgreSQL images inspected successfully. This
+was a point-in-time check under the coordinator's exclusive-operator assumption,
+not enforcement against another Docker client.
+
+A fresh `%TEMP%\mec-issue27-pilot-1e456a984770489e9ae46270ca8c5229`
+directory received a protected user/SYSTEM ACL and passed the existing
+`assertPrivateAccess` check from a temporary Node script. The earlier
+`95deae27f20941618ccbb11dcb0401f1` directory and prior resources were not
+intentionally modified.
+
+- `--init` completed the synthetic business seed and verified service metadata.
+  The IPC parent requested normal stop after the launcher reported its Admin
+  URL; the launcher exited 0 after cleanup and sealing.
+- `--resume --once` verified the retained seal, started the same pilot and
+  reported `PASS pilot archive 2026-11-27`, then exited 0 after normal cleanup
+  and sealing. The scheduler validated the archive and its inventory.
+- On another resume, the operator verified the keyed archive and its two media
+  entries, logged in as the synthetic Admin, checked unauthenticated access was
+  denied and a wrong password did not succeed, then created category
+  `8356287c-1ee9-4821-af5d-af2d8382295d` after the backup. The category was
+  readable through the authenticated Admin API. Both public product images
+  matched the archived bytes and returned `nosniff`. Normal IPC stop exited 0.
+- A final resume repeated the keyed archive, Admin authentication, denial,
+  category and two public-image byte checks on the retained dataset. Normal IPC
+  stop exited 0. At 22:37 local time, `.pilot-clean.json` and the daily archive,
+  journaled temporary link and attempt record were present; no Docker container
+  was running and Aspire reported `[]`. The pilot directory and volumes remain
+  retained.
+
+The temporary operator scripts were
+`%TEMP%\mec-issue27-acl-probe-7c5175d6.mjs`,
+`%TEMP%\mec-issue27-stop-parent-7c5175d6.mjs` and
+`%TEMP%\mec-issue27-data-parent-7c5175d6.mjs`; they contain no pilot credentials.
+This proves the specified category write survived a clean restart, not recovery
+of post-backup writes from the archive. It does not independently restore this
+archive, compare full business digests, prove all authorization roles or private
+object denial after resume, establish seven-day retention or Windows
+power-loss durability, or close production recovery and release gates.
