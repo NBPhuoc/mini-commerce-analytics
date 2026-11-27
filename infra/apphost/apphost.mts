@@ -115,6 +115,13 @@ if (pg26RunId && (profile !== 'full' || !inMemoryTestStorage || !testerSecret))
 const postgresArgs = inMemoryTestStorage
   ? ['--tmpfs', '/var/lib/postgresql/data']
   : [];
+const graphRunId =
+  /^mec-rustfs-(?:m1|m2|m3|m4-provider|m4-commerce|m4-browser|m4-returns|m4-exceptions|m4-expiry|m5-full|m5-scheduled|m6-load|m6-proxy|m6-pg26)-([0-9a-f]{24})$/u.exec(
+    process.env.MEC_S3_VOLUME ?? '',
+  )?.[1];
+const graphArgs = graphRunId
+  ? ['--label', 'com.mec.e2e-run=' + graphRunId]
+  : [];
 const builder = await createBuilder();
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const image = (
@@ -125,7 +132,7 @@ const image = (
   builder
     .addContainer(name, { image: pin.repository, tag: pin.tag })
     .withImageSHA256(pin.digest.replace(/^sha256:/, ''))
-    .withContainerRuntimeArgs([...recoveryArgs, ...runtimeArgs]);
+    .withContainerRuntimeArgs([...recoveryArgs, ...graphArgs, ...runtimeArgs]);
 const secret = (name: string) =>
   builder.addParameter(name, {
     value: pilotOwner ? pilotValue(name) : randomBytes(24).toString('hex'),
@@ -517,6 +524,7 @@ if (profile === 'full') {
       : undefined,
     pilotOwner,
     pilotSecret,
+    graphArgs,
   );
   if (pilotResume) {
     await analyticsInit

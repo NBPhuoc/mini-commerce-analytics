@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
-import { assertOwnedSession, validateOwnedSession } from './owned-aspire.mjs';
+import {
+  assertNoAppHostSession,
+  assertOwnedSession,
+  validateOwnedSession,
+} from './owned-aspire.mjs';
 
 const appHost = resolve('infra/apphost/apphost.mts');
 const session = {
@@ -77,4 +81,16 @@ test('ignores unrelated AppHost sessions when checking ownership', () => {
     assertOwnedSession([otherSession, session], owned, appHost),
     undefined,
   );
+});
+
+test('rejects malformed session records before collision or ownership decisions', () => {
+  const owned = validateOwnedSession(session, appHost);
+  for (const malformed of [null, {}, { appHostPath: 42 }, { appHostPath: '' }]) {
+    assert.throws(() => assertNoAppHostSession([malformed], appHost));
+    assert.throws(() =>
+      assertOwnedSession([session, malformed], owned, appHost),
+    );
+  }
+  assert.doesNotThrow(() => assertNoAppHostSession([], appHost));
+  assert.throws(() => assertNoAppHostSession([session], appHost));
 });

@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { fork, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { dirname, relative, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { startupDiagnostics } from './m1/startup-diagnostics.mjs';
 import { parseM1Owner } from './m1-owner.mjs';
-import { assertOwnedSession, validateOwnedSession } from './owned-aspire.mjs';
+import {
+  assertNoAppHostSession,
+  assertOwnedSession,
+  validateOwnedSession,
+} from './owned-aspire.mjs';
 import {
   boundedCleanup,
   closeProofCollector,
@@ -177,14 +181,7 @@ const lockPath = resolve(root, 'infra/apphost/.aspire/mec-recovery.lock');
 await mkdir(dirname(lockPath), { recursive: true });
 const lock = await acquireRecoveryLock(lockPath);
 try {
-  assert(
-    !sessions().some(
-      (session) =>
-        typeof session.appHostPath === 'string' &&
-        relative(appHost, session.appHostPath) === '',
-    ),
-    'Stop the existing Aspire session in this worktree first',
-  );
+  assertNoAppHostSession(sessions(), appHost);
   const volumes = run('docker', [
     'volume',
     'ls',
@@ -507,6 +504,22 @@ try {
         assert(!launchUncertain, 'Aspire launch outcome is uncertain');
         if (!launched) return;
         assertOwnedSession(sessions(), ownedSession, appHost);
+        const graphFilter = 'label=com.mec.e2e-run=' + volume.slice(-24);
+        const containerIds = (output) => {
+          const ids = output.trim() ? output.trim().split(/\s+/u) : [];
+          assert(
+            ids.every((id) => /^[0-9a-f]{64}$/u.test(id)),
+            'Invalid Docker container identity',
+          );
+          return ids;
+        };
+        const captured = containerIds(
+          run('docker', ['ps', '-aq', '--no-trunc', '--filter', graphFilter]),
+        );
+        assert(
+          captured.length > 0,
+          'Cannot prove owned graph container identities',
+        );
         aspire('stop');
         const cleanupDeadline = Date.now() + 30_000;
         const dockerCleanup = (...args) => {
@@ -514,6 +527,16 @@ try {
           assert(remaining > 0, 'Fixture volume cleanup timed out');
           return run('docker', args, { timeout: remaining });
         };
+        const running = new Set(
+          containerIds(dockerCleanup('ps', '-q', '--no-trunc')),
+        );
+        const remainingOwned = containerIds(
+          dockerCleanup('ps', '-q', '--no-trunc', '--filter', graphFilter),
+        );
+        assert(
+          !captured.some((id) => running.has(id)) && remainingOwned.length === 0,
+          'Owned graph containers remain running',
+        );
         while (
           dockerCleanup('ps', '-aq', '--filter', 'volume=' + volume).trim()
         ) {
@@ -521,14 +544,7 @@ try {
           assert(remaining > 0, 'Fixture volume cleanup timed out');
           await delay(Math.min(500, remaining));
         }
-        assert(
-          !sessions().some(
-            (session) =>
-              typeof session.appHostPath === 'string' &&
-              relative(appHost, session.appHostPath) === '',
-          ),
-          'Aspire session remains after stop',
-        );
+        assertNoAppHostSession(sessions(), appHost);
         if (
           dockerCleanup('volume', 'ls', '--format', '{{.Name}}')
             .split(/\r?\n/u)

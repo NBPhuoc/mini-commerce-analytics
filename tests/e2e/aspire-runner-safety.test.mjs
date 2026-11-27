@@ -30,6 +30,8 @@ async function fixture(t, scenario) {
   let sessionReads = 0;
   let stopped = false;
   const dockerTimeouts = [];
+  const container = 'a'.repeat(64);
+  const foreign = 'b'.repeat(64);
   const ok = (stdout = '') => ({ status: 0, stdout });
   const failed = () => ({ status: 1, stdout: '' });
   const spawnSync = (executable, args, options) => {
@@ -48,6 +50,10 @@ async function fixture(t, scenario) {
     calls.push([executable, ...args]);
     if (executable === 'aspire' && args[0] === 'ps') {
       sessionReads += 1;
+      if (sessionReads === 1 && scenario === 'malformed-preflight')
+        return ok(JSON.stringify([{}]));
+      if (sessionReads >= 3 && !stopped && scenario === 'malformed-ownership')
+        return ok(JSON.stringify([owned, { appHostPath: null }]));
       if (sessionReads === 1 || stopped) return ok('[]');
       if (sessionReads >= 3 && scenario === 'replaced') {
         return ok(JSON.stringify([{ ...owned, cliPid: 789 }]));
@@ -89,7 +95,17 @@ async function fixture(t, scenario) {
     if (executable === 'docker' && args[0] === 'volume' && args[1] === 'ls') {
       return ok(stopped ? options.env.MEC_S3_VOLUME : '');
     }
-    if (executable === 'docker' && args[0] === 'ps') return ok();
+    if (executable === 'docker' && args[0] === 'ps') {
+      if (!stopped) return ok(scenario === 'unproven-graph' ? '' : container);
+      if (scenario === 'orphan' && args.includes('-q')) return ok(container);
+      if (
+        scenario === 'foreign-running' &&
+        args.includes('-q') &&
+        !args.includes('--filter')
+      )
+        return ok(foreign);
+      return ok();
+    }
     if (executable === 'docker' && args[0] === 'volume' && args[1] === 'rm') {
       assert.equal(args[2], options.env.MEC_S3_VOLUME);
       return ok();
@@ -146,7 +162,20 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
     assert.equal(result.lockPresent, false);
     assert.equal(commands(result, 'aspire', 'stop').length, 0);
   });
-  for (const scenario of ['malformed', 'launch-failed', 'replaced', 'absent']) {
+  await t.test('malformed preflight never launches', async (t) => {
+    const result = await fixture(t, 'malformed-preflight');
+    assert(result.error);
+    assert.equal(result.lockPresent, false);
+    assert.equal(commands(result, 'aspire', 'run').length, 0);
+  });
+  for (const scenario of [
+    'malformed',
+    'launch-failed',
+    'replaced',
+    'absent',
+    'malformed-ownership',
+    'unproven-graph',
+  ]) {
     await t.test(
       `${scenario} retains the lock without stopping or deleting volumes`,
       async (t) => {
@@ -173,6 +202,21 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
       }
     });
   }
+  await t.test(
+    'orphaned graph container retains the lock and volume',
+    async (t) => {
+      const result = await fixture(t, 'orphan');
+      assert(result.error);
+      assert.equal(result.lockPresent, true);
+      assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
+    },
+  );
+  await t.test('foreign running containers are left alone', async (t) => {
+    const result = await fixture(t, 'foreign-running');
+    assert.equal(result.error, undefined);
+    assert.equal(result.lockPresent, false);
+    assert.equal(commands(result, 'docker', 'stop').length, 0);
+  });
   await t.test('primary and cleanup failures are both reported', async (t) => {
     const result = await fixture(t, 'both-fail');
     assert(result.error instanceof AggregateError);

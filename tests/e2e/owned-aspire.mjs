@@ -24,6 +24,21 @@ function hasSameAppHost(candidate, appHost) {
   }
 }
 
+export function assertNoAppHostSession(sessions, appHost) {
+  if (
+    !Array.isArray(sessions) ||
+    sessions.some(
+      (session) =>
+        !isRecord(session) ||
+        typeof session.appHostPath !== 'string' ||
+        session.appHostPath.length === 0 ||
+        hasSameAppHost(session.appHostPath, appHost),
+    )
+  ) {
+    throw new Error('Aspire sessions malformed or AppHost already running');
+  }
+}
+
 export function validateOwnedSession(detached, appHost) {
   if (
     !isRecord(detached) ||
@@ -44,6 +59,12 @@ export function validateOwnedSession(detached, appHost) {
 export function assertOwnedSession(sessions, owned, appHost) {
   if (
     !Array.isArray(sessions) ||
+    sessions.some(
+      (session) =>
+        !isRecord(session) ||
+        typeof session.appHostPath !== 'string' ||
+        session.appHostPath.length === 0,
+    ) ||
     !isRecord(owned) ||
     !hasSameAppHost(owned.appHostPath, appHost) ||
     !isPositiveSafeInteger(owned.appHostPid) ||
