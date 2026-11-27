@@ -40,7 +40,7 @@ The Windows checkout started clean at [fdf2258](https://github.com/NBPhuoc/mini-
 
 - Node security pins use OpenTelemetry SDK node 0.222.0 and API 1.9.0. The frozen npm audit reported zero known vulnerabilities. The local OTLP collector tests passed 2/2 after the update. [OpenTelemetry releases](https://github.com/open-telemetry/opentelemetry-js/releases/tag/experimental%2Fv0.222.0)
 - Python pins use Dagster 1.13.31, dbt Core 1.12.7 and patched dependencies. The locked uv audit reported zero known vulnerabilities across 129 packages. [Data pins and advisories](../../data/README.md)
-- Gitleaks 8.30.1 scans Git history with redacted output. The one exact historical fingerprint in .gitleaksignore identifies an environment-property reference, verified at commit 8864fca. The subsequent scan reported zero leaks. The workflow scans a normal checkout with full Git history.
+- At the G3 exit, Gitleaks 8.30.1 scanned Git history with redacted output. The one exact historical fingerprint then in `.gitleaksignore` identified an environment-property reference, verified at commit `8864fca`. The subsequent scan reported zero leaks, and the workflow then scanned a normal checkout with full Git history. Issue #10 later removed this scanner and its ignore file from current tooling and CI.
 
 ## OMP scopes
 
