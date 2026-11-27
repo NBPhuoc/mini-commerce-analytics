@@ -224,3 +224,25 @@ two hours earlier remained untouched. The fixture automatically runs its
 owned-resource cleanup on failure; no global prune or manual cleanup was run.
 The discarded failure details and automatically cleaned fixture graph limit
 diagnosis. NFR-06 remains open, including dashboard/TLS and retention.
+
+## Failure-diagnostic follow-up
+
+The failure in the `6c7d6bd` run cannot be reconstructed from the retained
+evidence. After the last reported M3 pass, the fixture checks the guest cookie,
+executes the initial Dagster publication, and then begins payment injection;
+the discarded error does not establish which failed. The pipeline execution
+uses the recovery runtime's 90-second command timeout; timeout is a possibility,
+not an observed cause.
+
+The fixture now emits `M6_ALERT_FAILURE` with a fixed stage, a restricted error
+category and allowlisted repository stack locations. Arbitrary exception text,
+assertion values, environment, process output, paths and payloads are withheld.
+The outer cleanup failure is reported separately. A missing stack or a generic
+category can still require local investigation; this is not a complete log
+redaction guarantee. Do not pipe the retry through an allowlist that discards
+these records or publish other raw process output.
+
+Run the fixture only during an explicitly coordinated exclusive Full window,
+after verifying the pinned toolchain, no active Aspire/Docker graph, and
+preserving unrelated containers and volumes. Use the command above without an
+output-filtering wrapper. Do not retry automatically. NFR-06 remains open.

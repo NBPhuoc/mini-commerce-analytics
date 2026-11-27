@@ -18,23 +18,27 @@ import {
   releaseAfterCleanup,
   verifyOwnedSession,
 } from './ownership.mjs';
+import { failureDiagnostic } from './diagnostics.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const apphost = resolve(root, 'infra/apphost/apphost.mts');
+let stage = 'authorization';
 const lockPath = resolve(root, 'infra/apphost/.aspire/mec-recovery.lock');
-assert.equal(
-  process.env.MEC_M6_ALERT_FULL,
-  '1',
-  'Full alert fixture requires explicit authorization',
-);
-assert(
-  (await lstat(resolve(root, '.git'))).isFile(),
-  'Dedicated worktree required',
-);
-const lock = await open(lockPath, 'wx');
+let lock;
 let run;
 let launchCompleted = false;
 try {
+  assert.equal(
+    process.env.MEC_M6_ALERT_FULL,
+    '1',
+    'Full alert fixture requires explicit authorization',
+  );
+  assert(
+    (await lstat(resolve(root, '.git'))).isFile(),
+    'Dedicated worktree required',
+  );
+  lock = await open(lockPath, 'wx');
+  stage = 'graph startup';
   run = createRun();
   // The graph's lifetime is deliberately not tied to any individual HTTP request.
   const ctx = await run.start();
@@ -86,6 +90,7 @@ try {
     MERCHANT_API_BASE_URL: ctx.urls.api,
     MEC_DEMO_ADMIN_PASSWORD: ctx.adminPassword,
   });
+  stage = 'cart and order';
   const {
     admin,
     cookie,
@@ -100,6 +105,7 @@ try {
   } = await import('../m3-live/cart-quote.mjs');
   const guestCartToken = /^guestCart=([^;]+)$/u.exec(cookie)?.[1];
   assert(guestCartToken, 'Expected the guest-cart cookie value');
+  stage = 'initial pipeline publication';
   const sql = (input) => {
     authorize();
     return ctx.docker(
@@ -133,6 +139,7 @@ try {
     'operational_pipeline_job',
   ]);
   const publicationCompletedAt = Date.now();
+  stage = 'payment exception';
   assert.match(placed.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
   const paymentOrderVersion = sql(
     `SELECT version::text FROM merchant.orders WHERE id='${placed.id}';`,
@@ -190,6 +197,9 @@ try {
     console.log(
       'PASS mock-provider outage produced a correlated payment alert',
     );
+  } catch (error) {
+    console.error(failureDiagnostic(stage, error));
+    throw error;
   } finally {
     if (providerDisabled) {
       sql('ALTER ROLE mock_runtime LOGIN;');
@@ -200,6 +210,7 @@ try {
       );
     }
   }
+  stage = 'pipeline failure';
   function failPipeline(canary) {
     const source = [
       'import json',
@@ -244,6 +255,7 @@ try {
   console.log(
     'PASS injected Dagster failure reached its correlated redacted alert',
   );
+  stage = 'inventory invariant';
   assert.match(sku.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
   const before = JSON.parse(
     sql(
@@ -312,6 +324,9 @@ try {
     console.log(
       'PASS correlated inventory invariant signal and synthetic redaction',
     );
+  } catch (error) {
+    console.error(failureDiagnostic(stage, error));
+    throw error;
   } finally {
     if (attempted) {
       sql(
@@ -319,6 +334,7 @@ try {
       );
     }
   }
+  stage = 'freshness baseline';
   authorize();
   const analyticsDatabase = ctx.docker([
     'exec',
@@ -418,6 +434,7 @@ try {
     'f',
     'Publication must be fresh before stale injection',
   );
+  stage = 'stale publication';
   let staleChanged = false;
   try {
     const injectedAt = Date.now();
@@ -447,6 +464,9 @@ try {
     console.log(
       'PASS injected stale publication produced a fresh correlated alert',
     );
+  } catch (error) {
+    console.error(failureDiagnostic(stage, error));
+    throw error;
   } finally {
     if (staleChanged) {
       analyticsSql(
@@ -461,6 +481,7 @@ try {
       );
     }
   }
+  stage = 'publisher outage';
   assert.equal(
     analyticsSql(
       "SELECT rolcanlogin FROM pg_roles WHERE rolname='analytics_publisher';",
@@ -502,6 +523,9 @@ try {
     console.log(
       'PASS publisher outage produced a fresh Dagster alert without stopping event storage',
     );
+  } catch (error) {
+    console.error(failureDiagnostic(stage, error));
+    throw error;
   } finally {
     if (publisherChanged) {
       analyticsSql('ALTER ROLE analytics_publisher LOGIN;');
@@ -514,12 +538,22 @@ try {
       );
     }
   }
+} catch (error) {
+  console.error(failureDiagnostic(stage, error));
+  process.exitCode = 1;
 } finally {
-  await releaseAfterCleanup({
-    cleanup: () => run?.cleanup(),
-    close: () => lock.close(),
-    remove: () => rm(lockPath, { force: true }),
-    launchAttempted: run?.launchAttempted ?? false,
-    launchCompleted,
-  });
+  try {
+    if (lock) {
+      await releaseAfterCleanup({
+        cleanup: () => run?.cleanup(),
+        close: () => lock.close(),
+        remove: () => rm(lockPath, { force: true }),
+        launchAttempted: run?.launchAttempted ?? false,
+        launchCompleted,
+      });
+    }
+  } catch (error) {
+    console.error(failureDiagnostic('cleanup', error));
+    process.exitCode = 1;
+  }
 }
