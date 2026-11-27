@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { fork, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { relative } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
+import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { startupDiagnostics } from './m1/startup-diagnostics.mjs';
 import { parseM1Owner } from './m1-owner.mjs';
+import { assertOwnedSession, validateOwnedSession } from './owned-aspire.mjs';
+import {
+  acquireRecoveryLock,
+  releaseRecoveryLock,
+} from '../integration/aspire-recovery/recovery-lock.mjs';
 
 const suites = {
   m1: ['tests/e2e/m1/live.mjs'],
@@ -90,21 +96,8 @@ function run(executable, args, options = {}) {
 const flags = ['--non-interactive', '--nologo'];
 const aspire = (...args) =>
   run('aspire', [...args, '--apphost', appHost, ...flags]);
-const sessions = JSON.parse(
-  run('aspire', ['ps', '--format', 'Json', ...flags]),
-);
-assert(
-  !sessions.some(
-    (session) =>
-      typeof session.appHostPath === 'string' &&
-      relative(appHost, session.appHostPath) === '',
-  ),
-  'Stop the existing Aspire session in this worktree first',
-);
-const volumes = run('docker', ['volume', 'ls', '--format', '{{.Name}}']).split(
-  /\r?\n/u,
-);
-assert(!volumes.includes(volume), 'The test volume already exists');
+const sessions = () =>
+  JSON.parse(run('aspire', ['ps', '--format', 'Json', ...flags]));
 
 const services = ['storefront', 'admin', 'merchant-api', 'mailpit'];
 const jobs = ['demo-admin-init'];
@@ -134,6 +127,8 @@ if (full) {
 }
 let launched = false;
 let starting = false;
+let launchUncertain = false;
+let ownedSession;
 let collector;
 let proofCollector;
 function collectorMessage(child, command) {
@@ -166,7 +161,25 @@ function collectorMessage(child, command) {
       });
   });
 }
+const lockPath = resolve(root, 'infra/apphost/.aspire/mec-recovery.lock');
+await mkdir(dirname(lockPath), { recursive: true });
+const lock = await acquireRecoveryLock(lockPath);
 try {
+  assert(
+    !sessions().some(
+      (session) =>
+        typeof session.appHostPath === 'string' &&
+        relative(appHost, session.appHostPath) === '',
+    ),
+    'Stop the existing Aspire session in this worktree first',
+  );
+  const volumes = run('docker', [
+    'volume',
+    'ls',
+    '--format',
+    '{{.Name}}',
+  ]).split(/\r?\n/u);
+  assert(!volumes.includes(volume), 'The test volume already exists');
   if (load) {
     const { startLoadCollector } =
       await import('../integration/m6-load/otlp.mjs');
@@ -193,8 +206,16 @@ try {
     env.MEC_LOAD_OTLP_ORIGIN = ready.origin;
   }
   starting = true;
+  launchUncertain = true;
+  ownedSession = validateOwnedSession(
+    JSON.parse(
+      aspire('run', '--detach', '--isolated', '--no-build', '--format', 'Json'),
+    ),
+    appHost,
+  );
+  assertOwnedSession(sessions(), ownedSession, appHost);
+  launchUncertain = false;
   launched = true;
-  aspire('run', '--detach', '--isolated', '--no-build', '--format', 'Json');
   const deadline = Date.now() + (full ? 300_000 : 180_000);
   let resources;
   while (Date.now() < deadline) {
@@ -444,26 +465,43 @@ try {
   }
   throw error;
 } finally {
-  await collector?.close();
-  if (proofCollector?.connected) {
-    proofCollector.send('close');
-    await new Promise((resolve) => proofCollector.once('exit', resolve));
-  }
-  if (launched) {
-    aspire('stop');
-    const cleanupDeadline = Date.now() + 30_000;
-    while (
-      run('docker', ['ps', '-aq', '--filter', 'volume=' + volume]).trim() &&
-      Date.now() < cleanupDeadline
-    ) {
-      await delay(500);
-    }
-    if (
-      run('docker', ['volume', 'ls', '--format', '{{.Name}}'])
-        .split(/\r?\n/u)
-        .includes(volume)
-    ) {
-      run('docker', ['volume', 'rm', volume]);
-    }
-  }
+  await releaseRecoveryLock(lock, [
+    async () => {
+      await collector?.close();
+      if (proofCollector?.connected) {
+        proofCollector.send('close');
+        await new Promise((resolve) => proofCollector.once('exit', resolve));
+      }
+      assert(!launchUncertain, 'Aspire launch outcome is uncertain');
+      if (!launched) return;
+      assertOwnedSession(sessions(), ownedSession, appHost);
+      aspire('stop');
+      const cleanupDeadline = Date.now() + 30_000;
+      while (
+        run('docker', ['ps', '-aq', '--filter', 'volume=' + volume]).trim() &&
+        Date.now() < cleanupDeadline
+      ) {
+        await delay(500);
+      }
+      assert(
+        !run('docker', ['ps', '-aq', '--filter', 'volume=' + volume]).trim(),
+        'Fixture volume is still attached',
+      );
+      assert(
+        !sessions().some(
+          (session) =>
+            typeof session.appHostPath === 'string' &&
+            relative(appHost, session.appHostPath) === '',
+        ),
+        'Aspire session remains after stop',
+      );
+      if (
+        run('docker', ['volume', 'ls', '--format', '{{.Name}}'])
+          .split(/\r?\n/u)
+          .includes(volume)
+      ) {
+        run('docker', ['volume', 'rm', volume]);
+      }
+    },
+  ]);
 }

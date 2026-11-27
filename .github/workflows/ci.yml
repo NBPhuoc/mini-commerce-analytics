@@ -23,7 +23,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --audit-level high
       - run: pnpm verify
-      - run: node --test tests/e2e/m1-owner.test.mjs tests/e2e/m1/*.test.mjs
+      - run: node --test tests/e2e/owned-aspire.test.mjs tests/e2e/m1-owner.test.mjs tests/e2e/m1/*.test.mjs
       - run: pnpm test:integration
       - run: node --experimental-test-module-mocks --test tests/integration/recovery/diagnostic.test.mjs
       - run: pnpm test:recovery
@@ -40,6 +40,7 @@ jobs:
           tests/integration/retention/pilot-schedule.test.mjs
           tests/integration/retention/private-access.test.mjs
       - run: pnpm --filter mec-shell-browser-smoke exec playwright-core install --with-deps chromium
+      - run: node tests/e2e/storefront-expiry.test.mjs
       - run: pnpm test:e2e
   windows-pilot:
     name: Windows pilot ownership, scheduler, and ACL
