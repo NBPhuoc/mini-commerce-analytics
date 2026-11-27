@@ -91,3 +91,30 @@ data, authorization, image and archive checks remain unverified; no acceptance
 is claimed. Retry only after the operator establishes an exclusive Docker
 window with all other potential daemon users coordinated, then recheck the
 prerequisites immediately before the run.
+
+### Normal-stop/resume preflight · CLI pin mismatch
+
+At source `9587436b506e386cecfefe7bab806af620f77248`, the
+`desktop-linux` daemon reported no running containers, and Aspire
+`ps --format Json --non-interactive --nologo` returned `[]`. The process
+snapshot found no Docker CLI, Aspire or dotnet process; the other OMP
+processes were the worker daemon and embedding worker. The active OMP was
+this task. These are point-in-time observations, not proof that another
+Docker client cannot intervene. The coordinator's exclusive window remains
+an operational assumption.
+
+The exact digest-only Python scanner reference inspected successfully.
+Node was `24.22.3`, pnpm `10.27.0`, and Docker client/server `29.8.2`.
+The supplied `C:\Users\phcng\.aspire\bin\aspire.exe --version` reported
+`17.0.0`, while `infra/versions.lock.json` pins the Aspire toolchain to
+`13.6.5`. The AppHost SDK configuration also specifies `13.6.5`; the
+presence of its managed bundle does not establish that the 17.0.0 CLI is
+the pinned CLI. The runbook requires the pinned CLI, so this attempt stopped
+before creating a pilot directory or starting a graph.
+
+No initialization, backup, post-backup write, normal stop, seal, resume,
+authorization, image comparison or archive-inventory verification was
+performed. Existing containers, volumes and locks were not removed or changed.
+Use a verified Aspire CLI `13.6.5` under a coordinated exclusive operator
+window before retrying. Live restart, O-11, seven-day retention, Windows
+power-loss durability and release acceptance remain unverified.
