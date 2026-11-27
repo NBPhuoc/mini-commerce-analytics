@@ -96,6 +96,7 @@
   position: relative;
   display: grid;
   place-items: center;
+  grid-template-rows: minmax(0, 1fr);
   height: 210px;
   background: #eef2f5;
 }
@@ -113,6 +114,10 @@
 .product-card h2 {
   font-size: 1.1rem;
   margin: 0 0 0.6rem;
+}
+.product-card h2,
+.product-detail h1 {
+  overflow-wrap: anywhere;
 }
 .product-card h2 a {
   color: #172033;
@@ -180,6 +185,7 @@
 }
 .image-thumbnails {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-top: 0.75rem;
 }
@@ -199,7 +205,7 @@
   font-size: 0.9rem;
 }
 .catalog-shell :focus-visible {
-  outline: 3px solid #f59e0b;
+  outline: 3px solid #14532d;
   outline-offset: 2px;
 }
 .catalog-shell .product-image-link:focus-visible {
