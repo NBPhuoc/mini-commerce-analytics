@@ -246,3 +246,27 @@ Run the fixture only during an explicitly coordinated exclusive Full window,
 after verifying the pinned toolchain, no active Aspire/Docker graph, and
 preserving unrelated containers and volumes. Use the command above without an
 output-filtering wrapper. Do not retry automatically. NFR-06 remains open.
+
+## Retry preflight blocked · 27 November 2026
+
+At `f86537845914a4a90c797df828520cbfdba1e14b`, the alert worktree was
+clean. With the pinned CLI directory prepended using the Windows `;` path
+separator, Aspire reported `13.6.5`, Node `24.22.3`, pnpm `10.27.0` and
+Docker server `29.8.2`. Aspire reported no sessions and Docker reported no
+running containers. No Docker CLI, Aspire or dotnet process was present in
+the process snapshot. Seven named pilot volumes remained; one stopped
+recovery-labeled container was present and was not touched.
+
+The prior #27 attempt retained its worktree lock after an uncertain lifecycle.
+The reported forensic inspection found no resources owned by that attempt,
+but did not establish that its daemon requests had settled. The empty session,
+container and client-process snapshots above cannot establish that either;
+the alert fixture's lock is worktree-local, not a daemon-wide exclusion.
+Therefore an exclusive, safe daemon window was not established and **the Full
+fixture was not launched**. No alert-delivery or redaction result is claimed.
+
+No prior pilot resources, private directory or locks were removed or adopted,
+and no global cleanup ran. A coordinated retry requires independent resolution
+of the prior uncertain daemon work and a fresh exclusivity check; the retained
+lock must not be treated as permission to take over or clean up that work.
+NFR-06 remains open.
