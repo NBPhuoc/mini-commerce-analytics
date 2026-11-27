@@ -20,14 +20,17 @@ from opentelemetry.trace import Link, SpanContext, TraceFlags
 _TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})\Z")
 
 
-def _link(value: str) -> Link | None:
+def _link(value: str, revision: int) -> Link | None:
     match = _TRACEPARENT.fullmatch(value) if isinstance(value, str) else None
     if not match:
         return None
     trace_id, span_id, flags = (int(part, 16) for part in match.groups())
     if not trace_id or not span_id:
         return None
-    return Link(SpanContext(trace_id, span_id, True, TraceFlags(flags)))
+    return Link(
+        SpanContext(trace_id, span_id, True, TraceFlags(flags)),
+        attributes={"merchant.journal.revision": revision},
+    )
 
 
 def emit_snapshot_span(snapshot, dagster_run_id: str | None) -> None:
@@ -58,10 +61,18 @@ def emit_snapshot_span(snapshot, dagster_run_id: str | None) -> None:
                     "SELECT revision, traceparent FROM merchant.elt_order_trace_links(%s, %s, %s)",
                     (snapshot.since_revision or 0, snapshot.cutoff_revision, 100),
                 ).fetchall()
-                links = [link for _, value in rows if (link := _link(value)) is not None]
+                links = [
+                    link
+                    for revision, value in rows
+                    if (link := _link(value, revision)) is not None
+                ]
         except Exception:
             pass
-        attributes = {"linked.order_trace_count": len(links)}
+        attributes = {
+            "linked.order_trace_count": len(links),
+            "merchant.journal.after_revision": snapshot.since_revision or 0,
+            "merchant.journal.cutoff_revision": snapshot.cutoff_revision,
+        }
         if dagster_run_id:
             try:
                 attributes["dagster.run_id"] = str(UUID(dagster_run_id))

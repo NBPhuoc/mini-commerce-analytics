@@ -173,6 +173,7 @@ export async function registerFull(
   if (traceConnection)
     await code
       .withEnvironment('MEC_ELT_TRACING_DSN', traceConnection)
+      .withEnvironment('SSL_CERT_FILE', '/etc/ssl/certs/ca-certificates.crt')
       .withDeveloperCertificateTrust(true)
       .withCertificateTrustScope(CertificateTrustScope.System)
       .withOtlpExporter({ protocol: OtlpProtocol.HttpProtobuf });

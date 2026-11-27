@@ -120,7 +120,13 @@ def test_real_otlp_links_window_and_isolates_failures(monkeypatch, caplog):
         assert len(span.links) == 1
         assert span.links[0].trace_id.hex() == "1" * 32
         assert span.links[0].span_id.hex() == "2" * 16
-        assert tracing._link(parent).context.trace_flags.sampled
+        assert tracing._link(parent, 8).context.trace_flags.sampled
+        assert {item.key: item.value.int_value for item in span.links[0].attributes} == {
+            "merchant.journal.revision": 8
+        }
+        attributes = {item.key: item.value.int_value for item in span.attributes}
+        assert attributes["merchant.journal.after_revision"] == 7
+        assert attributes["merchant.journal.cutoff_revision"] == 11
         assert span.links[0].flags & 0x300 == 0x300
         assert parent not in caplog.text
 
