@@ -148,24 +148,36 @@ restores the stopped resource before graph cleanup.
 
 ## Prepared follow-up
 
-The independent `tests/integration/m6-alerts/run.mjs` fixture is a partial
-candidate, not NFR-06 acceptance. It owns a recovery-profile Full graph rather
-than tying the graph lifetime to an application request. It attempts the
-inventory invariant and analytics database outage checks, including restoration
-of the paused owned database and inventory fixture cleanup. The outage check
-requires a new matching log record, not one left over from startup. It has not
-been run on Full.
+The independent `tests/integration/m6-alerts/run.mjs` fixture remains a
+candidate, not NFR-06 acceptance. It owns a recovery-profile Full graph,
+separate from application-request timeouts. Aspire session and container
+ownership are rechecked before operations; an uncertain detached launch retains
+the fixture lock.
 
-Payment exception, failed pipeline and stale publication injection and their
-correlated dashboard/log assertions are still missing from that fixture.
-Sensitive markers must also be injected into the Dagster failure path before
-claiming its log redaction. Do not treat a partial fixture pass as delivery
-acceptance. Full execution remains blocked until the lead explicitly releases
-the shared Aspire window.
+The fixture now injects a mock-provider database failure and correlates the
+payment alert to its order and attempt; corrupts one inventory balance and
+correlates the invariant alert to its SKU and request; executes a failing
+Dagster job with a synthetic exception marker and matches `pipeline_failure` to
+the returned run ID; marks the current publication stale and matches the alert
+to its published run; and disables only `analytics_publisher`, requiring a new
+sensor failure tick and log record while Dagster remains queryable. It restores
+each changed role, inventory row, constraint and publication flag. Log checks
+decode nested JSON strings before checking generated canaries, tokens and the
+Admin password.
 
-Non-Full checks: `node --test tests/integration/m6-alerts/signals.test.mjs`
-passed 3 tests, and `node --check tests/integration/m6-alerts/run.mjs` passed.
-The locked Python 3.12.16 workspace ran
-`pytest -q -c elt/pyproject.toml elt/tests/test_signals.py`: 11 passed.
-These checks do not establish actual Aspire log delivery or the safety of a
-live fault-injection run.
+These are fixture assertions, not live delivery evidence. The fixture has not
+run on Full; the #27 owner controls the shared Aspire window. NFR-06 remains
+open for coordinated live validation and any unresolved dashboard/TLS or
+retention requirements. Payment exception and all other delivery claims remain
+unaccepted until that run completes.
+
+Non-Full checks:
+
+- `node --test tests/integration/m6-alerts/signals.test.mjs`: 9 passed.
+- `node --check` on the five changed M6-alert/recovery JavaScript files passed.
+- `pnpm exec prettier --check` on those files and `git diff --check` passed.
+- `./.tmp-issue17-uv/bin/uv.exe run --locked --directory data/elt pytest -q -c pyproject.toml tests/test_signals.py`: 14 passed.
+- The new sensor-order regression first failed with forward-before-overlap logs, then passed after merging both ascending pages by storage ID.
+
+These checks cover local logic and syntax only. Aspire Full and live log delivery
+were not run; the shared graph remains owned by the #27 agent.

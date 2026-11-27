@@ -1,9 +1,11 @@
 import json
 from types import SimpleNamespace
 from unittest.mock import patch
+from uuid import UUID
 
 import pytest
 from dagster import DagsterInstance, build_sensor_context
+from dagster._core.event_api import EventLogCursor
 
 from mec_elt import definitions as pipeline_definitions
 
@@ -99,6 +101,123 @@ def test_failure_delivery_overlap_finds_late_committed_event():
             assert json.loads(error.call_args.args[0])["run_id"] == run_id
             assert json.loads(context.cursor)["high"] == 100
             assert fetch.call_count == 2
+
+def test_failure_delivery_orders_forward_and_late_overlap_records():
+    def record(storage_id):
+        return SimpleNamespace(
+            storage_id=storage_id,
+            event_log_entry=SimpleNamespace(
+                run_id=str(UUID(int=storage_id)),
+                dagster_event=SimpleNamespace(job_name="operational_pipeline_job"),
+            ),
+        )
+
+    cursor = json.dumps(
+        {
+            "high": 100,
+            "sweep": 90,
+            "sweep_floor": 90,
+            "sweep_target": 100,
+            "seen": [],
+        }
+    )
+    with DagsterInstance.ephemeral() as instance:
+        with build_sensor_context(instance=instance, cursor=cursor) as context:
+            with patch.object(
+                instance,
+                "fetch_run_status_changes",
+                side_effect=[
+                    SimpleNamespace(records=[record(110)]),
+                    SimpleNamespace(records=[record(99)]),
+                ],
+            ):
+                with patch.object(context.log, "error") as error:
+                    pipeline_definitions.operational_pipeline_failure_delivery(context)
+            delivered = [
+                json.loads(call.args[0])["run_id"] for call in error.call_args_list
+            ]
+    assert delivered == [str(UUID(int=99)), str(UUID(int=110))]
+
+def test_failure_delivery_revisits_late_commit_behind_unfinished_sweep(monkeypatch):
+    monkeypatch.setattr(pipeline_definitions, "_FAILURE_BATCH_SIZE", 2)
+    monkeypatch.setattr(pipeline_definitions, "_FAILURE_OVERLAP_IDS", 12)
+    visible = {102, 103, 104, 110, 111, 112, 113, 114, 115, 116}
+
+    def fetch(_event_type, *, limit, cursor, ascending):
+        assert ascending
+        after = next(
+            (number for number in range(1, 117)
+             if EventLogCursor.from_storage_id(number).to_string() == cursor),
+            0,
+        )
+        return SimpleNamespace(records=[
+            SimpleNamespace(
+                storage_id=number,
+                event_log_entry=SimpleNamespace(
+                    run_id=str(UUID(int=number)),
+                    dagster_event=SimpleNamespace(job_name="operational_pipeline_job"),
+                ),
+            )
+            for number in sorted(visible) if number > after
+        ][:limit])
+
+    cursor = json.dumps({
+        "high": 110, "sweep": 100, "sweep_floor": 100,
+        "sweep_target": 110, "seen": [],
+    })
+    delivered = []
+    with DagsterInstance.ephemeral() as instance:
+        with patch.object(instance, "fetch_run_status_changes", side_effect=fetch):
+            for tick in range(8):
+                if tick == 1:
+                    # This committed after the sweep passed 101 but while it
+                    # was still within twelve IDs of the moving high-water mark.
+                    visible.add(101)
+                with build_sensor_context(instance=instance, cursor=cursor) as context:
+                    with patch.object(context.log, "error") as error:
+                        pipeline_definitions.operational_pipeline_failure_delivery(context)
+                    delivered.extend(
+                        json.loads(call.args[0])["run_id"] for call in error.call_args_list
+                    )
+                    cursor = context.cursor
+    assert str(UUID(int=101)) in delivered
+    assert len(delivered) == len(set(delivered))
+
+
+def test_failure_delivery_replays_all_retained_pages_and_deduplicates(monkeypatch):
+    monkeypatch.setattr(pipeline_definitions, "_FAILURE_BATCH_SIZE", 2)
+    ids = [1, 2, 3, 4, 5]
+
+    def fetch(_event_type, *, limit, cursor, ascending):
+        after = next(
+            (number for number in ids
+             if EventLogCursor.from_storage_id(number).to_string() == cursor),
+            0,
+        )
+        return SimpleNamespace(records=[
+            SimpleNamespace(
+                storage_id=number,
+                event_log_entry=SimpleNamespace(
+                    run_id=str(UUID(int=number)),
+                    dagster_event=SimpleNamespace(job_name="operational_pipeline_job"),
+                ),
+            )
+            for number in ids if number > after
+        ][:limit])
+
+    cursor = None
+    delivered = []
+    with DagsterInstance.ephemeral() as instance:
+        with patch.object(instance, "fetch_run_status_changes", side_effect=fetch):
+            for _ in range(8):
+                with build_sensor_context(instance=instance, cursor=cursor) as context:
+                    with patch.object(context.log, "error") as error:
+                        pipeline_definitions.operational_pipeline_failure_delivery(context)
+                    delivered.extend(
+                        json.loads(call.args[0])["run_id"] for call in error.call_args_list
+                    )
+                    cursor = context.cursor
+    assert delivered == [str(UUID(int=number)) for number in ids]
 
 
 def test_failure_delivery_advances_past_unrelated_failures():

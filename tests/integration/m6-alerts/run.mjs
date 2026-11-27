@@ -7,6 +7,12 @@ import { relative, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createRun } from '../aspire-recovery/runtime.mjs';
 import { countSignals, inspectLogs } from './signals.mjs';
+import {
+  freshSensorFailure,
+  freshSensorStale,
+  releaseAfterCleanup,
+  verifyOwnedSession,
+} from './ownership.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const apphost = resolve(root, 'infra/apphost/apphost.mts');
@@ -22,10 +28,12 @@ assert(
 );
 const lock = await open(lockPath, 'wx');
 let run;
+let launchCompleted = false;
 try {
   run = createRun();
   // The graph's lifetime is deliberately not tied to any individual HTTP request.
   const ctx = await run.start();
+  launchCompleted = true;
   function cli(args) {
     const result = spawnSync('aspire', args, {
       cwd: root,
@@ -46,21 +54,13 @@ try {
         relative(apphost, item.appHostPath) === '',
     );
   }
-  const initial = sessions();
-  assert.equal(initial.length, 1, 'Expected the owned AppHost session');
-  const session = initial[0];
-  assert(
-    Number.isSafeInteger(session.appHostPid) &&
-      Number.isSafeInteger(session.cliPid),
-  );
+  const session = ctx.session;
+  function authorize() {
+    verifyOwnedSession(sessions(), session);
+  }
+  authorize();
   function logs(resource) {
-    const current = sessions();
-    assert(
-      current.length === 1 &&
-        current[0].appHostPid === session.appHostPid &&
-        current[0].cliPid === session.cliPid,
-      'Refusing logs from another AppHost session',
-    );
+    authorize();
     return cli([
       'logs',
       resource,
@@ -80,10 +80,11 @@ try {
     MERCHANT_API_BASE_URL: ctx.urls.api,
     MEC_DEMO_ADMIN_PASSWORD: ctx.adminPassword,
   });
-  const { admin, sku, staff, stockRoute } =
+  const { admin, customer, placed, shop, sku, staff, stockRoute, call } =
     await import('../m3-live/cart-quote.mjs');
-  const sql = (input) =>
-    ctx.docker(
+  const sql = (input) => {
+    authorize();
+    return ctx.docker(
       [
         'exec',
         '-i',
@@ -100,6 +101,127 @@ try {
       ],
       { input },
     );
+  };
+  ctx.docker([
+    'exec',
+    '-i',
+    ctx.containers.dagsterCode,
+    'dagster',
+    'job',
+    'execute',
+    '-m',
+    'mec_elt.definitions',
+    '-j',
+    'operational_pipeline_job',
+  ]);
+  assert.match(placed.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
+  const paymentOrderVersion = sql(
+    `SELECT version::text FROM merchant.orders WHERE id='${placed.id}';`,
+  );
+  assert.match(paymentOrderVersion, /^\d+$/u);
+  assert.equal(
+    sql("SELECT rolcanlogin FROM pg_roles WHERE rolname='mock_runtime';"),
+    't',
+    'Mock provider must be enabled before payment injection',
+  );
+  let providerDisabled = false;
+  try {
+    providerDisabled = true;
+    sql(
+      "ALTER ROLE mock_runtime NOLOGIN; SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='mock_runtime' AND pid <> pg_backend_pid();",
+    );
+    const payment = await call(
+      shop,
+      'POST',
+      `/orders/${placed.id}/payment-attempts`,
+      {
+        token: customer.accessToken,
+        body: { expectedVersion: paymentOrderVersion },
+        key: randomUUID(),
+      },
+    );
+    assert.equal(
+      payment.status,
+      201,
+      'Payment attempt should remain recoverable',
+    );
+    assert.equal(payment.data.attempt.status, 'VERIFYING');
+    const paymentSignal = {
+      event: 'payment.outcome_unknown',
+      orderId: placed.id,
+      attemptId: payment.data.attempt.id,
+    };
+    const deadline = Date.now() + 30000;
+    let matched = false;
+    do {
+      matched = inspectLogs(logs('merchant-api'), paymentSignal, [
+        staff.accessToken,
+        ctx.adminPassword,
+      ]);
+      if (!matched) await delay(500);
+    } while (!matched && Date.now() < deadline);
+    assert(
+      matched,
+      'Missing payment-exception alert correlated to the injected attempt',
+    );
+    console.log(
+      'PASS mock-provider outage produced a correlated payment alert',
+    );
+  } finally {
+    if (providerDisabled) {
+      sql('ALTER ROLE mock_runtime LOGIN;');
+      assert.equal(
+        sql("SELECT rolcanlogin FROM pg_roles WHERE rolname='mock_runtime';"),
+        't',
+        'Mock provider login was not restored',
+      );
+    }
+  }
+  function failPipeline(canary) {
+    const source = [
+      'import json',
+      'from dagster import DagsterInstance',
+      'from mec_elt import definitions',
+      `canary = json.loads(${JSON.stringify(JSON.stringify(canary))})`,
+      'def fail_pipeline(**kwargs):',
+      '    raise RuntimeError(canary)',
+      'definitions.run_pipeline = fail_pipeline',
+      'result = definitions.operational_pipeline_job.execute_in_process(',
+      '    instance=DagsterInstance.get(), raise_on_error=False)',
+      'assert not result.success',
+      'print("M6_ALERT_RUN_ID=" + result.run_id, flush=True)',
+    ].join('\n');
+    const output = ctx.docker(
+      ['exec', '-i', ctx.containers.dagsterCode, 'python', '-'],
+      { input: source },
+    );
+    assert(
+      !output.includes(canary),
+      'Pipeline failure exposed its synthetic marker',
+    );
+    const runId = output.match(/^M6_ALERT_RUN_ID=([0-9a-f-]{36})$/mu)?.[1];
+    assert(runId, 'Dagster failure fixture did not return a safe run ID');
+    return runId;
+  }
+  const pipelineCanary = 'm6-pipeline-' + randomBytes(16).toString('hex');
+  const pipelineRunId = failPipeline(pipelineCanary);
+  const pipelineDeadline = Date.now() + 60000;
+  let pipelineAlert = false;
+  do {
+    pipelineAlert = inspectLogs(
+      logs('dagster-code'),
+      { event: 'pipeline_failure', run_id: pipelineRunId },
+      [pipelineCanary, staff.accessToken, ctx.adminPassword],
+    );
+    if (!pipelineAlert) await delay(500);
+  } while (!pipelineAlert && Date.now() < pipelineDeadline);
+  assert(
+    pipelineAlert,
+    'Missing pipeline failure alert correlated to injected run',
+  );
+  console.log(
+    'PASS injected Dagster failure reached its correlated redacted alert',
+  );
   assert.match(sku.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
   const before = JSON.parse(
     sql(
@@ -175,39 +297,175 @@ try {
       );
     }
   }
-  const outageSignal = { event: 'pipeline_freshness_check_failed' };
-  const earlierOutages = countSignals(logs('dagster-code'), outageSignal);
-  await ctx.withAnalyticsPaused(async () => {
-    const response = await fetch(new URL('/api/v1/analytics/status', admin), {
-      headers: {
-        Authorization: 'Bearer ' + staff.accessToken,
-        Origin: admin.origin,
-      },
+  const analyticsSql = (input) => {
+    authorize();
+    return ctx.docker(
+      [
+        'exec',
+        '-i',
+        ctx.containers.analytics,
+        'psql',
+        '-X',
+        '-U',
+        'postgres',
+        '-d',
+        'postgres',
+        '-qAt',
+        '-v',
+        'ON_ERROR_STOP=1',
+      ],
+      { input },
+    );
+  };
+  async function freshnessState() {
+    authorize();
+    const response = await fetch(new URL('/graphql', ctx.urls.dagster), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query:
+          '{ repositoriesOrError { __typename ... on RepositoryConnection { nodes { sensors { name sensorState { typeSpecificData { ... on SensorData { lastCursor } } ticks(limit: 1) { timestamp status } } } } } } }',
+      }),
       signal: AbortSignal.timeout(12000),
     });
-    assert.equal(response.status, 503, 'Analytics outage must be visible');
+    assert(response.ok, 'Dagster sensor query failed');
+    const result = await response.json();
+    assert(
+      !result.errors &&
+        result.data?.repositoriesOrError?.__typename === 'RepositoryConnection',
+      'Dagster sensor state unavailable',
+    );
+    const sensors = result.data.repositoriesOrError.nodes
+      .flatMap((node) => node.sensors)
+      .filter((sensor) => sensor.name === 'operational_pipeline_freshness');
+    assert.equal(sensors.length, 1, 'Expected one freshness sensor');
+    return {
+      cursor: sensors[0].sensorState.typeSpecificData?.lastCursor,
+      tick: sensors[0].sensorState.ticks[0],
+    };
+  }
+  const baseline = await freshnessState();
+  assert.equal(
+    baseline.cursor,
+    'current',
+    'Freshness sensor must be healthy before injections',
+  );
+  const dagsterRunId = analyticsSql(
+    "SELECT r.manifest->>'dagster_run_id' FROM published.status s JOIN ops.publication_runs r ON r.run_id = s.current_version;",
+  );
+  assert.match(dagsterRunId, /^[0-9a-f-]{36}$/u, 'Expected a Dagster run ID');
+  const staleSignal = {
+    event: 'pipeline_stale',
+    reason: 'publication_stale',
+    run_id: dagsterRunId,
+  };
+  const previousStaleCount = countSignals(logs('dagster-code'), staleSignal);
+  assert.equal(
+    analyticsSql(
+      'SELECT stale::text FROM ops.publication_state WHERE singleton;',
+    ),
+    'f',
+    'Publication must be fresh before stale injection',
+  );
+  let staleChanged = false;
+  try {
+    const injectedAt = Date.now();
+    staleChanged = true;
+    analyticsSql(
+      'UPDATE ops.publication_state SET stale = true WHERE singleton;',
+    );
     const deadline = Date.now() + 360000;
     let matched = false;
     do {
+      const state = await freshnessState();
+      const snapshot = logs('dagster-code');
+      inspectLogs(snapshot, staleSignal, [
+        canary,
+        staff.accessToken,
+        ctx.adminPassword,
+      ]);
+      matched =
+        freshSensorStale(state, injectedAt) &&
+        countSignals(snapshot, staleSignal) > previousStaleCount;
+      if (!matched) await delay(2000);
+    } while (!matched && Date.now() < deadline);
+    assert(
+      matched,
+      'Missing new stale-publication alert correlated to its published run',
+    );
+    console.log(
+      'PASS injected stale publication produced a fresh correlated alert',
+    );
+  } finally {
+    if (staleChanged) {
+      analyticsSql(
+        'UPDATE ops.publication_state SET stale = false WHERE singleton;',
+      );
+      assert.equal(
+        analyticsSql(
+          'SELECT stale::text FROM ops.publication_state WHERE singleton;',
+        ),
+        'f',
+        'Publication stale flag was not restored',
+      );
+    }
+  }
+  assert.equal(
+    analyticsSql(
+      "SELECT rolcanlogin FROM pg_roles WHERE rolname='analytics_publisher';",
+    ),
+    't',
+    'Publisher must initially be enabled',
+  );
+  const outageSignal = { event: 'pipeline_freshness_check_failed' };
+  const previousOutageCount = countSignals(logs('dagster-code'), outageSignal);
+  let publisherChanged = false;
+  try {
+    const injectedAt = Date.now();
+    publisherChanged = true;
+    analyticsSql(
+      "ALTER ROLE analytics_publisher NOLOGIN; SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='analytics_publisher' AND pid <> pg_backend_pid();",
+    );
+    const deadline = Date.now() + 360000;
+    let matched = false;
+    do {
+      const state = await freshnessState();
       const snapshot = logs('dagster-code');
       inspectLogs(snapshot, outageSignal, [
         canary,
         staff.accessToken,
         ctx.adminPassword,
       ]);
-      matched = countSignals(snapshot, outageSignal) > earlierOutages;
+      matched =
+        freshSensorFailure(state, injectedAt) &&
+        countSignals(snapshot, outageSignal) > previousOutageCount;
       if (!matched) await delay(2000);
     } while (!matched && Date.now() < deadline);
-    assert(matched, 'Missing pipeline freshness check failure resource log');
-    console.log(
-      'PASS analytics database outage produced freshness check failure',
+    assert(
+      matched,
+      'Missing new publisher-failure alert after independent sensor evaluation',
     );
-  });
-} finally {
-  try {
-    await run?.cleanup();
+    console.log(
+      'PASS publisher outage produced a fresh Dagster alert without stopping event storage',
+    );
   } finally {
-    await lock.close();
-    await rm(lockPath, { force: true });
+    if (publisherChanged) {
+      analyticsSql('ALTER ROLE analytics_publisher LOGIN;');
+      assert.equal(
+        analyticsSql(
+          "SELECT rolcanlogin FROM pg_roles WHERE rolname='analytics_publisher';",
+        ),
+        't',
+        'Publisher login was not restored',
+      );
+    }
   }
+} finally {
+  await releaseAfterCleanup({
+    cleanup: () => run?.cleanup(),
+    close: () => lock.close(),
+    remove: () => rm(lockPath, { force: true }),
+    launchAttempted: run?.launchAttempted ?? false,
+    launchCompleted,
+  });
 }

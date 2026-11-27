@@ -246,6 +246,9 @@ export function createRun({
 
   return {
     id,
+    get launchAttempted() {
+      return launched;
+    },
     async start() {
       if (pendingReplay) {
         gate = await createGate();
@@ -331,6 +334,7 @@ export function createRun({
           ' s',
       );
       return {
+        session: { appHostPid: session.appHostPid, cliPid: session.cliPid },
         adminPassword,
         gate,
         containers,
@@ -342,6 +346,7 @@ export function createRun({
           secret: appSecret,
         },
         docker(args, options) {
+          verifySession(sessions());
           const index = args.findIndex((value) =>
             Object.values(containers).includes(value),
           );

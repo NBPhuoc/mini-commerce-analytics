@@ -2,6 +2,7 @@
 
 import json
 import os
+from heapq import merge
 from uuid import UUID
 
 import psycopg
@@ -82,11 +83,23 @@ operational_pipeline_schedule = ScheduleDefinition(
 
 @sensor(minimum_interval_seconds=30, default_status=DefaultSensorStatus.RUNNING)
 def operational_pipeline_failure_delivery(context: SensorEvaluationContext):
-    """Replay failures in bounded pages; overlap cannot guarantee delivery of late commits."""
+    """Replay retained failures, including bounded out-of-order storage commits.
+
+    A new cursor starts at the oldest retained failure. Each overlap sweep keeps
+    its starting high-water mark and floor until all its pages have been read.
+    Its successor starts at that mark minus the overlap, so a record becoming
+    visible within the window during a sweep is revisited even behind its page
+    cursor. Delivery still depends on eventual successful ticks, retained event
+    records, and commits becoming visible within the ID window; logging and
+    cursor persistence are not atomic, so replay can produce duplicate alerts.
+    """
     try:
         state = json.loads(context.cursor) if context.cursor else {}
         high = state.get("high", 0)
-        sweep = max(state.get("sweep", 0), high - _FAILURE_OVERLAP_IDS, 0)
+        # Legacy cursors did not preserve the sweep's starting high-water mark.
+        target = state.get("sweep_target", high)
+        floor = state.get("sweep_floor", max(high - _FAILURE_OVERLAP_IDS, 0))
+        sweep = state.get("sweep", floor) if "sweep_target" in state else floor
         seen = set(state.get("seen", []))
 
         def fetch(after):
@@ -99,7 +112,7 @@ def operational_pipeline_failure_delivery(context: SensorEvaluationContext):
             ).records
 
         forward = fetch(high)
-        overlap = fetch(sweep) if high else []
+        overlap = fetch(sweep) if target else []
     except Exception:
         context.log.error(
             json.dumps(
@@ -113,7 +126,7 @@ def operational_pipeline_failure_delivery(context: SensorEvaluationContext):
         )
         return
 
-    for record in [*forward, *overlap]:
+    for record in merge(forward, overlap, key=lambda item: item.storage_id):
         if record.storage_id in seen:
             continue
         seen.add(record.storage_id)
@@ -137,17 +150,21 @@ def operational_pipeline_failure_delivery(context: SensorEvaluationContext):
             )
     if forward:
         high = forward[-1].storage_id
-    if overlap and overlap[-1].storage_id < high:
-        sweep = overlap[-1].storage_id
+    if not target or len(overlap) < _FAILURE_BATCH_SIZE or overlap[-1].storage_id >= target:
+        floor = max(target - _FAILURE_OVERLAP_IDS, 0)
+        sweep = floor
+        target = high
     else:
-        sweep = max(high - _FAILURE_OVERLAP_IDS, 0)
+        sweep = overlap[-1].storage_id
     context.update_cursor(
         json.dumps(
             {
                 "high": high,
                 "sweep": sweep,
+                "sweep_floor": floor,
+                "sweep_target": target,
                 "seen": sorted(
-                    record_id for record_id in seen if record_id > high - _FAILURE_OVERLAP_IDS
+                    record_id for record_id in seen if record_id > floor
                 ),
             }
         )

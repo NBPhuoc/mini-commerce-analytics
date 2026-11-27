@@ -29,6 +29,24 @@ export function countSignals(raw, expected) {
   return records.filter((record) => containsSignal(record, expected)).length;
 }
 
+function containsSecret(value, secrets) {
+  if (typeof value === 'string') {
+    if (secrets.some((secret) => value.includes(secret))) return true;
+    let decoded;
+    try {
+      decoded = JSON.parse(value);
+    } catch {
+      return false;
+    }
+    return containsSecret(decoded, secrets);
+  }
+  if (!value || typeof value !== 'object') return false;
+  return Object.entries(value).some(
+    ([key, item]) =>
+      containsSecret(key, secrets) || containsSecret(item, secrets),
+  );
+}
+
 export function inspectLogs(raw, expected, secrets) {
   assert.equal(typeof raw, 'string');
   assert(
@@ -46,5 +64,9 @@ export function inspectLogs(raw, expected, secrets) {
   } catch {
     throw new Error('Aspire resource logs were not JSON');
   }
+  assert(
+    !containsSecret(records, secrets),
+    'synthetic secret leaked into resource logs',
+  );
   return containsSignal(records, expected);
 }
