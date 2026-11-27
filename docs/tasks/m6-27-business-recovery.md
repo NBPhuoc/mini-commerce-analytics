@@ -47,3 +47,20 @@ Actual live restart, post-backup write preservation, authorization and
 seven-day retention proof remain unexecuted. O-11 and seven-day retention
 acceptance remain open, including the currently disabled Windows purge. This
 implementation does not close the production or release acceptance gates above.
+
+### IPC stop review · 27 November 2026
+
+At merge `1c6d88d`, the uncommitted IPC listener was reviewed but not
+validated against a live pilot. The launcher now installs the parent stop
+listener before asynchronous startup and checks cancellation between startup
+stages. An interrupted initialization is not resumable. Focused lifecycle
+tests cover cancellation before graph creation, during startup and seeding,
+and lock retention when partial cleanup cannot prove shutdown. They do not
+exercise real Docker resources, volume sealing or resume.
+
+On this workstation `node --test scripts/pilot/stop.test.mjs` passed. The
+exact pinned Python scanner image was made available locally by digest. A
+point-in-time check found no running Docker containers and no matching
+Aspire, Docker CLI or pilot Node processes; this does not guarantee exclusive
+access later. Aspire was not on the current PATH. Seven-day retention, Windows
+power-loss durability and the live restart checks above remain open.
