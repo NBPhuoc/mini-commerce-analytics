@@ -568,3 +568,31 @@ No coordinator-provided exclusive window was established. These snapshots do
 not exclude other Docker clients. The Full fixture was not launched and no
 payment, alert-delivery or cleanup result was produced. Existing resources and
 locks were not removed or adopted. NFR-06 remains open.
+
+## Coordinated single Full attempt · 28 November 2026
+
+The coordinator established an exclusive Docker/Aspire operator window; this
+is an operational assumption, not protection against non-cooperating clients.
+At `82dab2693a1f5b52354fb88c45987270038ebc31`, the worktree already had
+uncommitted evidence changes. The coordinator reported that the frozen install
+and full `pnpm build` passed at `4f9b298`, with later commits evidence-only.
+Node 24.22.3, pnpm 10.27.0, Docker server 29.8.2 and Aspire 13.6.5 matched
+the pins. The pinned Aspire directory was prepended to the Windows PATH with
+`;`. Aspire reported no sessions, Docker no running containers, and the alert
+lock was absent. Four stopped containers and ten pilot-named volumes were
+present; the process snapshot found no Aspire, Docker CLI or dotnet process.
+
+Exactly one invocation of `node tests/integration/m6-alerts/run-safe.mjs` used
+`MEC_M6_ALERT_FULL=1` and `MEC_TEST_MEMORY_STORAGE=0`. The private IPC wrapper
+reported the M3 cart/quote and order/reservation checks passed and that the
+mock-provider outage produced a correlated payment alert. It then reported
+`M6_ALERT_FAILURE {"stage":"pipeline failure","category":"assertion failed"}`,
+`M6_ALERT_CLEANUP safe`, and child exit status 1. No cause beyond that
+sanitized diagnostic is established. The overall fixture failed; no pipeline
+failure delivery or later alert checks are claimed.
+
+Postflight showed no Aspire sessions, running containers, alert lock or
+recovery-named RustFS volumes. The same four stopped container IDs and ten
+pilot-named volumes were listed; their contents were not inspected. No manual
+cleanup, retry, broad prune or Gitleaks scan was performed. NFR-06 remains open,
+including the remaining alert checks and dashboard/TLS and retention gates.
