@@ -43,8 +43,9 @@ entry durability after sudden power loss remains unproven. Windows pruning is
 disabled, so daily archives and attempt records accumulate indefinitely and
 can exhaust disk space; retained temporary hard links share archive data.
 
-Actual live restart, post-backup write preservation, authorization and
-seven-day retention proof remain unexecuted. O-11 and seven-day retention
+The later synthetic pilot restart below verifies a post-backup category write,
+limited authorization checks, public images and archive inventory. Full
+business-digest and authorization coverage, O-11 and seven-day retention
 acceptance remain open, including the currently disabled Windows purge. This
 implementation does not close the production or release acceptance gates above.
 
@@ -146,3 +147,47 @@ resume, authorization, image and archive-inventory checks remain unexecuted.
 No existing container, volume or lock was intentionally changed. This attempt
 does not establish live restart, O-11, seven-day retention, power-loss
 durability or release acceptance.
+
+### Synthetic pilot stop and resume · 27 November 2026
+
+At `b7f9ac5`, the pinned Aspire CLI reported `13.6.5+b33d222049f1ecc3bc7257ec07b622fe550b2580`.
+Docker `desktop-linux` had no running containers, Aspire reported no sessions,
+and the process snapshot showed no Docker CLI, Aspire or dotnet process. The
+digest-only Python scanner and PostgreSQL images inspected successfully. This
+was a point-in-time check under the coordinator's exclusive-operator assumption,
+not enforcement against another Docker client.
+
+A fresh `%TEMP%\mec-issue27-pilot-1e456a984770489e9ae46270ca8c5229`
+directory received a protected user/SYSTEM ACL and passed the existing
+`assertPrivateAccess` check from a temporary Node script. The earlier
+`95deae27f20941618ccbb11dcb0401f1` directory and prior resources were not
+intentionally modified.
+
+- `--init` completed the synthetic business seed and verified service metadata.
+  The IPC parent requested normal stop after the launcher reported its Admin
+  URL; the launcher exited 0 after cleanup and sealing.
+- `--resume --once` verified the retained seal, started the same pilot and
+  reported `PASS pilot archive 2026-11-27`, then exited 0 after normal cleanup
+  and sealing. The scheduler validated the archive and its inventory.
+- On another resume, the operator verified the keyed archive and its two media
+  entries, logged in as the synthetic Admin, checked unauthenticated access was
+  denied and a wrong password did not succeed, then created category
+  `8356287c-1ee9-4821-af5d-af2d8382295d` after the backup. The category was
+  readable through the authenticated Admin API. Both public product images
+  matched the archived bytes and returned `nosniff`. Normal IPC stop exited 0.
+- A final resume repeated the keyed archive, Admin authentication, denial,
+  category and two public-image byte checks on the retained dataset. Normal IPC
+  stop exited 0. At 22:37 local time, `.pilot-clean.json` and the daily archive,
+  journaled temporary link and attempt record were present; no Docker container
+  was running and Aspire reported `[]`. The pilot directory and volumes remain
+  retained.
+
+The temporary operator scripts were
+`%TEMP%\mec-issue27-acl-probe-7c5175d6.mjs`,
+`%TEMP%\mec-issue27-stop-parent-7c5175d6.mjs` and
+`%TEMP%\mec-issue27-data-parent-7c5175d6.mjs`; they contain no pilot credentials.
+This proves the specified category write survived a clean restart, not recovery
+of post-backup writes from the archive. It does not independently restore this
+archive, compare full business digests, prove all authorization roles or private
+object denial after resume, establish seven-day retention or Windows
+power-loss durability, or close production recovery and release gates.
