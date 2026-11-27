@@ -5,6 +5,7 @@ import {
   link,
   mkdtemp,
   readFile,
+  realpath,
   readdir,
   rm,
   symlink,
@@ -725,7 +726,9 @@ test(
   'Windows private archive inventory survives a supervisor restart',
   { skip: process.platform !== 'win32' },
   async (t) => {
-    const directory = await mkdtemp(join(tmpdir(), 'pilot-schedule-windows-'));
+    const directory = await mkdtemp(
+      join(await realpath(tmpdir()), 'pilot-schedule-windows-'),
+    );
     t.after(() => rm(directory, { recursive: true, force: true }));
     const sid = execFileSync(
       'powershell.exe',
@@ -737,6 +740,7 @@ test(
       ],
       { encoding: 'utf8' },
     ).trim();
+    execFileSync('icacls.exe', [directory, '/setowner', `*${sid}`]);
     execFileSync('icacls.exe', [
       directory,
       '/inheritance:r',

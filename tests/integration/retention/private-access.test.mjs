@@ -83,6 +83,7 @@ test(
     ).trim();
     const icacls = (...args) =>
       execFileSync('icacls.exe', args, { encoding: 'utf8' });
+    icacls(path, '/setowner', `*${sid}`);
     assert.throws(
       () =>
         execFileSync(

@@ -364,6 +364,7 @@ test(
       ],
       { encoding: 'utf8' },
     ).trim();
+    execFileSync('icacls.exe', [directory, '/setowner', `*${sid}`]);
     execFileSync('icacls.exe', [
       directory,
       '/inheritance:r',
@@ -427,6 +428,7 @@ test('clean state is private, single-use, and survives a separate process restar
       ],
       { encoding: 'utf8' },
     ).trim();
+    execFileSync('icacls.exe', [directory, '/setowner', `*${sid}`]);
     execFileSync('icacls.exe', [
       directory,
       '/inheritance:r',

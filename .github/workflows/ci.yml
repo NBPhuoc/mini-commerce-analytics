@@ -29,7 +29,10 @@ jobs:
       - run: pnpm test:integration
       - run: pnpm test:recovery
       - run: node --test tests/integration/aspire-recovery/archive.test.mjs
+      - name: Create dedicated pilot test worktree
+        run: git worktree add --detach "${{ runner.temp }}/pilot-test" HEAD
       - name: Isolated pilot ownership, runtime, scanner, and scheduler tests
+        working-directory: ${{ runner.temp }}/pilot-test
         run: >-
           node --test
           scripts/pilot/ownership.test.mjs
@@ -50,7 +53,10 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
+      - name: Create dedicated pilot test worktree
+        run: git worktree add --detach "${{ runner.temp }}/pilot-test" HEAD
       - name: Windows pilot ownership, scheduler, and ACL tests
+        working-directory: ${{ runner.temp }}/pilot-test
         run: >-
           node --test
           scripts/pilot/ownership.test.mjs
