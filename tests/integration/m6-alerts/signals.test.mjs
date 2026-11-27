@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { randomUUID } from 'node:crypto';
 import { containsSignal, countSignals, inspectLogs } from './signals.mjs';
 
-const secret = 'synthetic-secret-123';
+const secret = randomUUID();
 
 test('matches structured nested application logs by event and exact correlation', () => {
   const logs = JSON.stringify([{ message: JSON.stringify({ event: 'inventory.invariant_violation', sku_id: 'sku-a', correlation_id: 'run-a' }) }]);
