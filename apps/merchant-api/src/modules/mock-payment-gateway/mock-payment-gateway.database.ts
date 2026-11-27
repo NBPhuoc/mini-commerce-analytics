@@ -1,5 +1,6 @@
 import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import pg from 'pg';
+import { reportIdlePoolErrors } from '../../pool-errors.js';
 
 function runtimeUrl(): string | undefined {
   const value = process.env.MOCK_RUNTIME_DATABASE_URL;
@@ -25,6 +26,10 @@ export class MockPaymentGatewayDatabase implements OnApplicationShutdown {
         max: 5,
       })
     : null;
+
+  constructor() {
+    reportIdlePoolErrors(this.pool, 'mock_payment');
+  }
 
   async onApplicationShutdown(): Promise<void> {
     await this.pool?.end();

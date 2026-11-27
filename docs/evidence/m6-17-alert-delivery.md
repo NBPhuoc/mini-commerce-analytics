@@ -517,3 +517,21 @@ IDs remained present. Names and IDs do not establish volume contents. No
 manual cleanup, broad prune, Gitleaks scan or push was performed. The failed
 run does not prove alert delivery or comprehensive redaction; NFR-06 and the
 remaining release gates remain open.
+
+## Idle connection failure investigation
+
+The pinned `pg` 8.23.1 / `pg-pool` 3.14.0 forwards an idle client's
+`error` to its pool after removing the client. A no-Docker synthetic client
+released into a real pool and then emitted an error caused Node 24.22.3 to
+exit 1 when the pool had no error listener. The provider and merchant identity
+pools lacked listeners; the API health and analytics pools, worker pools and
+pilot diagnostics pool already had listeners.
+
+Both previously unhandled pools now emit a fixed structured
+`database.idle_client_error` record identifying only the database boundary.
+The listener does not handle active queries or alter payment recovery. The
+focused synthetic regression checks real pool eviction, active-query rejection,
+safe output and the actual API liveness route without PostgreSQL or Docker.
+This establishes a possible failure mechanism, not the cause of the earlier
+Full run. It is not evidence of real backend termination, payment recovery,
+or alert delivery; those require a separately authorized isolated run.
