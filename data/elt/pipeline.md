@@ -13,6 +13,17 @@ Set these environment variables on the Dagster process (never commit or log thei
 
 The image includes `data/dbt` and the locked `mec-elt` workspace. dbt uses a private temporary profile and target directory, and tables are retained in the analytics database. Use separate credentials and PostgreSQL databases for source and analytics. Candidate schema names are generated from random run IDs, not user SQL.
 
+Optional telemetry requires both `OTEL_EXPORTER_OTLP_ENDPOINT` (HTTP OTLP base URL)
+and `MEC_ELT_TRACING_DSN` (a separate `merchant_tracing` login with only the
+0015 function grant). Without both, no tracing connection or export is attempted.
+The dedicated connection queries at most 100 non-NULL OrderPlaced contexts in
+the actual extracted revision window, with two-second connection, statement and
+export timeouts. The span carries only the Dagster run ID and validated links;
+contexts are never part of analytics data or manifests. Tracing failures are
+ignored. Configure TLS through the normal libpq and OTLP settings; do not disable
+certificate verification. AppHost must provision the restricted role/secret and
+pass both variables to the Dagster run process.
+
 ## Boundaries and outstanding acceptance
 
 Source controls are independent totals captured by `extract_snapshot` in the same repeatable-read transaction. They are compared with the merged safe raw entities and, for orders, lines, receipts and refunds, dbt candidate model counts and applicable sums. The three published marts are materialized tables. Historical names come from the immutable order-line snapshot, and receipt order IDs come from migration 0012. The published cursor is the publication pointer and changes only within the successful publication transaction. Failed runs retain the prior pointer and mark it stale.

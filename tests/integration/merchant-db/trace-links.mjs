@@ -135,12 +135,18 @@ try {
       )
     ).rows;
   assert.deepEqual(await links(1, 3, 100), [
-    { revision: '2', traceparent: null },
     { revision: '3', traceparent: trace },
   ]);
   assert.deepEqual(await links(0, 4, 1), [
     { revision: '1', traceparent: trace },
   ]);
+  assert.deepEqual(await links(1, 3, 1), [
+    { revision: '3', traceparent: trace },
+  ]);
+  assert.equal(
+    (await admin.query('SELECT traceparent FROM merchant.business_events WHERE order_id = $1', [ids[1]])).rows[0].traceparent,
+    null,
+  );
   assert.deepEqual(await links(3, 4, 100), []);
   for (const args of [
     [-1, 3, 1],

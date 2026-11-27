@@ -14,6 +14,7 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg.types.json import Jsonb
 
 from mec_elt.extract import DAILY_METRICS, PROJECTIONS, extract_snapshot
+from mec_elt.tracing import emit_snapshot_span
 from mec_elt.publication import ControlComparison, ensure_publication_schema, publication_lease, publish
 
 VIEWS = {name: name for name in (
@@ -168,6 +169,7 @@ def run_pipeline(*, full_refresh: bool = False, dagster_run_id: str | None = Non
                 since = current[1] if previous else None
                 with psycopg.connect(source_dsn) as source:
                     snapshot = extract_snapshot(source, customer_hmac_key=secret, since_revision=since)
+                emit_snapshot_span(snapshot, dagster_run_id)
                 with psycopg.connect(dbt_dsn, autocommit=True) as db:
                     with db.transaction():
                         _create_raw(db, schema, previous, snapshot, current[0] if current else None)
