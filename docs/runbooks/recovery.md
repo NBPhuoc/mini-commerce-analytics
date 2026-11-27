@@ -125,10 +125,11 @@ after all pilot processes have exited and these checks are complete; removing
 them does not resolve marker uncertainty or make `--init` or `--resume` safe.
 
 The read-only volume seal scanner requires the pinned Docker image
-`python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`
+`python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`
 to be present locally; the launcher does not pull it automatically. Provision
-that exact image before starting the pilot, so sealing and resume verification
-can run. The pinned PostgreSQL image is also required locally for resume and
+and inspect that exact digest-only reference before starting the pilot. A tag
+alone or a tag-plus-digest lookup does not establish that this reference is
+available. The pinned PostgreSQL image is also required locally for resume and
 sealing. Missing images fail closed; preserve the pilot state and volumes.
 
 The older `--archive-parent ... --once` interface is no longer supported. For a

@@ -60,9 +60,9 @@ test('pilot scanner requires its exact pinned image locally', () => {
     }),
   );
   assert.equal(inspected, pilotSealImage);
-  assert.match(
+  assert.equal(
     inspected,
-    /^python:3\.12\.16-slim-bookworm@sha256:[a-f0-9]{64}$/u,
+    'python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64',
   );
   assert.throws(
     () => requirePilotScannerImage(() => false),
@@ -522,8 +522,7 @@ test(
       process.env.MEC_PILOT_SEAL_DOCKER_TEST !== '1',
   },
   async (t) => {
-    const image =
-      'python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64';
+    const image = pilotSealImage;
     const owner = randomBytes(16).toString('hex');
     const names = Object.fromEntries(
       Object.keys(volumes).map((role) => [
