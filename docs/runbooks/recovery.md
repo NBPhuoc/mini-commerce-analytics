@@ -68,9 +68,9 @@ worker, disabled purge, repeated failures or sustained backlog can leave rows
 older than 30 days indefinitely: there is no hard maximum retention age.
 
 The isolated runner accepts `--isolated-pilot --archive-parent <absolute-path>`
-and optionally `--once`; it requires `MEC_PILOT_ADMIN_PASSWORD` in the
-environment. Run `pnpm test:pilot:diagnostics` after building to exercise the
-isolated PostgreSQL sink and purge.
+and optionally `--once`; it requires both `MEC_PILOT_ADMIN_PASSWORD` and
+`MEC_CUSTOMER_HMAC_KEY` in the environment. Run `pnpm test:pilot:diagnostics`
+after building to exercise the isolated PostgreSQL sink and purge.
 
 New OLTP archives exclude the diagnostic table's rows, while retaining its
 schema and all business records. Previously created archives may still contain
@@ -83,11 +83,68 @@ The recovery launcher creates a fresh isolated graph and removes its owned
 PostgreSQL volumes, including the diagnostic rows, on cleanup. New archives
 exclude those rows, so neither a later launcher run nor an archive restore
 recovers them. The sink persists across API/worker restarts only while the same
-database remains available; this is not evidence of safe normal restart or
-restore of pilot diagnostics. Live Aspire Full startup and scheduled purge
-remain unverified.
+database remains available; cross-launch persistence and restore remain open
+pending #42. Live Aspire Full startup and scheduled purge remain unverified.
 
 O-11 remains open: API stderr, inventory alerts, worker, Dagster, Aspire,
 container and OS logs, and OTLP destinations need independent redaction,
 access controls and retention. The database purge does not control these sinks,
 PostgreSQL WAL, backups, replicas, or physical storage reclamation.
+
+## Isolated pilot archive and independent restore
+
+This is a synthetic fixture, not a production backup service. Use a dedicated
+worktree, the pinned tools, Docker Linux containers, sufficient disk space and
+no active AppHost in that worktree. Install with `pnpm install --offline
+--frozen-lockfile`, restore the AppHost and build as above. Create a new private
+absolute archive-parent directory outside the repository. Generate separate
+32-byte random lowercase-hex values as `MEC_PILOT_ADMIN_PASSWORD` and
+`MEC_CUSTOMER_HMAC_KEY`. Protect the customer key outside the archive and
+provide the identical key to both commands; never print or commit either value.
+If the source key is lost or changed, pseudonym continuity is lost and a full
+analytics rebuild is required; this verifier does not perform that rebuild.
+
+The launcher refuses an unverified or non-private archive parent before it
+creates a child. On Linux, the parent must be owned by the effective user with
+no group or other permissions (`0700` is suitable). On Windows, disable ACL
+inheritance on the parent and grant access only to the current user and SYSTEM;
+the owner must be the current user. The current user needs an allow entry that
+inherits to both files and directories without the no-propagate flag. The check
+examines inherited and inherit-only allow entries as well as explicit entries,
+and refuses unsupported ACL entries. Provision and inspect the directory yourself; the launcher never
+changes its ACL. Linux and Windows are supported; other platforms fail closed.
+Restore also checks the archive's immediate directory and file without changing
+their permissions. Ensure the complete path and its ancestors are controlled by
+the operator, and keep permissions unchanged throughout the run: checks are
+point-in-time and cannot prevent privileged access or concurrent ACL/path
+replacement. Checksums do not authenticate an archive.
+Then run:
+
+```sh
+node scripts/pilot/run.mjs --isolated-pilot --archive-parent <absolute-new-directory> --once
+node scripts/pilot/verify-restore.mjs --isolated-fixture --archive <absolute-daily-archive>
+```
+
+The first command creates an owned child directory, seeds a synthetic Full
+graph, captures all catalog image objects with the database and metadata dumps
+after quiescing its writers, verifies the archive, resumes and cleans up its
+own graph. The second validates checksums before starting a fresh owned graph,
+stops and drains its API, worker, Dagster and Metabase during database and
+object restore, then resumes them before checks. It verifies role/marker
+isolation and service metadata, checks every image in private storage, and
+expects public bytes only for eligible active catalog entries. The operator must
+ensure the supplied key is the source key; the archive does not authenticate it.
+It does not verify a business snapshot, pending callback replay, analytics
+reconciliation or a Metabase login. Keep the archive restricted; checksums
+detect corruption, not malicious substitution.
+
+Without `--once`, the process supervises a UTC daily schedule and reports
+failures to stderr; monitor it and alert on failure. Each invocation creates a
+new child and a fresh synthetic graph. Restart does **not** resume the prior
+graph or archive directory, so this launcher does not establish continuous
+seven-day retention across process restarts. It is not an OS scheduled task.
+Inspect an owned `.pilot-lock` and partial archive before any manual recovery;
+never remove locks or resources belonging to another run. A supervisor exit
+cleans up its fixture; preserve the archive separately. See
+[pilot evidence](../evidence/m6-retention.md#isolated-persistent-pilot) for the
+executed scope and remaining acceptance gaps.

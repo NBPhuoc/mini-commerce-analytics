@@ -13,4 +13,110 @@ node tests/integration/retention/daily-retention.mjs
 
 The integration run completed ten virtual daily runs and retained seven archives (`2026-11-04` through `2026-11-10`). Both tests passed. They cover the exact age boundary, duplicate daily-run rejection, corrupt/foreign/symlink/unowned-entry refusal, and an independent protected file remaining unchanged. Each fixture uses a process-scoped ownership marker and removes its own files without recursive deletion.
 
-The pilot scheduler, coordinated writers and 30-day diagnostic retention remain open. The [separate recovery run](m6.md#measured-business-recovery) covers the actual database and object archives, migration upgrade/restore and protected roles.
+The virtual exercise did not establish pilot scheduling, coordinated writers or 30-day diagnostic retention. The [separate recovery run](m6.md#measured-business-recovery) covers actual database and object archives, migration upgrade/restore and protected roles.
+
+## Isolated persistent pilot
+
+On 27 November 2026, source `34a8708c873fbcdbcdd886b0cba7ff9db67cc65f`
+ran `node scripts/pilot/run.mjs --isolated-pilot --archive-parent
+<new-absolute-temp-directory> --once` in a dedicated Windows worktree. Node
+24.22.3, pnpm 10.27.0, Aspire 13.6.5 and Docker 29.8.2 were used with offline
+pnpm dependencies and the locked images. The Full recovery profile used
+disk-backed Docker volumes, not the memory-storage profile. The process-only
+Admin secret was generated randomly and not recorded. No OS task was created.
+Full readiness took 115.7 seconds; the run completed in 380.67 seconds,
+including seeding, capture and cleanup.
+
+The live fixture completed prepaid checkout, delivery and same-cutoff BI
+checks, then uploaded a second product image. Coordinated capture wrote
+`daily-2026-11-27.archive`, with manifest timestamp
+`2026-11-27T10:35:24.594Z`. The archive reader validated the manifest and
+individual checksums for OLTP, analytics, Dagster, Metabase, private marker and
+both product images. A separate, newly started Full graph restored that exact
+archive. Its PostgreSQL role and marker checks covered both OLTP schemas and
+the analytics database; the restored Dagster run was successful, the Metabase
+collection was present, and the two catalog entries matched the archived
+inventory and bytes via private RustFS and the public Storefront. This
+independent graph reached readiness in 67.2 seconds. The graph and its owned
+resources were cleaned up; the archive remains outside Git.
+
+The independent verification uses the archive helpers and is available as
+`scripts/pilot/verify-restore.mjs`; see the [runbook](../runbooks/recovery.md).
+An earlier verification attempt restored the data but its public-image helper
+import required a live fixture environment; the independent verifier instead
+queries the restored catalog and reads the image route without seeding data.
+The focused archive and scheduler tests passed 15, with one Windows symlink
+case skipped for missing privileges. The virtual scheduler test covers same-day
+restart and the seven-day boundary; it does not prove seven calendar days of
+live backups.
+
+The original independent restore left the merchant API and worker running while
+restoring and used a newly generated customer HMAC key. It demonstrates the
+reported marker, metadata and image observations only, not coordinated target
+restore or analytics pseudonym continuity. Changing or losing the source key
+requires a full analytics rebuild; that rebuild was not performed. The updated
+verifier requires the operator to provide the same protected source key and
+quiesces target writers. The subsequent run below exercised those changes.
+
+### Coordinated pilot and independent restore repeat
+
+On 27 November 2026, source commit
+`b06e5b45d351b28cdb61ae9a5c2b1db1251430fb` ran in this dedicated worktree.
+Node 24.22.3, pnpm 10.27.0, Aspire CLI 13.6.5 and Docker Server 29.8.2 were
+used. The default Aspire CLI was 17.0.0; 13.6.5 was installed separately in a
+new temporary tool directory and placed first in the process PATH. Aspire
+reported no active sessions before the run. Other Docker containers were left
+alone. The Full profile used persistent storage, not memory storage.
+
+The operator generated separate random 32-byte hexadecimal Admin and customer
+HMAC secrets in the parent process environment. The same HMAC key was supplied
+to both commands; neither secret was printed or committed. A new archive parent
+outside Git was used, not the prior archive:
+
+```sh
+node scripts/pilot/run.mjs --isolated-pilot --archive-parent <new-absolute-temp-directory> --once
+node scripts/pilot/verify-restore.mjs --isolated-fixture --archive <new-daily-archive>
+```
+
+Both commands passed. Full readiness was 76.5 seconds for the pilot and 73.8
+seconds for the independent restore; combined elapsed time including fixture
+work and cleanup was 466.42 seconds. The pilot passed prepaid checkout, delivery
+and same-cutoff BI before capture. The archive manifest records
+`2026-11-27T11:02:02.254Z`, the source commit above and two catalog images.
+The restore verified both OLTP schemas, analytics, Dagster run metadata,
+Metabase collection metadata, the private marker and both catalog images.
+The verifier checks private image bytes and checks public bytes only when an
+image is eligible for publication.
+
+Both capture and restore completed the shared quiescence controller: it
+verifies owned resources, stops the API, worker, Dagster and Metabase, checks
+both PostgreSQL servers for zero other client backends before and after the
+operation, then resumes resources and checks readiness. This establishes the
+fixture checks, not independent observation of every possible external writer.
+Afterward Aspire reported no sessions and Docker listed no recovery-labelled
+containers or `mec-rustfs-recovery-` volumes. Unrelated containers continued
+independently. The new synthetic archive remains outside Git; the temporary
+pinned CLI installation remains. The generated HMAC key existed only in the
+finished process and was not retained: this archive cannot establish future
+pseudonym continuity without that key or an analytics rebuild.
+
+The first launch attempt stopped before creating an archive or graph because
+Windows PowerShell lacked the newer static random-byte API; the repeat used
+`RandomNumberGenerator.Create()` instead. The newly created archive parent
+initially inherited additional local group access. After the run, its ACL was
+restricted to the current account and SYSTEM; `icacls` confirmed that the
+archive inherited those permissions. The archive was synthetic, but it was not
+restricted to those principals throughout the run. The focused command
+`node --test tests/integration/retention/pilot-schedule.test.mjs
+tests/integration/aspire-recovery/archive.test.mjs
+tests/integration/aspire-recovery/quiescence.test.mjs` passed 19 tests, with
+one Windows symlink privilege skip. The fixture emitted a Dagster supersession
+warning; it did not prevent the run.
+
+This is not a timed incident drill: no incident onset, verified business
+readiness, measured pilot RPO/RTO, pending provider replay, post-restore BI
+reconciliation, Metabase login or owner sign-off was established here. The
+launcher creates a new directory and fresh graph on every process start, so
+supervisor restart does not retain a continuous pilot dataset or inventory.
+Seven-day operation across real restarts, 30-day diagnostic purge and NFR-04 /
+AX-08 acceptance remain open.
