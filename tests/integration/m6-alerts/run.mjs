@@ -6,7 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { relative, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createRun } from '../aspire-recovery/runtime.mjs';
-import { hasNewSignal, inspectLogs, signalIdentities } from './signals.mjs';
+import {
+  assertNoSecretsInOutput,
+  hasNewSignal,
+  inspectLogs,
+  signalIdentities,
+} from './signals.mjs';
 import {
   freshSensorFailure,
   freshSensorStale,
@@ -93,6 +98,8 @@ try {
     stockRoute,
     call,
   } = await import('../m3-live/cart-quote.mjs');
+  const guestCartToken = /^guestCart=([^;]+)$/u.exec(cookie)?.[1];
+  assert(guestCartToken, 'Expected the guest-cart cookie value');
   const sql = (input) => {
     authorize();
     return ctx.docker(
@@ -168,6 +175,7 @@ try {
     do {
       matched = inspectLogs(logs('merchant-api'), paymentSignal, [
         cookie,
+        guestCartToken,
         credentials.password,
         customer.accessToken,
         staff.accessToken,
@@ -208,13 +216,12 @@ try {
     ].join('\n');
     const output = ctx.docker(
       ['exec', '-i', ctx.containers.dagsterCode, 'python', '-'],
-      { input: source },
+      { input: source, captureOutput: true },
     );
-    assert(
-      !output.includes(canary),
-      'Pipeline failure exposed its synthetic marker',
-    );
-    const runId = output.match(/^M6_ALERT_RUN_ID=([0-9a-f-]{36})$/mu)?.[1];
+    assertNoSecretsInOutput(output, [canary]);
+    const runId = output.stdout.match(
+      /^M6_ALERT_RUN_ID=([0-9a-f-]{36})$/mu,
+    )?.[1];
     assert(runId, 'Dagster failure fixture did not return a safe run ID');
     return runId;
   }

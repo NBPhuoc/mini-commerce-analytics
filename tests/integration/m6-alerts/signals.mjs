@@ -79,6 +79,24 @@ function containsSecret(value, secrets) {
   );
 }
 
+export function assertNoSecretsInOutput({ stdout, stderr }, secrets) {
+  assert(
+    typeof stdout === 'string' && typeof stderr === 'string',
+    'captured command output must include stdout and stderr',
+  );
+  assert(
+    secrets.length > 0 &&
+      secrets.every(
+        (secret) => typeof secret === 'string' && secret.length >= 8,
+      ),
+    'synthetic redaction canaries required',
+  );
+  assert(
+    !containsSecret([stdout, stderr], secrets),
+    'synthetic secret leaked into command output',
+  );
+}
+
 export function inspectLogs(raw, expected, secrets) {
   assert.equal(typeof raw, 'string');
   assert(

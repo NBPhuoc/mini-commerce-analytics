@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import {
+  assertNoSecretsInOutput,
   containsSignal,
   hasNewSignal,
   inspectLogs,
@@ -15,6 +16,35 @@ import {
 } from './ownership.mjs';
 
 const secret = randomUUID();
+
+test('detects a bare guest-cart token independently of its cookie name', () => {
+  const cookie = `guestCart=${secret}`;
+  const logs = JSON.stringify([{ event: 'x', message: secret }]);
+  assert.equal(inspectLogs(logs, { event: 'x' }, [cookie]), true);
+  assert.throws(
+    () => inspectLogs(logs, { event: 'x' }, [cookie, secret]),
+    /leaked/,
+  );
+});
+
+test('checks stdout and stderr without exposing a leaked canary', () => {
+  for (const output of [
+    { stdout: `RuntimeError: ${secret}`, stderr: 'safe error output' },
+    { stdout: 'safe output', stderr: `RuntimeError: ${secret}` },
+  ]) {
+    assert.throws(
+      () => assertNoSecretsInOutput(output, [secret]),
+      (error) =>
+        /leaked/.test(error.message) && !error.message.includes(secret),
+    );
+  }
+  assert.doesNotThrow(() =>
+    assertNoSecretsInOutput(
+      { stdout: 'safe output', stderr: 'safe error output' },
+      [secret],
+    ),
+  );
+});
 
 test('matches structured nested application logs by event and exact correlation', () => {
   const logs = JSON.stringify([

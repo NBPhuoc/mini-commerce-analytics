@@ -359,7 +359,13 @@ export function createRun({
             'restricted fixture Docker exec required',
           );
           authorize(args[index]);
-          return docker(args, options);
+          if (!options?.captureOutput) return docker(args, options);
+          const captured = execute('docker', args, options);
+          assert.equal(captured.status, 0, 'Docker exec failed');
+          return {
+            stdout: captured.stdout ?? '',
+            stderr: captured.stderr ?? '',
+          };
         },
         async withAnalyticsPaused(action) {
           const containerId = containers.analytics;
