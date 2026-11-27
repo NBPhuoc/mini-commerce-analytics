@@ -22,7 +22,7 @@ The API identity controller accepts only configured `STOREFRONT_ORIGIN` and `ADM
 
 ## Browser-proxy route inventory
 
-The proxy allows only the method/path entries in `browser-proxy.ts`; it matches the exact pathname and forwards query strings only for an allowed route. The proxy is routing, not authorization: Merchant API session, ownership, role and permission checks remain authoritative on every protected operation.
+The proxy allows only the method/path entries in `browser-proxy.ts`; it matches the pathname parsed by `URL` and forwards query strings only for an allowed route. URL parsing normalizes dot segments before matching, while encoded separators are not decoded into path separators by this matcher. The proxy is routing, not authorization: Merchant API session, ownership, role and permission checks remain authoritative on every protected operation.
 
 | Exposed method/path family                                                                                                                                                                                                                                                                                               | Upstream authority / exception                                                                                                                                                                                         |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -55,7 +55,7 @@ The test registers one synthetic Customer and logs in as that Customer and the s
 
 Run `pnpm test:m6:proxy` from the repository root. The isolated Aspire suite supplies short-lived credentials and checks both browser origins. The test checks that error bodies omit supplied credentials and issued tokens. Its launcher independently checks captured Storefront, Admin and Merchant API logs for the fixture key and Admin password. `tests/integration/m1-browser-proxy/run.mjs` checks the upstream request count for denied routes on the same proxy handler.
 
-This check covers the local Storefront and Admin proxies and their shared Merchant API. TLS, external ingress and public deployment remain outside this fixture.
+These checks cover local loopback Storefront and Admin proxies and their shared Merchant API, not a representative deployment. #26 remains open: an authorized owner must provide and verify the actual ingress topology and configuration, TLS, route and authentication boundaries, and sanitized deployed logs/error responses, then decide acceptance. Selected synthetic values absent from local captured logs do not establish deployed end-to-end redaction. The owner release decision remains separate; this issue does not authorize public deployment.
 
 ## Observed result
 
