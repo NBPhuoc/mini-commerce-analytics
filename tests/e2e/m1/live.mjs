@@ -7,6 +7,7 @@ import {
   withJourneyDiagnostics,
 } from './journey-diagnostics.mjs';
 import { adminKeyboardLogin } from './admin-keyboard-login.mjs';
+import { expireOwnedSession, sessionClaims } from './session-expiry.mjs';
 
 function sandboxOrigin(name) {
   const value = new URL(process.env[name]);
@@ -160,6 +161,62 @@ await withJourneyDiagnostics(async (stage) => {
   const browser = await chromium.launch({ headless: true });
   let journeyFailed = false;
   try {
+    stage('session-expiry-registration');
+    const expiryShopper = await browser.newPage({
+      viewport: { width: 360, height: 800 },
+    });
+    const expiryEmail = 'm1-expiry-' + suffix + '@example.test';
+    await expiryShopper.goto(shop);
+    await expiryShopper.getByRole('button', { name: 'Tạo tài khoản' }).click();
+    await expiryShopper.getByLabel('Tên hiển thị').fill('Khách thử hết hạn');
+    await expiryShopper.getByLabel('Email').fill(expiryEmail);
+    await expiryShopper.getByLabel('Mật khẩu').fill(password);
+    const expiryRegistered = responseTo(
+      expiryShopper,
+      '/auth/register',
+      'POST',
+    );
+    await expiryShopper
+      .getByRole('button', { name: 'Đăng ký', exact: true })
+      .click();
+    const expirySession = await expectResponse(
+      await expiryRegistered,
+      201,
+      'Expiry registration',
+    );
+    await expiryShopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();
+    sessionClaims(expirySession);
+    stage('session-expiry-mutation');
+    expireOwnedSession(expirySession);
+    sessionClaims(expirySession);
+    stage('session-expiry-denial');
+    const expiredRequest = responseTo(expiryShopper, '/me', 'PATCH');
+    const expiredRefresh = responseTo(expiryShopper, '/auth/refresh', 'POST');
+    await expiryShopper.getByRole('button', { name: 'Lưu hồ sơ' }).click();
+    assert.equal(
+      (await expiredRequest).status(),
+      401,
+      'Expired protected request',
+    );
+    assert.equal((await expiredRefresh).status(), 401, 'Expired refresh');
+    await expiryShopper.getByRole('status').waitFor();
+    await expiryShopper
+      .getByRole('heading', { name: 'Đăng nhập', exact: true })
+      .waitFor();
+    stage('session-expiry-retry');
+    await expiryShopper.getByLabel('Email').fill(expiryEmail);
+    await expiryShopper.getByLabel('Mật khẩu').fill(password);
+    const retry = responseTo(expiryShopper, '/auth/login', 'POST');
+    await expiryShopper
+      .getByRole('button', { name: 'Đăng nhập', exact: true })
+      .click();
+    await expectResponse(await retry, 200, 'Expiry sign-in retry');
+    await expiryShopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();
+    await expiryShopper.close();
+    console.log(
+      'PASS Chromium: expired session denial, refresh and sign-in retry',
+    );
+
     stage('storefront-registration');
     const shopper = await browser.newPage({
       viewport: { width: 360, height: 800 },

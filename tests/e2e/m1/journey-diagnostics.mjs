@@ -2,6 +2,10 @@ import { AssertionError } from 'node:assert';
 
 const stages = new Set([
   'setup',
+  'session-expiry-registration',
+  'session-expiry-mutation',
+  'session-expiry-denial',
+  'session-expiry-retry',
   'storefront-registration',
   'storefront-profile-address',
   'proxy-permissions',
