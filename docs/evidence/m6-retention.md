@@ -171,3 +171,36 @@ creating a pilot directory or launching a graph. No initialization, backup,
 write, seal, resume, authorization or object-byte verification was performed.
 No Docker resources were removed or pruned. Live restart, O-11, seven-day
 retention and sudden power-loss durability remain unverified.
+
+### Normal-stop/resume retry: scanner disappeared during preflight
+
+On 27 November 2026, source
+`e5d3e53691fca66c829d897f6f6e50cd50775348` ran in the dedicated Windows
+worktree. The lead accepted an isolated-operator window on the assumption that
+no other Docker client intervenes; point-in-time checks do not guarantee future
+exclusivity. `docker ps --format '{{.ID}} {{.Names}}'` showed no running
+containers and the Windows process check found no `docker` or `aspire`
+processes. Node was 24.22.3, pnpm 10.27.0 and Docker client/server were
+29.8.2. Aspire 13.6.5 reported `[]` from `aspire ps --format Json
+--non-interactive --nologo`, and `aspire restore --apphost
+infra/apphost/apphost.mts --non-interactive --nologo` succeeded.
+
+The initial `docker image inspect` of
+`python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`
+returned the pinned digest. A new empty directory outside Git was created with
+inheritance disabled and access restricted to the current account and SYSTEM.
+The pinned CLI executable was placed first on the launcher's PATH. The command
+`node scripts/pilot/run.mjs --isolated-pilot --pilot-directory <private-directory> --init`
+exited 1 at `preflightPilotScanner`: the pinned scanner image was not present.
+A subsequent `docker image inspect` returned `No such image`; the Docker
+context was `desktop-linux`. The cause of its disappearance was not established.
+Because the observed environment changed unexpectedly, the attempt was aborted
+rather than pulling an image or proceeding under an uncertain operator window.
+
+The pilot directory remained empty and the worktree recovery lock was absent.
+No pilot credentials, owned volumes, graph or archive were created. A bounded
+attempt to read Docker image events timed out without an observation explaining
+the change. No resources were removed or pruned. Backup, post-backup business
+write, normal stop, seal, resume, authorization and object-byte comparison were
+not performed. Live continuity, seven-day retention, O-11 and power-loss
+durability remain open.
