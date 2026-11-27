@@ -10,7 +10,7 @@ FR-01,FR-01.D,S12,ADR-02,T22,M1,integration,,planned,,
 FR-01,FR-01.D,S12,ADR-02,T25,M1,integration,,planned,,
 FR-01,FR-01.D,S12,ADR-02,T57,M1,integration,,planned,,
 FR-01,FR-01.E,S12,ADR-02,T57,M1,integration,,planned,,
-FR-01,FR-01.E,S12,ADR-02,T59,M1,integration,,planned,,
+FR-01,FR-01.E,S12,ADR-02,T59,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Known and unknown reset responses matched. Mailpit delivered one single-use link absent from captured API output.
 FR-02,FR-02.A,S12,ADR-02,T02,M1,integration,,planned,,
 FR-02,FR-02.A,S12,ADR-02,T30,M1,integration,,planned,,
 FR-02,FR-02.A,S12,ADR-02,T56,M1,integration,,planned,,

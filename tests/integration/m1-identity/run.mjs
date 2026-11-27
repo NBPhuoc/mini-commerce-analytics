@@ -44,20 +44,20 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let app;
 let admin;
 let apiOutput = '';
-let originalStdoutWrite;
-let originalStderrWrite;
+const originalStdoutWrite = process.stdout.write;
+const originalStderrWrite = process.stderr.write;
 let pgStarted = false;
 let redisStarted = false;
 let mailpitStarted = false;
-let captureApiOutput = false;
-const captureWrite = (original) => function (chunk, ...args) {
-  if (captureApiOutput) apiOutput += chunk.toString();
-  return original.call(this, chunk, ...args);
-};
+function captureWrite(chunk, ...args) {
+  apiOutput += chunk.toString();
+  const callback = args.at(-1);
+  if (typeof callback === 'function') queueMicrotask(callback);
+  return true;
+}
 const restoreOutputCapture = () => {
-  captureApiOutput = false;
-  if (originalStdoutWrite) process.stdout.write = originalStdoutWrite;
-  if (originalStderrWrite) process.stderr.write = originalStderrWrite;
+  process.stdout.write = originalStdoutWrite;
+  process.stderr.write = originalStderrWrite;
 };
 try {
   for (const [name, image, ports] of [
@@ -131,11 +131,8 @@ try {
     await import('../../../apps/merchant-api/dist/modules/identity/identity.module.js');
   class IsolatedIdentityTestModule {}
   Module({ imports: [IdentityModule] })(IsolatedIdentityTestModule);
-  originalStdoutWrite = process.stdout.write;
-  originalStderrWrite = process.stderr.write;
-  process.stdout.write = captureWrite(originalStdoutWrite);
-  process.stderr.write = captureWrite(originalStderrWrite);
-  captureApiOutput = true;
+  process.stdout.write = captureWrite;
+  process.stderr.write = captureWrite;
   app = await NestFactory.create(IsolatedIdentityTestModule, { logger: true });
   await app.listen(0, '127.0.0.1');
   const base = await app.getUrl();
@@ -414,6 +411,7 @@ try {
     [registerJson.profile.id],
   );
   assert.ok(sensitive.rows[0].password_hash.startsWith('$argon2id$'));
+  restoreOutputCapture();
   console.log(
     'M1 identity integration passed: register/login, fixed-window Redis limits, scoped cookies/CSRF, rotation/reuse revocation, logout, generic reset, Mailpit delivery, single use, whole-account revoke, audit and journal.',
   );
