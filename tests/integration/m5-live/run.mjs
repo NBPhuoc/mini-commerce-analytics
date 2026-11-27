@@ -68,12 +68,16 @@ function runPipeline({ brokenDependency, fullRefresh = false } = {}) {
   ];
   return new Promise((resolve, reject) => {
     const job = spawn('docker', args, {
-      stdio: broken ? ['ignore', 'ignore', 'pipe'] : 'inherit',
+      stdio: broken ? ['ignore', 'pipe', 'pipe'] : 'inherit',
       windowsHide: true,
     });
-    let diagnostics = '';
+    let stdout = '';
+    let stderr = '';
+    job.stdout?.setEncoding('utf8').on('data', (chunk) => {
+      stdout = (stdout + chunk).slice(-262_144);
+    });
     job.stderr?.setEncoding('utf8').on('data', (chunk) => {
-      diagnostics = (diagnostics + chunk).slice(-262_144);
+      stderr = (stderr + chunk).slice(-262_144);
     });
     const timeout = setTimeout(() => job.kill(), 80_000);
     job.once('error', (error) => {
@@ -82,14 +86,13 @@ function runPipeline({ brokenDependency, fullRefresh = false } = {}) {
     });
     job.once('close', (code) => {
       clearTimeout(timeout);
-      if (
-        broken &&
-        (!diagnostics.includes('"event": "pipeline_failure"') ||
-          diagnostics.includes('127.0.0.1:1/fixture'))
-      ) {
+      const diagnostics = stdout + '\n' + stderr;
+      const failureSignal = diagnostics.includes('"event": "pipeline_failure"');
+      const fixtureLeaked = diagnostics.includes('127.0.0.1:1/fixture');
+      if (broken && (!failureSignal || fixtureLeaked)) {
         reject(
           new Error(
-            'Dagster did not emit a redacted operational failure signal',
+            `Dagster diagnostics for ${brokenDependency} (exit ${code}, signal ${failureSignal}, connection exposed ${fixtureLeaked})`,
           ),
         );
         return;
