@@ -86,8 +86,10 @@ async function drill(path, business) {
         if (business) {
           const metadata = await catalogProductMedia(from);
           assert(
-            metadata.some((media) => media.objectKey === fixtureMedia.objectKey),
-            'the seeded checkout image is present in merchant catalog metadata',
+            fixtureMedia.every((expected) =>
+              metadata.some((media) => media.objectKey === expected.objectKey),
+            ),
+            'both checkout images are present in merchant catalog metadata',
           );
           for (const media of metadata)
             productMedia.push(await backupProductMedia(from, media));
@@ -126,13 +128,16 @@ async function drill(path, business) {
     await verifyFreshPostgres(to, backup.marker);
     await verifyFreshStorage(to, backup.marker);
     const archivedMedia = archiveMedia(backup);
-    for (const media of archivedMedia)
-      await verifyFreshProductMedia(to, media);
-    if (business)
-      assert(
-        archivedMedia.some((media) => media.objectKey === fixtureMedia.objectKey),
-        'archive retains the seeded checkout image',
-      );
+    for (const media of archivedMedia) await verifyFreshProductMedia(to, media);
+    const checkoutMedia = business
+      ? fixtureMedia.map((expected) => {
+          const archived = archivedMedia.find(
+            (media) => media.objectKey === expected.objectKey,
+          );
+          assert(archived, 'archive retains each checkout image');
+          return archived;
+        })
+      : [];
     await verifyFreshServices(to, backup.serviceEvidence);
     await to.restoreWithServicesStopped(() =>
       restorePostgres(to, backup.files),
@@ -144,11 +149,10 @@ async function drill(path, business) {
     for (const media of archivedMedia)
       await verifyProductMediaStorage(to, media);
     if (business) {
-      const checkoutMedia = archivedMedia.find(
-        (media) => media.objectKey === fixtureMedia.objectKey,
+      for (const media of checkoutMedia) await verifyProductMedia(to, media);
+      console.log(
+        'PASS restored both private and public product images byte for byte',
       );
-      await verifyProductMedia(to, checkoutMedia);
-      console.log('PASS restored exact private and public product image bytes');
     }
     await verifyOldStorageSecretDenied(to, backup.marker, from.s3.secret);
     await verifyServices(to, backup.serviceEvidence, operatorPassword);
@@ -198,10 +202,8 @@ async function drill(path, business) {
       await verifyStorage(reverted, backup.marker, backup.files.object);
       for (const media of archivedMedia)
         await verifyProductMediaStorage(reverted, media);
-      const checkoutMedia = archivedMedia.find(
-        (media) => media.objectKey === fixtureMedia.objectKey,
-      );
-      await verifyProductMedia(reverted, checkoutMedia);
+      for (const media of checkoutMedia)
+        await verifyProductMedia(reverted, media);
       await verifyServices(reverted, backup.serviceEvidence, operatorPassword);
       assert.deepEqual(await businessSnapshot(reverted), expectedBusiness);
       await verifyPendingPayment(reverted, pending);

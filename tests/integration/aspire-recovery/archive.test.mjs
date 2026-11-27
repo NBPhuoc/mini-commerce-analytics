@@ -64,10 +64,7 @@ test('archives all catalog media, including an empty catalog, independently', as
 });
 
 test('retains the legacy single-media archive shape and refuses duplicate or corrupt media', async () => {
-  const image = media(
-    productA,
-    '20000000-0000-4000-8000-000000000001',
-  );
+  const image = media(productA, '20000000-0000-4000-8000-000000000001');
   const legacyPath = join(folder, 'legacy-single-media.json');
   await writeArchive(legacyPath, { ...source(), productMedia: image });
   assert.deepEqual((await readArchive(legacyPath)).productMedia, image);
@@ -103,7 +100,6 @@ test('retains the legacy single-media archive shape and refuses duplicate or cor
   });
 });
 
-
 test('writes exclusively and restores exactly the five verified binary payloads', async () => {
   const path = join(folder, 'backup.json');
   const original = source();
@@ -123,10 +119,7 @@ test('writes exclusively and restores exactly the five verified binary payloads'
 
 test('archives one bounded fixture product image with legacy input shape', async () => {
   const path = join(folder, 'product-media.json');
-  const image = media(
-    productA,
-    '20000000-0000-4000-8000-000000000002',
-  );
+  const image = media(productA, '20000000-0000-4000-8000-000000000002');
   const original = { ...source(), productMedia: image };
   await writeArchive(path, original);
   const restored = await readArchive(path);

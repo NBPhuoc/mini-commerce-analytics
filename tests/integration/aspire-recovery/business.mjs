@@ -248,42 +248,38 @@ export async function seedBusiness(ctx) {
       else process.env[key] = value;
     }
   }
-  const { productId } = await import('../m3-live/cart-quote.mjs');
+  const { call, productId, staff } = await import('../m3-live/cart-quote.mjs');
   assert.match(productId, uuid);
-  const rows = await query(
-    ctx,
-    ctx.containers.oltp,
-    'mec',
-    `SELECT json_build_object('productId', product_id, 'objectKey', object_key, 'contentType', content_type, 'sizeBytes', size_bytes)::text
-     FROM merchant.product_images WHERE product_id = '${productId}' ORDER BY position;`,
+  const body = new FormData();
+  body.set(
+    'file',
+    new Blob(
+      [
+        Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p7sAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      ],
+      { type: 'image/png' },
+    ),
+    'recovery-second.png',
   );
-  const images = rows
-    .trim()
-    .split(/\r?\n/u)
-    .filter(Boolean)
-    .map((row) => JSON.parse(row));
-  assert.equal(
-    images.length,
-    1,
-    'checkout fixture must have one product image',
+  body.set('position', '1');
+  const uploaded = await call(
+    new URL(ctx.urls.admin),
+    'POST',
+    `/admin/products/${productId}/images`,
+    {
+      token: staff.accessToken,
+      body,
+    },
   );
-  const [image] = images;
-  assert.equal(image.productId, productId);
-  assert.equal(image.contentType, 'image/png');
-  assert(Number.isSafeInteger(Number(image.sizeBytes)));
-  assert(
-    Number(image.sizeBytes) > 0 && Number(image.sizeBytes) <= 5 * 1024 * 1024,
+  assert.equal(uploaded.status, 201);
+  const images = (await catalogProductMedia(ctx)).filter(
+    (image) => image.productId === productId,
   );
-  assert.match(
-    image.objectKey,
-    new RegExp(`^${productId}/[0-9a-f-]{36}$`, 'u'),
-  );
-  return {
-    productId,
-    objectKey: image.objectKey,
-    contentType: image.contentType,
-    sizeBytes: Number(image.sizeBytes),
-  };
+  assert.equal(images.length, 2, 'checkout fixture has two catalog images');
+  return images;
 }
 
 export async function catalogProductMedia(ctx) {
@@ -335,9 +331,17 @@ export async function verifyProductMedia(ctx, media) {
     'restored product is publicly discoverable',
   );
   assert.equal(product.data.id, media.productId);
-  assert.equal(product.data.images.length, 1);
-  const imageId = product.data.images[0].id;
+  assert.match(media.objectKey, /^[0-9a-f-]{36}\/[0-9a-f-]{36}$/u);
+  const imageId = (
+    await query(
+      ctx,
+      ctx.containers.oltp,
+      'mec',
+      `SELECT id::text FROM merchant.product_images WHERE object_key = '${media.objectKey}';`,
+    )
+  ).trim();
   assert.match(imageId, uuid);
+  assert(product.data.images.some((entry) => entry.id === imageId));
   const image = await fetch(
     new URL('/api/v1/catalog/images/' + imageId, shop),
     { signal: AbortSignal.timeout(12_000), redirect: 'error' },
