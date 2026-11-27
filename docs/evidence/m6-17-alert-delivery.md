@@ -535,3 +535,20 @@ safe output and the actual API liveness route without PostgreSQL or Docker.
 This establishes a possible failure mechanism, not the cause of the earlier
 Full run. It is not evidence of real backend termination, payment recovery,
 or alert delivery; those require a separately authorized isolated run.
+
+## Full preflight blocked · 28 November 2026
+
+At `4f9b298a6fc9d2443c269aad21f13614e5a7c094`, `pnpm install
+--frozen-lockfile` and `pnpm build` passed, including the merchant API build.
+The build emitted Ant Design directive and bundle-size warnings. Node
+24.22.3, pnpm 10.27.0, Docker server 29.8.2 and Aspire 13.6.5 matched the
+pins; the Aspire directory was prepended to the Windows PATH. Aspire reported
+no sessions, Docker reported no running containers, and the process snapshot
+showed no Aspire, Docker CLI or dotnet process. Ten pilot-named volumes were
+listed; none were modified or removed.
+
+No coordinator-provided exclusive window was established. Empty snapshots and
+a worktree-local lock do not exclude another daemon client or prove ownership
+of the shared window. The Full fixture was not launched, no private IPC
+results were produced, and no payment was attempted. Existing locks, stopped
+containers and volumes were not removed or adopted. NFR-06 remains open.
