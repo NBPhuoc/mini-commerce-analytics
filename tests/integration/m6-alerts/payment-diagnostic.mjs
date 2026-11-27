@@ -81,5 +81,5 @@ export async function paymentDiagnostic({
       alert = 'unavailable';
     }
   }
-  return `M6_ALERT_PAYMENT_DIAGNOSTIC ${JSON.stringify({ storefront, merchantApi, attempt, alert, ...(attemptId ? { orderId, attemptId } : {}) })}`;
+  return { type: 'payment', storefront, merchantApi, attempt, alert };
 }

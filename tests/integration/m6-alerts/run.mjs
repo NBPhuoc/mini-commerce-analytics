@@ -13,6 +13,7 @@ import {
   signalIdentities,
 } from './signals.mjs';
 import {
+  createCancellation,
   freshSensorFailure,
   freshSensorStale,
   releaseAfterCleanup,
@@ -29,6 +30,25 @@ const lockPath = resolve(root, 'infra/apphost/.aspire/mec-recovery.lock');
 let lock;
 let run;
 let launchCompleted = false;
+let restorationSafe = true;
+const cancellation = createCancellation();
+const emit = (event) => {
+  if (process.connected) process.send(event);
+};
+const pass = (name) => emit({ type: 'pass', name });
+async function wait(ms) {
+  cancellation.signal.throwIfAborted();
+  await delay(ms, undefined, { signal: cancellation.signal });
+  cancellation.signal.throwIfAborted();
+}
+function restoreSafely(action) {
+  try {
+    return action();
+  } catch (error) {
+    restorationSafe = false;
+    throw error;
+  }
+}
 try {
   assert.equal(
     process.env.MEC_M6_ALERT_FULL,
@@ -39,12 +59,15 @@ try {
     (await lstat(resolve(root, '.git'))).isFile(),
     'Dedicated worktree required',
   );
+  cancellation.signal.throwIfAborted();
   lock = await open(lockPath, 'wx');
+  cancellation.signal.throwIfAborted();
   stage = 'graph startup';
   run = createRun();
   // The graph's lifetime is deliberately not tied to any individual HTTP request.
   const ctx = await run.start();
   launchCompleted = true;
+  cancellation.signal.throwIfAborted();
   function cli(args) {
     const result = spawnSync('aspire', args, {
       cwd: root,
@@ -105,6 +128,13 @@ try {
     stockRoute,
     call,
   } = await import('../m3-live/cart-quote.mjs');
+  cancellation.signal.throwIfAborted();
+  pass(
+    'M3 carts, quantity race and quote with zero-price SKU and positive fee',
+  );
+  pass(
+    'M3 order creation, original deadline, durable lookup/replay and one reservation',
+  );
   const guestCartToken = /^guestCart=([^;]+)$/u.exec(cookie)?.[1];
   assert(guestCartToken, 'Expected the guest-cart cookie value');
   stage = 'initial pipeline publication';
@@ -173,6 +203,7 @@ try {
           key: paymentKey,
         },
       );
+      cancellation.signal.throwIfAborted();
       stage = 'payment attempt response';
       assert.equal(
         payment.status,
@@ -197,15 +228,13 @@ try {
           staff.accessToken,
           ctx.adminPassword,
         ]);
-        if (!matched) await delay(500);
+        if (!matched) await wait(500);
       } while (!matched && Date.now() < deadline);
       assert(
         matched,
         'Missing payment-exception alert correlated to the injected attempt',
       );
-      console.log(
-        'PASS mock-provider outage produced a correlated payment alert',
-      );
+      pass('mock-provider outage produced a correlated payment alert');
     },
     restore: (failed) => {
       try {
@@ -221,11 +250,13 @@ try {
         throw error;
       }
     },
-    reportRestoreFailure: (error) =>
-      console.error(failureDiagnostic(restoreStage, error)),
-    diagnose: async (error) => {
-      if (stage === 'payment attempt request') {
-        console.error(
+    reportRestoreFailure: (error) => {
+      restorationSafe = false;
+      emit(failureDiagnostic(restoreStage, error));
+    },
+    diagnose: async () => {
+      if (stage === 'payment attempt request' && !cancellation.signal.aborted) {
+        emit(
           await paymentDiagnostic({
             shop,
             api: ctx.urls.api,
@@ -244,9 +275,9 @@ try {
           }),
         );
       }
-      console.error(failureDiagnostic(stage, error));
     },
   });
+  cancellation.signal.throwIfAborted();
   stage = 'pipeline failure';
   function failPipeline(canary) {
     const source = [
@@ -283,15 +314,13 @@ try {
       { event: 'pipeline_failure', run_id: pipelineRunId },
       [pipelineCanary, staff.accessToken, ctx.adminPassword],
     );
-    if (!pipelineAlert) await delay(500);
+    if (!pipelineAlert) await wait(500);
   } while (!pipelineAlert && Date.now() < pipelineDeadline);
   assert(
     pipelineAlert,
     'Missing pipeline failure alert correlated to injected run',
   );
-  console.log(
-    'PASS injected Dagster failure reached its correlated redacted alert',
-  );
+  pass('injected Dagster failure reached its correlated redacted alert');
   stage = 'inventory invariant';
   assert.match(sku.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
   const before = JSON.parse(
@@ -328,9 +357,13 @@ try {
           expectedVersion: before.version,
           reason: canary,
         }),
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.any([
+          cancellation.signal,
+          AbortSignal.timeout(12000),
+        ]),
       },
     );
+    cancellation.signal.throwIfAborted();
     assert.equal(
       response.status,
       500,
@@ -348,7 +381,7 @@ try {
         },
         [canary, staff.accessToken, ctx.adminPassword],
       );
-      if (!matched) await delay(500);
+      if (!matched) await wait(500);
     } while (!matched && Date.now() < deadline);
     assert(matched, 'Missing correlated inventory invariant resource log');
     assert.equal(
@@ -358,18 +391,14 @@ try {
       `-1:${before.version}`,
       'Failed adjustment must roll back',
     );
-    console.log(
-      'PASS correlated inventory invariant signal and synthetic redaction',
-    );
-  } catch (error) {
-    console.error(failureDiagnostic(stage, error));
-    throw error;
+    pass('correlated inventory invariant signal and synthetic redaction');
   } finally {
-    if (attempted) {
-      sql(
-        `BEGIN; UPDATE merchant.inventory_balances SET physical=${before.physical} WHERE sku_id='${sku.id}'; DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='merchant.inventory_balances'::regclass AND conname='inventory_balances_quantities_check') THEN ALTER TABLE merchant.inventory_balances ADD CONSTRAINT inventory_balances_quantities_check CHECK (physical >= 0 AND reserved >= 0 AND reserved <= physical); END IF; END $$; COMMIT;`,
-      );
-    }
+    if (attempted)
+      restoreSafely(() => {
+        sql(
+          `BEGIN; UPDATE merchant.inventory_balances SET physical=${before.physical} WHERE sku_id='${sku.id}'; DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='merchant.inventory_balances'::regclass AND conname='inventory_balances_quantities_check') THEN ALTER TABLE merchant.inventory_balances ADD CONSTRAINT inventory_balances_quantities_check CHECK (physical >= 0 AND reserved >= 0 AND reserved <= physical); END IF; END $$; COMMIT;`,
+        );
+      });
   }
   stage = 'freshness baseline';
   authorize();
@@ -413,10 +442,15 @@ try {
         query:
           '{ repositoriesOrError { __typename ... on RepositoryConnection { nodes { sensors { name sensorState { typeSpecificData { ... on SensorData { lastCursor } } ticks(limit: 1) { timestamp status } } } } } } }',
       }),
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.any([
+        cancellation.signal,
+        AbortSignal.timeout(12000),
+      ]),
     });
+    cancellation.signal.throwIfAborted();
     assert(response.ok, 'Dagster sensor query failed');
     const result = await response.json();
+    cancellation.signal.throwIfAborted();
     assert(
       !result.errors &&
         result.data?.repositoriesOrError?.__typename === 'RepositoryConnection',
@@ -435,6 +469,7 @@ try {
   let baseline;
   do {
     baseline = await freshnessState();
+    cancellation.signal.throwIfAborted();
     if (
       baseline.cursor === 'current' &&
       baseline.tick?.status === 'SKIPPED' &&
@@ -442,7 +477,7 @@ try {
       baseline.tick.timestamp * 1000 >= publicationCompletedAt
     )
       break;
-    await delay(2000);
+    await wait(2000);
   } while (Date.now() < healthyDeadline);
   assert(
     baseline.cursor === 'current' &&
@@ -483,6 +518,7 @@ try {
     let matched = false;
     do {
       const state = await freshnessState();
+      cancellation.signal.throwIfAborted();
       const snapshot = logs('dagster-code');
       inspectLogs(snapshot, staleSignal, [
         canary,
@@ -492,31 +528,27 @@ try {
       matched =
         freshSensorStale(state, injectedAt) &&
         hasNewSignal(snapshot, staleSignal, previousStaleSignals);
-      if (!matched) await delay(2000);
+      if (!matched) await wait(2000);
     } while (!matched && Date.now() < deadline);
     assert(
       matched,
       'Missing new stale-publication alert correlated to its published run',
     );
-    console.log(
-      'PASS injected stale publication produced a fresh correlated alert',
-    );
-  } catch (error) {
-    console.error(failureDiagnostic(stage, error));
-    throw error;
+    pass('injected stale publication produced a fresh correlated alert');
   } finally {
-    if (staleChanged) {
-      analyticsSql(
-        'UPDATE ops.publication_state SET stale = false WHERE singleton;',
-      );
-      assert.equal(
+    if (staleChanged)
+      restoreSafely(() => {
         analyticsSql(
-          'SELECT stale::text FROM ops.publication_state WHERE singleton;',
-        ),
-        'f',
-        'Publication stale flag was not restored',
-      );
-    }
+          'UPDATE ops.publication_state SET stale = false WHERE singleton;',
+        );
+        assert.equal(
+          analyticsSql(
+            'SELECT stale::text FROM ops.publication_state WHERE singleton;',
+          ),
+          'f',
+          'Publication stale flag was not restored',
+        );
+      });
   }
   stage = 'publisher outage';
   assert.equal(
@@ -542,6 +574,7 @@ try {
     let matched = false;
     do {
       const state = await freshnessState();
+      cancellation.signal.throwIfAborted();
       const snapshot = logs('dagster-code');
       inspectLogs(snapshot, outageSignal, [
         canary,
@@ -551,46 +584,53 @@ try {
       matched =
         freshSensorFailure(state, injectedAt) &&
         hasNewSignal(snapshot, outageSignal, previousOutageSignals);
-      if (!matched) await delay(2000);
+      if (!matched) await wait(2000);
     } while (!matched && Date.now() < deadline);
     assert(
       matched,
       'Missing new publisher-failure alert after independent sensor evaluation',
     );
-    console.log(
-      'PASS publisher outage produced a fresh Dagster alert without stopping event storage',
+    pass(
+      'publisher outage produced a fresh Dagster alert without stopping event storage',
     );
-  } catch (error) {
-    console.error(failureDiagnostic(stage, error));
-    throw error;
   } finally {
-    if (publisherChanged) {
-      analyticsSql('ALTER ROLE analytics_publisher LOGIN;');
-      assert.equal(
-        analyticsSql(
-          "SELECT rolcanlogin FROM pg_roles WHERE rolname='analytics_publisher';",
-        ),
-        't',
-        'Publisher login was not restored',
-      );
-    }
+    if (publisherChanged)
+      restoreSafely(() => {
+        analyticsSql('ALTER ROLE analytics_publisher LOGIN;');
+        assert.equal(
+          analyticsSql(
+            "SELECT rolcanlogin FROM pg_roles WHERE rolname='analytics_publisher';",
+          ),
+          't',
+          'Publisher login was not restored',
+        );
+      });
   }
 } catch (error) {
-  console.error(failureDiagnostic(stage, error));
+  emit(failureDiagnostic(stage, error));
   process.exitCode = 1;
 } finally {
+  let safe = !lock;
   try {
     if (lock) {
-      await releaseAfterCleanup({
+      safe = await releaseAfterCleanup({
         cleanup: () => run?.cleanup(),
         close: () => lock.close(),
         remove: () => rm(lockPath, { force: true }),
         launchAttempted: run?.launchAttempted ?? false,
         launchCompleted,
+        retainLock: () => !restorationSafe || cancellation.uncertain,
       });
     }
   } catch (error) {
-    console.error(failureDiagnostic('cleanup', error));
+    emit(failureDiagnostic('cleanup', error));
     process.exitCode = 1;
   }
+  if (cancellation.signal.aborted && !process.exitCode) {
+    emit(failureDiagnostic(stage, cancellation.signal.reason));
+    process.exitCode = 1;
+  }
+  if (!safe) process.exitCode = 1;
+  emit({ type: 'cleanup', safe });
+  cancellation.dispose();
 }

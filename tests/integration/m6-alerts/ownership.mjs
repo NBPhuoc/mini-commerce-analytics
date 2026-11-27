@@ -1,5 +1,47 @@
 import assert from 'node:assert/strict';
 
+// Cancellation stops forward work, but restoration and cleanup must not use this signal.
+export function createCancellation(source = process) {
+  const controller = new AbortController();
+  let uncertain = false;
+  const cancel = () =>
+    controller.abort(new DOMException('Cancelled', 'AbortError'));
+  const onMessage = (message) => {
+    if (
+      message &&
+      typeof message === 'object' &&
+      Object.keys(message).length === 2 &&
+      message.type === 'cancel' &&
+      (message.signal === 'SIGINT' || message.signal === 'SIGTERM')
+    )
+      cancel();
+  };
+  const onSignal = () => {
+    uncertain = true;
+    cancel();
+  };
+  const onDisconnect = () => {
+    uncertain = true;
+    cancel();
+  };
+  source.on('message', onMessage);
+  source.on('SIGINT', onSignal);
+  source.on('SIGTERM', onSignal);
+  source.on('disconnect', onDisconnect);
+  return {
+    signal: controller.signal,
+    get uncertain() {
+      return uncertain;
+    },
+    dispose() {
+      source.off('message', onMessage);
+      source.off('SIGINT', onSignal);
+      source.off('SIGTERM', onSignal);
+      source.off('disconnect', onDisconnect);
+    },
+  };
+}
+
 export function verifyOwnedSession(current, owned) {
   assert(
     owned &&
@@ -20,13 +62,16 @@ export async function releaseAfterCleanup({
   remove,
   launchAttempted,
   launchCompleted,
+  retainLock = () => false,
 }) {
   try {
     await cleanup();
-    if (!launchAttempted || launchCompleted) await remove();
   } finally {
     await close();
   }
+  const safe = (!launchAttempted || launchCompleted) && !retainLock();
+  if (safe) await remove();
+  return safe;
 }
 
 export function freshSensorFailure(state, injectedAt) {

@@ -263,7 +263,7 @@ test('releases the fixture lock only after safe startup or owned cleanup', async
     launchAttempted: false,
     launchCompleted: false,
   });
-  assert.deepEqual(calls, ['cleanup', 'remove', 'close']);
+  assert.deepEqual(calls, ['cleanup', 'close', 'remove']);
 
   calls.length = 0;
   await releaseAfterCleanup({
@@ -283,7 +283,7 @@ test('releases the fixture lock only after safe startup or owned cleanup', async
     launchAttempted: true,
     launchCompleted: true,
   });
-  assert.deepEqual(calls, ['cleanup', 'remove', 'close']);
+  assert.deepEqual(calls, ['cleanup', 'close', 'remove']);
 
   calls.length = 0;
   await assert.rejects(

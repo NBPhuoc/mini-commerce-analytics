@@ -1,62 +1,115 @@
 const stages = new Set([
-  'authorization', 'graph startup', 'cart and order',
-  'initial pipeline publication', 'payment order identifier',
-  'payment order version query', 'payment provider login check',
-  'payment provider disable', 'payment attempt request',
-  'payment attempt response', 'payment alert log inspection',
-  'payment provider login restore', 'payment provider login restore verification',
-  'pipeline failure', 'inventory invariant', 'freshness baseline',
-  'stale publication', 'publisher outage', 'cleanup',
+  'authorization',
+  'graph startup',
+  'cart and order',
+  'initial pipeline publication',
+  'payment order identifier',
+  'payment order version query',
+  'payment provider login check',
+  'payment provider disable',
+  'payment attempt request',
+  'payment attempt response',
+  'payment alert log inspection',
+  'payment provider login restore',
+  'payment provider login restore verification',
+  'pipeline failure',
+  'inventory invariant',
+  'freshness baseline',
+  'stale publication',
+  'publisher outage',
+  'cleanup',
 ]);
 const categories = new Set([
-  'assertion failed', 'operation timed out', 'syntax error', 'type error',
-  'error details withheld', 'transport connection refused',
-  'transport connection reset', 'transport socket error',
+  'docker exec failed',
+  'docker psql failed',
+  'assertion failed',
+  'operation timed out',
+  'operation cancelled',
+  'syntax error',
+  'type error',
+  'error details withheld',
+  'transport connection refused',
+  'transport connection reset',
+  'transport socket error',
   'transport connect timeout',
 ]);
-const progress = new Set([
-  'PASS M3 carts, quantity race and quote with zero-price SKU and positive fee',
-  'PASS M3 order creation, original deadline, durable lookup/replay and one reservation',
-  'PASS mock-provider outage produced a correlated payment alert',
-  'PASS injected Dagster failure reached its correlated redacted alert',
-  'PASS correlated inventory invariant signal and synthetic redaction',
-  'PASS injected stale publication produced a fresh correlated alert',
-  'PASS publisher outage produced a fresh Dagster alert without stopping event storage',
+const passes = new Set([
+  'M3 carts, quantity race and quote with zero-price SKU and positive fee',
+  'M3 order creation, original deadline, durable lookup/replay and one reservation',
+  'mock-provider outage produced a correlated payment alert',
+  'injected Dagster failure reached its correlated redacted alert',
+  'correlated inventory invariant signal and synthetic redaction',
+  'injected stale publication produced a fresh correlated alert',
+  'publisher outage produced a fresh Dagster alert without stopping event storage',
+]);
+const health = new Set(['responded-2xx', 'responded-non-2xx', 'unavailable']);
+const attempts = new Set([
+  'CREATED',
+  'PENDING',
+  'VERIFYING',
+  'SUCCEEDED',
+  'CAPTURE_MISMATCH',
+  'FAILED',
+  'CANCELLED',
+  'EXPIRED',
+  'not-observed',
+  'unavailable',
+]);
+const alerts = new Set([
+  'matched',
+  'not-observed',
+  'not-checked',
+  'unavailable',
 ]);
 
-// Treat all child output as untrusted; emit only literal, independently selected values.
-export function safeOutput(stdout, stderr, status) {
-  const output = [];
-  let withheld = 0;
-  let failure = false;
-  for (const line of `${stdout ?? ''}\n${stderr ?? ''}`.split(/\r?\n/u)) {
-    if (!line.trim()) continue;
-    if (progress.has(line)) {
-      output.push(line);
-      continue;
-    }
-    if (/^Aspire full ready in \d+(?:\.\d+)? seconds$/u.test(line)) {
-      output.push('Aspire full ready');
-      continue;
-    }
-    if (line.startsWith('M6_ALERT_FAILURE ')) {
-      try {
-        const record = JSON.parse(line.slice('M6_ALERT_FAILURE '.length));
-        if (stages.has(record?.stage)) {
-          const category = categories.has(record.category) ? record.category : 'error details withheld';
-          output.push(`M6_ALERT_FAILURE ${JSON.stringify({ stage: record.stage, category })}`);
-          failure = true;
-          continue;
-        }
-      } catch {
-        // Invalid records are counted, never forwarded.
-      }
-    }
-    withheld += 1;
+function hasKeys(value, keys) {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+// Only the fixture's IPC channel is trusted to assert provenance. Never parse its logs.
+export function safeOutput(event) {
+  if (
+    hasKeys(event, ['type', 'name']) &&
+    event.type === 'pass' &&
+    passes.has(event.name)
+  ) {
+    return `PASS ${event.name}`;
   }
-  if (status !== 0 && !failure) {
-    output.push('M6_ALERT_FAILURE {"stage":"unreported","category":"error details withheld"}');
+  if (
+    hasKeys(event, ['type', 'stage', 'category']) &&
+    event.type === 'failure' &&
+    stages.has(event.stage) &&
+    categories.has(event.category)
+  ) {
+    return `M6_ALERT_FAILURE ${JSON.stringify({ stage: event.stage, category: event.category })}`;
   }
-  output.push(`Withheld nonempty lines: ${withheld}`);
-  return output.join('\n');
+  if (
+    hasKeys(event, ['type', 'storefront', 'merchantApi', 'attempt', 'alert']) &&
+    event.type === 'payment' &&
+    health.has(event.storefront) &&
+    health.has(event.merchantApi) &&
+    attempts.has(event.attempt) &&
+    alerts.has(event.alert)
+  ) {
+    return `M6_ALERT_PAYMENT_DIAGNOSTIC ${JSON.stringify({
+      storefront: event.storefront,
+      merchantApi: event.merchantApi,
+      attempt: event.attempt,
+      alert: event.alert,
+    })}`;
+  }
+  if (
+    hasKeys(event, ['type', 'safe']) &&
+    event.type === 'cleanup' &&
+    typeof event.safe === 'boolean'
+  ) {
+    return `M6_ALERT_CLEANUP ${event.safe ? 'safe' : 'unsafe'}`;
+  }
+  return null;
 }

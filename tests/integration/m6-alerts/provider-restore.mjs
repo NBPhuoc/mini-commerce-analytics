@@ -17,15 +17,15 @@ export async function withProviderRestore({
   try {
     await restore(failed);
   } catch (error) {
-    if (!failed) throw error;
     reportRestoreFailure(error);
+    if (!failed) throw error;
   }
 
   if (failed) {
     try {
       await diagnose(originalError);
     } catch {
-      console.error('M6_ALERT_PAYMENT_DIAGNOSTIC unavailable');
+      // Diagnostics are best effort; preserve the triggering error.
     }
     throw originalError;
   }

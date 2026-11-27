@@ -1,10 +1,24 @@
-const frameFiles = [
-  'tests/integration/m6-alerts/run.mjs',
-  'tests/integration/m6-alerts/signals.mjs',
-  'tests/integration/m6-alerts/ownership.mjs',
-  'tests/integration/aspire-recovery/runtime.mjs',
-  'tests/integration/m3-live/cart-quote.mjs',
-];
+const stages = new Set([
+  'authorization',
+  'graph startup',
+  'cart and order',
+  'initial pipeline publication',
+  'payment order identifier',
+  'payment order version query',
+  'payment provider login check',
+  'payment provider disable',
+  'payment attempt request',
+  'payment attempt response',
+  'payment alert log inspection',
+  'payment provider login restore',
+  'payment provider login restore verification',
+  'pipeline failure',
+  'inventory invariant',
+  'freshness baseline',
+  'stale publication',
+  'publisher outage',
+  'cleanup',
+]);
 
 function transportCategory(error) {
   if (!(error instanceof TypeError)) return undefined;
@@ -29,39 +43,18 @@ export function failureDiagnostic(stage, error) {
     /^docker (exec|psql) failed \((\d+|ETIMEDOUT|ENOBUFS|null)\)$/u.exec(
       message,
     );
-  const category = commandFailure
-    ? `docker ${commandFailure[1]} failed (${commandFailure[2]})`
-    : error?.code === 'ERR_ASSERTION'
-      ? 'assertion failed'
-      : error instanceof DOMException && error.name === 'TimeoutError'
-        ? 'operation timed out'
-        : error instanceof SyntaxError
-          ? 'syntax error'
-          : (transportCategory(error) ??
-            (error instanceof TypeError
-              ? 'type error'
-              : 'error details withheld'));
-  const stack = typeof error?.stack === 'string' ? error.stack : '';
-  const frames = stack.split('\n').flatMap((line) => {
-    for (const file of frameFiles) {
-      const escaped = file.replaceAll('.', '\\.');
-      const match = new RegExp(
-        `(?:^|[/\\\\])${escaped}:(\\d+):(\\d+)(?:\\)?$)`,
-        'u',
-      ).exec(line.trim());
-      if (match) return [`${file}:${match[1]}:${match[2]}`];
-    }
-    return [];
-  });
-  const codes = new Set([
-    'ECONNREFUSED',
-    'ECONNRESET',
-    'UND_ERR_SOCKET',
-    'UND_ERR_CONNECT_TIMEOUT',
-  ]);
-  const causeCode =
-    error instanceof TypeError && codes.has(error.cause?.code)
-      ? error.cause.code
-      : undefined;
-  return `M6_ALERT_FAILURE ${JSON.stringify({ stage, category, frames, ...(causeCode ? { causeCode } : {}) })}`;
+  let category = 'error details withheld';
+  if (commandFailure) category = `docker ${commandFailure[1]} failed`;
+  else if (error?.code === 'ERR_ASSERTION') category = 'assertion failed';
+  else if (error instanceof DOMException && error.name === 'TimeoutError')
+    category = 'operation timed out';
+  else if (error?.name === 'AbortError') category = 'operation cancelled';
+  else if (error instanceof SyntaxError) category = 'syntax error';
+  else if (error instanceof TypeError)
+    category = transportCategory(error) ?? 'type error';
+  return {
+    type: 'failure',
+    stage: stages.has(stage) ? stage : 'unknown',
+    category,
+  };
 }

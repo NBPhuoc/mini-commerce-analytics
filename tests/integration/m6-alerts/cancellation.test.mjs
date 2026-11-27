@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createCancellation, releaseAfterCleanup } from './ownership.mjs';
+import { withProviderRestore } from './provider-restore.mjs';
+
+test('IPC cancellation interrupts a pending wait and restores before cleanup', async () => {
+  const source = new EventEmitter();
+  const cancellation = createCancellation(source);
+  const calls = [];
+  const result = withProviderRestore({
+    run: async () => {
+      calls.push('run');
+      await delay(60_000, undefined, { signal: cancellation.signal });
+      calls.push('mutation');
+    },
+    restore: () => calls.push('restore'),
+    diagnose: () => calls.push('diagnose'),
+    reportRestoreFailure: () => assert.fail('unexpected restore failure'),
+  });
+  source.emit('message', { type: 'cancel', signal: 'SIGTERM' });
+  await assert.rejects(result, { name: 'AbortError' });
+  assert.deepEqual(calls, ['run', 'restore', 'diagnose']);
+  assert.equal(cancellation.uncertain, false);
+  cancellation.dispose();
+});
+
+test('a cancellation arriving during an uninterruptible operation stops the next mutation', async () => {
+  const source = new EventEmitter();
+  const cancellation = createCancellation(source);
+  let finish;
+  const operation = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const calls = [];
+  const result = withProviderRestore({
+    run: async () => {
+      await operation;
+      cancellation.signal.throwIfAborted();
+      calls.push('mutation');
+    },
+    restore: () => calls.push('restore'),
+    diagnose: () => {},
+    reportRestoreFailure: () => assert.fail('unexpected restore failure'),
+  });
+  source.emit('message', { type: 'cancel', signal: 'SIGINT' });
+  finish();
+  await assert.rejects(result, { name: 'AbortError' });
+  assert.deepEqual(calls, ['restore']);
+  cancellation.dispose();
+});
+
+test('ignores malformed cancellation messages', () => {
+  const source = new EventEmitter();
+  const cancellation = createCancellation(source);
+  for (const message of [
+    null,
+    { type: 'cancel', signal: 'SIGKILL' },
+    { type: 'cancel', signal: 'SIGTERM', extra: true },
+    { type: 'other', signal: 'SIGTERM' },
+  ])
+    source.emit('message', message);
+  assert.equal(cancellation.signal.aborted, false);
+  cancellation.dispose();
+});
+test('direct signals and disconnected parent retain lock after cleanup', async () => {
+  for (const event of ['SIGINT', 'SIGTERM', 'disconnect']) {
+    const source = new EventEmitter();
+    const cancellation = createCancellation(source);
+    const calls = [];
+    source.emit(event);
+    assert.equal(cancellation.signal.aborted, true);
+    const safe = await releaseAfterCleanup({
+      cleanup: () => calls.push('cleanup'),
+      close: () => calls.push('close'),
+      remove: () => calls.push('remove'),
+      launchAttempted: true,
+      launchCompleted: true,
+      retainLock: () => cancellation.uncertain,
+    });
+    assert.equal(safe, false);
+    assert.deepEqual(calls, ['cleanup', 'close']);
+    cancellation.dispose();
+  }
+});
+
+test('restore failure retains lock even if graph cleanup succeeds', async () => {
+  let unsafe = false;
+  const original = new Error('payment failed');
+  const calls = [];
+  await assert.rejects(
+    withProviderRestore({
+      run: () => {
+        throw original;
+      },
+      restore: () => {
+        throw new Error('restore failed');
+      },
+      reportRestoreFailure: () => {
+        unsafe = true;
+      },
+      diagnose: () => {},
+    }),
+    (error) => error === original,
+  );
+  const safe = await releaseAfterCleanup({
+    cleanup: () => calls.push('cleanup'),
+    close: () => calls.push('close'),
+    remove: () => calls.push('remove'),
+    launchAttempted: true,
+    launchCompleted: true,
+    retainLock: () => unsafe,
+  });
+  assert.equal(safe, false);
+  assert.deepEqual(calls, ['cleanup', 'close']);
+});
+
+test('partial startup and cleanup or close failures never remove lock', async () => {
+  for (const mode of ['partial', 'cleanup', 'close']) {
+    const calls = [];
+    const action = releaseAfterCleanup({
+      cleanup: () => {
+        calls.push('cleanup');
+        if (mode === 'cleanup') throw new Error(mode);
+      },
+      close: () => {
+        calls.push('close');
+        if (mode === 'close') throw new Error(mode);
+      },
+      remove: () => calls.push('remove'),
+      launchAttempted: true,
+      launchCompleted: mode !== 'partial',
+    });
+    if (mode === 'partial') assert.equal(await action, false);
+    else await assert.rejects(action);
+    assert.deepEqual(calls, ['cleanup', 'close']);
+  }
+});

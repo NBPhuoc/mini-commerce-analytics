@@ -63,8 +63,25 @@ test('propagates restore failure after a successful operation without diagnostic
         throw restoreError;
       },
       diagnose: () => assert.fail('unexpected diagnostic'),
-      reportRestoreFailure: () => assert.fail('unexpected secondary failure'),
+      reportRestoreFailure: (error) => assert.equal(error, restoreError),
     }),
     (error) => error === restoreError,
   );
+});
+
+test('reports restore failure even when the operation succeeded', async () => {
+  const restoreError = new Error('restore failed');
+  const reported = [];
+  await assert.rejects(
+    withProviderRestore({
+      run: async () => {},
+      restore: () => {
+        throw restoreError;
+      },
+      diagnose: () => assert.fail('unexpected diagnostic'),
+      reportRestoreFailure: (error) => reported.push(error),
+    }),
+    (error) => error === restoreError,
+  );
+  assert.deepEqual(reported, [restoreError]);
 });

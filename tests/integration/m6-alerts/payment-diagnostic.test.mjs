@@ -25,8 +25,10 @@ const options = {
       },
     ]),
 };
-const parse = (line) =>
-  JSON.parse(line.slice('M6_ALERT_PAYMENT_DIAGNOSTIC '.length));
+const parse = ({ type, storefront, merchantApi, attempt, alert }) => {
+  assert.equal(type, 'payment');
+  return { storefront, merchantApi, attempt, alert };
+};
 
 test('correlates the committed attempt and alert without exposing secrets or issuing payment requests', async () => {
   const calls = [];
@@ -42,15 +44,15 @@ test('correlates the committed attempt and alert without exposing secrets or iss
     merchantApi: 'responded-2xx',
     attempt: 'VERIFYING',
     alert: 'matched',
-    orderId,
-    attemptId,
   });
   assert.deepEqual(calls, [
     ['/', undefined],
     ['/health/live', undefined],
   ]);
-  assert(!line.includes(secret));
-  assert(!line.includes(key));
+  assert(!JSON.stringify(line).includes(secret));
+  assert(!JSON.stringify(line).includes(key));
+  assert(!JSON.stringify(line).includes(orderId));
+  assert(!JSON.stringify(line).includes(attemptId));
 });
 
 test('preserves unknown outcome for missing, malformed or unavailable observations', async () => {
@@ -79,7 +81,7 @@ test('preserves unknown outcome for missing, malformed or unavailable observatio
     sql: () => `${attemptId}:${secret}`,
   });
   assert.equal(parse(malformed).attempt, 'unavailable');
-  assert(!malformed.includes(secret));
+  assert(!JSON.stringify(malformed).includes(secret));
 });
 
 test('does not report another attempt or a secret-bearing log as the alert', async () => {
@@ -101,5 +103,5 @@ test('does not report another attempt or a secret-bearing log as the alert', asy
       ]),
   });
   assert.equal(parse(unsafe).alert, 'unavailable');
-  assert(!unsafe.includes(secret));
+  assert(!JSON.stringify(unsafe).includes(secret));
 });
