@@ -12,7 +12,9 @@ import {
   Post,
   Res,
 } from '@nestjs/common';
+import { ROOT_CONTEXT, trace } from '@opentelemetry/api';
 import type { Pool, PoolClient } from 'pg';
+import { storedSpanContext } from '../../telemetry.js';
 import { checkoutError } from '../checkout/checkout-snapshot.js';
 import {
   IdentityAccess,
@@ -271,10 +273,18 @@ export class PaymentAttemptsService {
   ) {
     const client = await this.db().connect();
     let order: Order, attempt: Attempt | undefined;
+    let checkoutTrace: unknown;
     try {
       await client.query('BEGIN');
       await authorize(client, actor);
       order = await this.order(client, actor, orderId);
+      if (create) {
+        const placed = await client.query<{ traceparent: string | null }>(
+          "SELECT traceparent FROM merchant.business_events WHERE order_id=$1 AND event_type='OrderPlaced' ORDER BY id LIMIT 1",
+          [order.id],
+        );
+        checkoutTrace = placed.rows[0]?.traceparent;
+      }
       const rows = await client.query<Attempt>(
         `SELECT * FROM merchant.payment_attempts WHERE obligation_id=$1 AND ($2::uuid IS NULL OR id=$2) ORDER BY created_at DESC,id DESC LIMIT 1`,
         [order.obligation_id, selected ?? null],
@@ -325,18 +335,32 @@ export class PaymentAttemptsService {
             )
           )
             throw new Error('provider writer unavailable');
-          const session = await this.provider.createSession(
-            {
-              merchantId: this.merchantId,
-              orderRef: order.id,
-              attemptRef: attempt.attempt_ref,
-              amount: order.amount_vnd,
-              currency: 'VND',
-              expiresAt: order.payment_deadline_utc,
-              returnDestination: 'PAYMENT_RESULT',
-            },
-            attempt.idempotency_key,
-          );
+          const linked = storedSpanContext(checkoutTrace);
+          const session = await trace
+            .getTracer('merchant-api')
+            .startActiveSpan(
+              'payment.attempt',
+              { links: linked ? [{ context: linked }] : [] },
+              ROOT_CONTEXT,
+              async (span) => {
+                try {
+                  return await this.provider.createSession(
+                    {
+                      merchantId: this.merchantId,
+                      orderRef: order.id,
+                      attemptRef: attempt!.attempt_ref,
+                      amount: order.amount_vnd,
+                      currency: 'VND',
+                      expiresAt: order.payment_deadline_utc,
+                      returnDestination: 'PAYMENT_RESULT',
+                    },
+                    attempt!.idempotency_key,
+                  );
+                } finally {
+                  span.end();
+                }
+              },
+            );
           const verified = await this.provider.getTransactionByAttempt(
             attempt.attempt_ref,
           );

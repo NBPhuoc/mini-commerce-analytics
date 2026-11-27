@@ -17,4 +17,38 @@ Dependencies installed from local caches with `pnpm install --offline --frozen-l
 - In `data/`, `./.venv/Scripts/python.exe -m pytest -q elt/tests/test_tracing.py elt/tests/test_tracing_tls.py`: **3 passed**. This covers revision/link OTLP encoding, bounded test input, failure isolation and a real loopback HTTPS collector rejecting an untrusted self-signed certificate and accepting it via `SSL_CERT_FILE`. The CA is generated temporarily; no Aspire certificate or shared service is touched.
 - `node --check tests/e2e/aspire-core.mjs && node --check infra/full/register.mts`: **passed**. Syntax only, not AppHost execution.
 
-No live OTLP, application, database, Dagster, signed payment callback or dashboard was exercised in this diagnostic. NFR-06 remains open. The lead must run an isolated Full fixture after the load window and match the synthetic checkout's persisted context and journal revision to the worker parent and Dagster link, independently verify the actual signed callback trace, and inspect redaction and alerts. Do not retain callback payloads, credentials, headers or personal data as evidence.
+Historical note: at the time of this diagnostic, no live OTLP, application, database, Dagster, signed payment callback or dashboard had been exercised. The subsequent completed persistent Full connected fixture is recorded below. Dashboard/TLS export, alert delivery and live-log redaction remain open; NFR-06 is not complete. Do not retain callback payloads, credentials, headers or personal data as evidence.
+
+## Persistent Full connected fixture · 27 November 2026
+
+At merge commit `a7f351a` (branch `issue/17-order-trace-link`), the pinned
+Aspire 13.6.5 CLI reported no running Aspire sessions before the run. Existing
+unrelated Docker services were left running and were not stopped. Node 24.22.3,
+pnpm 10.27.0 and Docker 29.8.2 matched `infra/versions.lock.json`. The frozen
+offline pnpm install and `pnpm build` passed; Aspire SDK restore passed.
+
+An initial `pnpm test:m5:acceptance` attempt failed before graph startup because
+Node could not spawn the Windows `aspire.cmd` shim. Putting the pinned CLI's
+`aspire.exe` directory on PATH resolved that invocation issue. With
+`MEC_TEST_MEMORY_STORAGE=0`, the subsequent `pnpm test:m5:acceptance` passed
+on an isolated standard persistent Full graph. The fixture stopped its own
+graph after the run. The output included the M3 checkout, 360px hosted payment
+and Admin fulfillment, exact same-cutoff BI, failure and recovery, replay,
+backfill and protected Metabase checks.
+
+The final connected assertion passed using the fixture's synthetic order:
+exactly one persisted `OrderPlaced` event and matching order journal revision
+selected the checkout API span. The captured worker notification was its child;
+the payment-attempt span linked to it; the hosted outcome linked to that
+attempt; callback dispatch was a child of the outcome and authenticated
+callback receive was a child of dispatch. A Dagster extraction span linked to
+the same checkout span with the exact journal revision. These are comparisons
+of collected span and link identities, not merely matching span names. No raw
+identifiers, callback bodies, credentials or headers are retained here.
+
+This fixture uses its scoped test collector, not an inspection of the Aspire
+dashboard or proof of its TLS export. It does not independently demonstrate
+alert delivery or inspect all live logs for secrets. Existing separate signal
+evidence is summarized in [M6 readiness](m6.md); the remaining dashboard,
+alert-delivery and live-log redaction checks remain open. NFR-06 is not marked
+complete.
