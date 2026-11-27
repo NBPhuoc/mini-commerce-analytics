@@ -4,7 +4,7 @@
 
 Start dependent OMP worktrees at the latest local `integration/v1-demo` commit. The branch integrates M1–M6 work from approved M0 `6c5fa21`. Use S06/S12 and the current [acceptance and provider evidence](../evidence/m6.md) to choose a remaining criterion. Older milestone handoffs below record their original scope.
 
-The Aspire diagnostics exercised signed prepaid checkout, fulfillment and exceptions, exact BI reconciliation, full-scale load, and storage recovery with the checkout image. All 30 active PG cases have passing targeted executions. The [provider matrix](../evidence/m6-provider-matrix.md) links their reproduction evidence. Fresh-checkout Core setup passed. The stock Dagster image loaded, and an ordinary persistent Full graph verified checkout, exact initial BI, inventory history and isolation of a crashed candidate. The complete persistent replay, coordinated recovery, workload, pilot retention and owner release decision remain open.
+The Aspire diagnostics exercised signed prepaid checkout, fulfillment and exceptions, exact BI reconciliation, full-scale load, and storage recovery with the checkout image. All 30 active PG cases have passing targeted executions. The [provider matrix](../evidence/m6-provider-matrix.md) links their reproduction evidence. Fresh-checkout Core setup passed. Standard persistent Full completed checkout, exact BI, fault recovery, controlled backfill and a separate coordinated recovery and rollback. Persistent representative workload, integrated tracing, pilot retention and the owner release decision remain open.
 
 ## M0 approval
 
@@ -282,3 +282,5 @@ GPT-6 Luna (medium) delivered the T59 reset-output probe at `3e5d337`, integrate
 GPT-6 Luna (high) delivered T56 catalog boundary and lifecycle checks at `0e148fb5`, integrated as `405c4db`. Category, product and SKU fixtures passed pinned PostgreSQL 17.12. The three suites cover code points, canonical duplicates, maximum VND, terminal archive and last-active-SKU protection. Standard Full separately confirmed zero SKU price plus a positive fee. [T56 evidence](../evidence/m6.md#catalog-image-and-pagination-boundaries)
 
 Standard persistent AX-08 passed at `84b6f60` with coordinated backup, independent restore and a separate rollback. Protected catalog image, scoped roles, signed pending payment and exact cash survived. RTO was **167.866 seconds** and fixture RPO upper bound **69.744 seconds**. Pilot daily archive and diagnostic retention are separate AX-09 evidence. [Physical recovery proof](../evidence/m6.md#coordinated-source-capture)
+
+`MEC_TEST_MEMORY_STORAGE=0` and `pnpm test:m5:acceptance` exited zero at `7e60714`. The graph proved actual dbt candidate rejection with stale retention, source outage, crashed candidate isolation, freshness alert and recovery, exact protected report/CSV/Metabase reconciliation and duplicate-free replay and backfill. [Persistent T62 evidence](../evidence/m6.md#candidate-validation-and-process-loss)

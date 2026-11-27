@@ -484,7 +484,7 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06/S12,,T59,M1–6,integration,,planned,,
 ,,S06/S12,,T60,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
 ,,S06/S12,,T61,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.
-,,S06/S12,,T62,M1–6,integration,data/dbt/tests/integration/s05_fixture.py,planned,docs/evidence/m6.md,Malformed FK amount and receipt rejected. Durable crash and overlap rejected. Complete integrated recovery warning and historical snapshot assertions.
+,,S06/S12,,T62,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Isolated dbt also rejected malformed FK and amount. Persistent Full rejected a duplicate candidate and overlap and retained the previous stale publication. Recovery replay backfill and historical snapshots reconciled exactly.
 ,,S06,,E01,M6,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 ,,S06,,E02,M6,e2e,tests/integration/m4-commerce/run.mjs,passed,docs/evidence/m4.md,
 ,,S06,,E03,M6,e2e,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m3.md,
