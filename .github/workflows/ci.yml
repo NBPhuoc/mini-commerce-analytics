@@ -23,7 +23,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --audit-level high
       - run: pnpm verify
-      - run: node --test tests/e2e/owned-aspire.test.mjs tests/e2e/m1-owner.test.mjs tests/e2e/m1/*.test.mjs
+      - run: node --test tests/e2e/owned-aspire.test.mjs tests/e2e/owned-aspire-cleanup.test.mjs tests/e2e/m1-owner.test.mjs tests/e2e/m1/*.test.mjs
+      - run: node --experimental-test-module-mocks --test tests/e2e/aspire-runner-safety.test.mjs
       - run: pnpm test:integration
       - run: node --experimental-test-module-mocks --test tests/integration/recovery/diagnostic.test.mjs
       - run: pnpm test:recovery

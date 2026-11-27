@@ -199,6 +199,7 @@ export async function startLoadCollector({ token, connectedProof = false }) {
     throw new Error('Collector failed to bind a loopback TCP port');
   }
 
+  let closing;
   return {
     origin: `http://127.0.0.1:${address.port}`,
     proofSpans() {
@@ -229,10 +230,15 @@ export async function startLoadCollector({ token, connectedProof = false }) {
       };
     },
     close() {
+      if (closing) return closing;
       if (!server.listening) return Promise.resolve();
-      return new Promise((resolve, reject) => {
+      closing = new Promise((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
       });
+      return closing;
+    },
+    closeConnections() {
+      server.closeAllConnections();
     },
   };
 }

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { connect } from 'node:net';
+import { once } from 'node:events';
 import { startLoadCollector } from './otlp.mjs';
 
 const token = 'synthetic-collector-token-not-a-real-secret';
@@ -14,6 +16,21 @@ async function makeCollector() {
   collectors.push(collector);
   return collector;
 }
+
+test('collector can close a stalled owned request during cleanup', async () => {
+  const collector = await makeCollector();
+  const address = new URL(collector.origin);
+  const socket = connect(Number(address.port), address.hostname);
+  socket.on('error', () => {});
+  await once(socket, 'connect');
+  socket.write(
+    'POST /v1/traces HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\n{',
+  );
+  const closing = collector.close();
+  collector.closeConnections();
+  await closing;
+  socket.destroy();
+});
 
 function span(
   traceId,

@@ -9,6 +9,11 @@ import { startupDiagnostics } from './m1/startup-diagnostics.mjs';
 import { parseM1Owner } from './m1-owner.mjs';
 import { assertOwnedSession, validateOwnedSession } from './owned-aspire.mjs';
 import {
+  boundedCleanup,
+  closeProofCollector,
+  finishWithCleanup,
+} from './owned-aspire-cleanup.mjs';
+import {
   acquireRecoveryLock,
   releaseRecoveryLock,
 } from '../integration/aspire-recovery/recovery-lock.mjs';
@@ -89,6 +94,11 @@ function run(executable, args, options = {}) {
     windowsHide: true,
     ...options,
   });
+  if (result.error?.code === 'ENOENT') {
+    const error = new Error(executable + ' could not be started');
+    error.code = 'ENOENT';
+    throw error;
+  }
   assert.equal(result.status, 0, executable + ' ' + args[0] + ' failed');
   return result.stdout;
 }
@@ -129,8 +139,10 @@ let launched = false;
 let starting = false;
 let launchUncertain = false;
 let ownedSession;
+let primaryError;
 let collector;
 let proofCollector;
+
 function collectorMessage(child, command) {
   return new Promise((resolve, reject) => {
     const cleanup = () => {
@@ -207,12 +219,24 @@ try {
   }
   starting = true;
   launchUncertain = true;
-  ownedSession = validateOwnedSession(
-    JSON.parse(
-      aspire('run', '--detach', '--isolated', '--no-build', '--format', 'Json'),
-    ),
-    appHost,
-  );
+  try {
+    ownedSession = validateOwnedSession(
+      JSON.parse(
+        aspire(
+          'run',
+          '--detach',
+          '--isolated',
+          '--no-build',
+          '--format',
+          'Json',
+        ),
+      ),
+      appHost,
+    );
+  } catch (error) {
+    if (error?.code === 'ENOENT') launchUncertain = false;
+    throw error;
+  }
   assertOwnedSession(sessions(), ownedSession, appHost);
   launchUncertain = false;
   launched = true;
@@ -447,6 +471,7 @@ try {
     );
   }
 } catch (error) {
+  primaryError = error;
   if (starting && launched) {
     try {
       const diagnostic = (...args) =>
@@ -463,45 +488,55 @@ try {
       console.error('Aspire startup diagnostics: unavailable');
     }
   }
-  throw error;
 } finally {
-  await releaseRecoveryLock(lock, [
-    async () => {
-      await collector?.close();
-      if (proofCollector?.connected) {
-        proofCollector.send('close');
-        await new Promise((resolve) => proofCollector.once('exit', resolve));
-      }
-      assert(!launchUncertain, 'Aspire launch outcome is uncertain');
-      if (!launched) return;
-      assertOwnedSession(sessions(), ownedSession, appHost);
-      aspire('stop');
-      const cleanupDeadline = Date.now() + 30_000;
-      while (
-        run('docker', ['ps', '-aq', '--filter', 'volume=' + volume]).trim() &&
-        Date.now() < cleanupDeadline
-      ) {
-        await delay(500);
-      }
-      assert(
-        !run('docker', ['ps', '-aq', '--filter', 'volume=' + volume]).trim(),
-        'Fixture volume is still attached',
-      );
-      assert(
-        !sessions().some(
-          (session) =>
-            typeof session.appHostPath === 'string' &&
-            relative(appHost, session.appHostPath) === '',
-        ),
-        'Aspire session remains after stop',
-      );
-      if (
-        run('docker', ['volume', 'ls', '--format', '{{.Name}}'])
-          .split(/\r?\n/u)
-          .includes(volume)
-      ) {
-        run('docker', ['volume', 'rm', volume]);
-      }
-    },
-  ]);
+  await finishWithCleanup(
+    lock,
+    [
+      async () => {
+        if (!collector) return;
+        const closing = collector.close();
+        try {
+          await boundedCleanup(() => closing, 'Collector cleanup');
+        } catch {
+          collector.closeConnections();
+          await boundedCleanup(() => closing, 'Collector termination');
+        }
+      },
+      () => closeProofCollector(proofCollector),
+      async () => {
+        assert(!launchUncertain, 'Aspire launch outcome is uncertain');
+        if (!launched) return;
+        assertOwnedSession(sessions(), ownedSession, appHost);
+        aspire('stop');
+        const cleanupDeadline = Date.now() + 30_000;
+        while (
+          run('docker', ['ps', '-aq', '--filter', 'volume=' + volume]).trim() &&
+          Date.now() < cleanupDeadline
+        ) {
+          await delay(500);
+        }
+        assert(
+          !run('docker', ['ps', '-aq', '--filter', 'volume=' + volume]).trim(),
+          'Fixture volume is still attached',
+        );
+        assert(
+          !sessions().some(
+            (session) =>
+              typeof session.appHostPath === 'string' &&
+              relative(appHost, session.appHostPath) === '',
+          ),
+          'Aspire session remains after stop',
+        );
+        if (
+          run('docker', ['volume', 'ls', '--format', '{{.Name}}'])
+            .split(/\r?\n/u)
+            .includes(volume)
+        ) {
+          run('docker', ['volume', 'rm', volume]);
+        }
+      },
+    ],
+    primaryError,
+    releaseRecoveryLock,
+  );
 }
