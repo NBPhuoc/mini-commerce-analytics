@@ -123,89 +123,86 @@ $env:MEC_TEST_MEMORY_STORAGE = '0'
 pnpm test:m5:acceptance
 ```
 
-`tests/e2e/aspire-core.mjs` sets `APP_PROFILE=full` for the launched AppHost
-(the runner sets it itself; the shell assignment makes the requested profile
-explicit), creates the isolated graph and credentials, and tears the graph down
-afterward. It forks `tests/integration/m6-load/full-trace-fixture.mjs` with
-Node IPC. That fixture runs the existing M5 journey and sends its order ID only
-over IPC; it does not print or persist the ID. The parent uses that ID to select
-the persisted `OrderPlaced` event joined to its order journal row, requires
-exactly one `traceparent`/revision candidate, and compares the collector spans
-with `connectedTrace`. This verifies the application path, not dashboard export
-or dashboard TLS. The above test was not run for this documentation change.
+`tests/e2e/aspire-core.mjs` launches its own isolated Full graph and credentials,
+then tears that graph down. For `--acceptance`, it forks
+`tests/integration/m6-load/full-trace-fixture.mjs` with Node IPC. The fixture
+runs the existing M5 journey and sends its order ID only over IPC. The parent
+uses that ID to select the persisted `OrderPlaced` event and order journal
+revision, then compares the scoped collector spans with `connectedTrace`.
+This is application-path evidence only; it does not inspect dashboard export
+or prove dashboard TLS. This command was not run for this documentation change.
 
-The dashboard/TLS section above records a separate manual observation, not a
-check performed by `pnpm test:m5:acceptance`. In that observed run the graph
-used `APP_PROFILE=full`, `MEC_TEST_MEMORY_STORAGE=0`, ordinary Aspire OTLP
-exporters, and no test collector. The fixture was forked with IPC on that same
-graph; the parent used the received order ID to query the durable event and
-matching journal revision. The observed Aspire CLI was **17.0.0** while the
-AppHost SDK was **13.6.5**; this mixed-version result does not establish
-equivalent behavior with the pinned CLI 13.6.5.
+The dashboard/TLS section above is a historical manual observation, not a
+reproduction supplied by `pnpm test:m5:acceptance`. Although that observation
+used the same Full graph for the fixture and dashboard export, the repository
+does not currently provide an executable command to fork the IPC fixture onto
+an already-running graph and compare its persisted identity with dashboard
+exported spans. The descriptions of that historical identity comparison,
+including its order-specific SQL and span/link counts, are therefore manual
+and incomplete as a repeatable procedure. Do not treat the commands below as
+reproducing that comparison.
 
-For a repeat, use an isolated graph and private temporary directory; do not use
-a shared running graph. While that graph is running, capture the CLI query and
-actual Aspire export to files under the private directory (not the terminal or
-repository):
+For manual dashboard/TLS capture only, use a separately isolated graph, never
+a shared running graph. First create a new directory with a protected Windows
+ACL. The following PowerShell commands remove inherited access, grant full
+control only to the current user and SYSTEM, and verify the resulting ACL with
+the existing `assertPrivateAccess` helper. The check fails closed and runs
+before any dashboard output or export:
 
 ```powershell
 $private = Join-Path $env:TEMP ("mec-otel-" + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $private | Out-Null
+if (Test-Path $private) { throw 'Private directory already exists; choose a new path' }
+New-Item -ItemType Directory -Path $private -ErrorAction Stop | Out-Null
+icacls $private /inheritance:r /grant:r `
+  "$($env:USERDOMAIN)\$($env:USERNAME):(OI)(CI)F" `
+  "SYSTEM:(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Unable to set private directory ACL' }
+node --input-type=module -e `
+  "import { assertPrivateAccess } from './scripts/pilot/private-access.mjs'; await assertPrivateAccess(process.argv[1], { kind: 'directory', protectedAcl: true })" `
+  $private
+if ($LASTEXITCODE -ne 0) { throw 'Private directory ACL verification failed' }
+```
+
+Do not proceed if directory creation, ACL configuration, or verification fails.
+The helper does not repair permissions. Keep the directory for this invocation;
+do not reuse a path or write over existing files. Redirect all CLI output into
+new files inside the verified private directory, and check that no destination
+exists before invoking a command that creates it:
+
+```powershell
+$spans = Join-Path $private 'spans.json'
+$export = Join-Path $private 'dashboard-export.zip'
+$exportLog = Join-Path $private 'export-command.txt'
+if ((Test-Path $spans) -or (Test-Path $export) -or (Test-Path $exportLog)) {
+  throw 'Private output path already exists; choose a new directory'
+}
 aspire otel spans --apphost infra/apphost/apphost.mts --format Json `
-  *> (Join-Path $private 'spans.json')
-aspire export --apphost infra/apphost/apphost.mts `
-  --output (Join-Path $private 'dashboard-export.zip') `
-  *> (Join-Path $private 'export-command.txt')
+  *> $spans
+if ($LASTEXITCODE -ne 0) { throw 'Aspire span query failed; see private output' }
+aspire export --apphost infra/apphost/apphost.mts --output $export `
+  *> $exportLog
+if ($LASTEXITCODE -ne 0) { throw 'Aspire export failed; see private output' }
 ```
 
-Keep all CLI output, the export archive, the fixture IPC message, and database
-query results private. Compare in memory; do not paste, print, or commit their
-contents. Use the single persisted event/journal candidate selected by the
-fixture's IPC order ID. In the dashboard export, match the checkout API span
-to that candidate's trace ID and span ID; check the worker notification's
-parent IDs; then follow the payment-attempt link, hosted-outcome link, callback
-dispatch parent, and authenticated callback-receive parent. Check that each
-of the two Dagster extraction spans links to the same checkout trace/span and
-to that exact journal revision. The recorded dashboard run found two payment
-attempt spans and two Dagster extraction spans.
+The span query and export can contain identifiers, resource data, or
+credentials. Keep all output, the archive, any fixture IPC message, and
+database results private; compare only in memory. Never paste, print, or commit
+their contents. These capture commands do not perform the missing
+fixture-to-dashboard identity comparison and do not establish that a rerun
+matches the historical result.
 
-The parent selects that candidate with this logical query, binding the
-fixture's IPC order ID as `$1`:
-
-```sql
-SELECT e.traceparent, j.revision::text
-FROM merchant.business_events AS e
-JOIN merchant.change_journal AS j
-  ON j.entity = 'order'
- AND j.entity_key = e.order_id::text
- AND j.version = e.aggregate_version
-WHERE e.event_type = 'OrderPlaced'
-  AND e.traceparent IS NOT NULL
-  AND e.order_id = $1::uuid;
-```
-
-The harness requires exactly one row. Its SQL result stays in memory and is
-compared against exported span/link identities; never print or retain it.
-
-For OTLP link comparison, compare `traceId` and `spanId` as the link identity.
-The journal revision is a custom link attribute, not part of the OpenTelemetry
-link identity; normalize its value to a string and accept the OTLP JSON
-`stringValue` representation (the observed export used `stringValue`, not
-`intValue`). A link is correlation, not a parent-child edge: verify parent
-relationships using the span's trace ID and `parentSpanId`. OpenTelemetry
-allows a link to target a span in the same or a different trace
-([Tracing API: specifying links](https://opentelemetry.io/docs/specs/otel/trace/api/#specifying-links)).
-
-After comparison, stop only the isolated graph and remove its private artifacts:
+After an operator has completed any manual inspection, stop only the isolated
+graph and remove its private artifacts:
 
 ```powershell
 aspire stop --apphost infra/apphost/apphost.mts --non-interactive --nologo
 Remove-Item -Recurse -Force $private
 ```
 
-CLI output and exports can contain identifiers and other resource data. Do not
-retain them as evidence. The manual dashboard observation above is historical;
-no Aspire Full graph or export was run for this issue update.
+The prior mixed-version dashboard/TLS observation remains historical
+evidence only. No Aspire Full graph or export was run for this issue update.
+Alert delivery and comprehensive live-log redaction remain open; NFR-06 is not
+complete.
 
 ## Persistent Full signal repeat · 27 November 2026
 
