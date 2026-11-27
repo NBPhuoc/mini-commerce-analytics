@@ -189,3 +189,38 @@ Non-Full checks:
 
 These checks cover local logic and syntax only. Aspire Full and live log delivery
 were not run; the shared graph remains owned by the #27 agent.
+
+## Isolated alert fixture attempt · 27 November 2026
+
+At `6c7d6bd`, the dedicated `issue/17-alert-live-fixture` worktree was
+clean. Aspire CLI 13.6.5, Node 24.22.3, pnpm 10.27.0 and Docker server
+29.8.2 were selected. Before launch, Aspire reported no sessions and Docker
+reported no running containers. Seven named `mec-*-pilot-*` volumes existed.
+Aspire SDK restore completed successfully.
+
+The fixture was launched once with `MEC_M6_ALERT_FULL=1` and
+`MEC_TEST_MEMORY_STORAGE=0`:
+
+```powershell
+$env:PATH = "C:\Users\phcng\AppData\Local\mec-issue27-aspire-13.6.5\bin;" + $env:PATH
+aspire restore --apphost infra/apphost/apphost.mts --non-interactive --nologo
+$env:MEC_M6_ALERT_FULL = "1"
+$env:MEC_TEST_MEMORY_STORAGE = "0"
+node tests/integration/m6-alerts/run.mjs
+```
+
+**Failed, exit 1.** The Full graph became ready and the fixture reported both
+M3 cart/quote and order/reservation checks passed. It did not report a pass for
+any of the five alert deliveries. The exact failure is unknown: the launch
+wrapper retained only allowlisted progress messages and discarded the
+unrecognized error to prevent credential or canary output. No retry was made.
+This attempt therefore proves neither alert delivery nor log redaction.
+
+Afterward Aspire reported no sessions and Docker reported no running
+containers. The fixture lock was absent and no `mec-rustfs-recovery-*` volume
+remained. All seven previously listed named pilot volumes remained present;
+their contents were not inspected. A stopped recovery-labeled container from
+two hours earlier remained untouched. The fixture automatically runs its
+owned-resource cleanup on failure; no global prune or manual cleanup was run.
+The discarded failure details and automatically cleaned fixture graph limit
+diagnosis. NFR-06 remains open, including dashboard/TLS and retention.
