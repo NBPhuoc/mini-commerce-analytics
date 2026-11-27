@@ -286,6 +286,45 @@ export async function seedBusiness(ctx) {
   };
 }
 
+export async function catalogProductMedia(ctx) {
+  const rows = await query(
+    ctx,
+    ctx.containers.oltp,
+    'mec',
+    `SELECT json_build_object('productId', product_id, 'objectKey', object_key, 'contentType', content_type, 'sizeBytes', size_bytes)::text
+     FROM merchant.product_images ORDER BY product_id, position;`,
+  );
+  const media = rows
+    .trim()
+    .split(/\r?\n/u)
+    .filter(Boolean)
+    .map((row) => JSON.parse(row))
+    .map((image) => ({
+      ...image,
+      sizeBytes: Number(image.sizeBytes),
+    }));
+  const keys = new Set();
+  for (const image of media) {
+    assert.match(image.productId, uuid);
+    assert(
+      typeof image.objectKey === 'string' &&
+        image.objectKey.startsWith(image.productId + '/'),
+      'catalog object key is scoped to its product',
+    );
+    assert(
+      ['image/jpeg', 'image/png', 'image/webp'].includes(image.contentType),
+    );
+    assert(
+      Number.isSafeInteger(image.sizeBytes) &&
+        image.sizeBytes > 0 &&
+        image.sizeBytes <= 5 * 1024 * 1024,
+    );
+    assert(!keys.has(image.objectKey), 'catalog object keys are unique');
+    keys.add(image.objectKey);
+  }
+  return media;
+}
+
 export async function verifyProductMedia(ctx, media) {
   const { call } = await import('../m3-live/cart-quote.mjs');
   const shop = new URL(ctx.urls.storefront);

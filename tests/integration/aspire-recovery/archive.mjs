@@ -52,6 +52,23 @@ function validateProductMedia(media) {
     media.bytes.length !== media.sizeBytes
   )
     failInput();
+  const bytes = media.bytes;
+  const validType =
+    (media.contentType === 'image/jpeg' &&
+      bytes.length >= 3 &&
+      bytes[0] === 0xff &&
+      bytes[1] === 0xd8 &&
+      bytes[2] === 0xff) ||
+    (media.contentType === 'image/png' &&
+      bytes.length >= 8 &&
+      bytes
+        .subarray(0, 8)
+        .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ||
+    (media.contentType === 'image/webp' &&
+      bytes.length >= 12 &&
+      bytes.toString('ascii', 0, 4) === 'RIFF' &&
+      bytes.toString('ascii', 8, 12) === 'WEBP');
+  if (!validType) failInput();
 }
 
 function productMediaManifest(media) {
@@ -76,8 +93,30 @@ function validateArchivedProductMedia(metadata, bytes) {
     ])
   )
     failArchive();
-  validateProductMedia({ ...metadata, bytes });
+  try {
+    validateProductMedia({ ...metadata, bytes });
+  } catch {
+    failArchive();
+  }
 }
+
+function mediaEntries(media) {
+  if (media === undefined) return undefined;
+  const legacy = !Array.isArray(media);
+  const entries = legacy ? [media] : media;
+  const objectKeys = new Set();
+  for (const entry of entries) {
+    validateProductMedia(entry);
+    if (objectKeys.has(entry.objectKey)) failInput();
+    objectKeys.add(entry.objectKey);
+  }
+  return { entries, legacy };
+}
+
+function mediaPayloadKey(index) {
+  return `productMedia-${index}`;
+}
+
 
 function validateEvidence(evidence, marker) {
   if (
@@ -131,7 +170,7 @@ function encodeArchive({ marker, files, serviceEvidence, productMedia }) {
     failInput();
   validateFiles(files);
   validateEvidence(serviceEvidence, marker);
-  if (productMedia !== undefined) validateProductMedia(productMedia);
+  const catalog = mediaEntries(productMedia);
 
   const payloads = Object.fromEntries(
     FILE_KEYS.map((key) => [key, files[key].toString('base64')]),
@@ -147,10 +186,20 @@ function encodeArchive({ marker, files, serviceEvidence, productMedia }) {
     images: IMAGE_PINS,
     serviceEvidence: { ...serviceEvidence },
   };
-  if (productMedia !== undefined) {
-    manifest.productMedia = productMediaManifest(productMedia);
-    payloads.productMedia = productMedia.bytes.toString('base64');
-    digests.productMedia = sha256(productMedia.bytes);
+  if (catalog) {
+    if (catalog.legacy) {
+      const [media] = catalog.entries;
+      manifest.productMedia = productMediaManifest(media);
+      payloads.productMedia = media.bytes.toString('base64');
+      digests.productMedia = sha256(media.bytes);
+    } else {
+      manifest.productMedia = catalog.entries.map(productMediaManifest);
+      catalog.entries.forEach((media, index) => {
+        const key = mediaPayloadKey(index);
+        payloads[key] = media.bytes.toString('base64');
+        digests[key] = sha256(media.bytes);
+      });
+    }
   }
   manifest.digests = digests;
   const archive = Buffer.from(
@@ -214,10 +263,26 @@ function decodeArchive(raw) {
     } catch {
       failArchive();
     }
-    const payloadKeys = [
-      ...FILE_KEYS,
-      ...(hasProductMedia ? ['productMedia'] : []),
-    ];
+    const mediaIsArray = Array.isArray(manifest.productMedia);
+    if (
+      hasProductMedia &&
+      !mediaIsArray &&
+      (!manifest.productMedia ||
+        typeof manifest.productMedia !== 'object' ||
+        Array.isArray(manifest.productMedia))
+    )
+      failArchive();
+    const mediaMetadata = mediaIsArray
+      ? manifest.productMedia
+      : hasProductMedia
+        ? [manifest.productMedia]
+        : [];
+    const mediaKeys = mediaIsArray
+      ? mediaMetadata.map((_, index) => mediaPayloadKey(index))
+      : hasProductMedia
+        ? ['productMedia']
+        : [];
+    const payloadKeys = [...FILE_KEYS, ...mediaKeys];
     if (
       !payloads ||
       typeof payloads !== 'object' ||
@@ -258,25 +323,31 @@ function decodeArchive(raw) {
     }
     let restoredProductMedia;
     if (hasProductMedia) {
-      const encoded = payloads.productMedia;
-      if (
-        typeof encoded !== 'string' ||
-        encoded.length > Math.ceil(MAX_MEDIA_BYTES / 3) * 4
-      )
-        failArchive();
-      const bytes = Buffer.from(encoded, 'base64');
-      validateArchivedProductMedia(manifest.productMedia, bytes);
-      if (
-        bytes.toString('base64') !== encoded ||
-        manifest.digests.productMedia !== sha256(bytes)
-      )
-        failArchive();
-      total += bytes.length;
-      if (total > MAX_ARCHIVE_BYTES) failArchive();
-      restoredProductMedia = {
-        ...manifest.productMedia,
-        bytes,
-      };
+      const seenObjectKeys = new Set();
+      const restored = [];
+      for (let index = 0; index < mediaMetadata.length; index += 1) {
+        const key = mediaKeys[index];
+        const encoded = payloads[key];
+        if (
+          typeof encoded !== 'string' ||
+          encoded.length > Math.ceil(MAX_MEDIA_BYTES / 3) * 4
+        )
+          failArchive();
+        const bytes = Buffer.from(encoded, 'base64');
+        const metadata = mediaMetadata[index];
+        validateArchivedProductMedia(metadata, bytes);
+        if (
+          bytes.toString('base64') !== encoded ||
+          manifest.digests[key] !== sha256(bytes) ||
+          seenObjectKeys.has(metadata.objectKey)
+        )
+          failArchive();
+        seenObjectKeys.add(metadata.objectKey);
+        total += bytes.length;
+        if (total > MAX_ARCHIVE_BYTES) failArchive();
+        restored.push({ ...metadata, bytes });
+      }
+      restoredProductMedia = mediaIsArray ? restored : restored[0];
     }
     return {
       marker: manifest.marker,

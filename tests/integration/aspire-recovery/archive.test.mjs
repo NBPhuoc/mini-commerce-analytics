@@ -28,6 +28,81 @@ function source() {
     },
   };
 }
+function media(productId, objectId, contentType = 'image/png') {
+  const signature =
+    contentType === 'image/png'
+      ? Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      : contentType === 'image/jpeg'
+        ? Buffer.from([0xff, 0xd8, 0xff])
+        : Buffer.from('RIFF0000WEBP');
+  const bytes = Buffer.concat([signature, Buffer.from(objectId)]);
+  return {
+    productId,
+    objectKey: `${productId}/${objectId}`,
+    contentType,
+    sizeBytes: bytes.length,
+    bytes,
+  };
+}
+
+const productA = '10000000-0000-4000-8000-000000000001';
+const productB = '10000000-0000-4000-8000-000000000002';
+
+test('archives all catalog media, including an empty catalog, independently', async () => {
+  const images = [
+    media(productA, '20000000-0000-4000-8000-000000000001'),
+    media(productA, '20000000-0000-4000-8000-000000000002', 'image/jpeg'),
+    media(productB, '20000000-0000-4000-8000-000000000003', 'image/webp'),
+  ];
+  const path = join(folder, 'catalog-media.json');
+  await writeArchive(path, { ...source(), productMedia: images });
+  assert.deepEqual((await readArchive(path)).productMedia, images);
+
+  const emptyPath = join(folder, 'empty-catalog.json');
+  await writeArchive(emptyPath, { ...source(), productMedia: [] });
+  assert.deepEqual((await readArchive(emptyPath)).productMedia, []);
+});
+
+test('retains the legacy single-media archive shape and refuses duplicate or corrupt media', async () => {
+  const image = media(
+    productA,
+    '20000000-0000-4000-8000-000000000001',
+  );
+  const legacyPath = join(folder, 'legacy-single-media.json');
+  await writeArchive(legacyPath, { ...source(), productMedia: image });
+  assert.deepEqual((await readArchive(legacyPath)).productMedia, image);
+
+  await assert.rejects(
+    writeArchive(join(folder, 'duplicate-media.json'), {
+      ...source(),
+      productMedia: [image, { ...image, bytes: Buffer.from(image.bytes) }],
+    }),
+    /Invalid archive input/,
+  );
+  await assert.rejects(
+    writeArchive(join(folder, 'corrupt-media.json'), {
+      ...source(),
+      productMedia: [{ ...image, bytes: Buffer.from('not-png') }],
+    }),
+    /Invalid archive input/,
+  );
+
+  const corruptPath = join(folder, 'corrupt-payload.json');
+  await writeArchive(corruptPath, {
+    ...source(),
+    productMedia: [image],
+  });
+  const archive = JSON.parse(await readFile(corruptPath, 'utf8'));
+  const payloadKey = Object.keys(archive.payloads).find((key) =>
+    key.startsWith('productMedia'),
+  );
+  archive.payloads[payloadKey] = Buffer.from('changed').toString('base64');
+  await writeFile(corruptPath, JSON.stringify(archive));
+  await assert.rejects(readArchive(corruptPath), {
+    message: 'Invalid or corrupt archive',
+  });
+});
+
 
 test('writes exclusively and restores exactly the five verified binary payloads', async () => {
   const path = join(folder, 'backup.json');
@@ -46,17 +121,12 @@ test('writes exclusively and restores exactly the five verified binary payloads'
   });
 });
 
-test('archives one bounded fixture product image without breaking legacy archives', async () => {
+test('archives one bounded fixture product image with legacy input shape', async () => {
   const path = join(folder, 'product-media.json');
-  const bytes = Buffer.from('synthetic-png-fixture');
-  const image = {
-    productId: '10000000-0000-4000-8000-000000000001',
-    objectKey:
-      '10000000-0000-4000-8000-000000000001/20000000-0000-4000-8000-000000000002',
-    contentType: 'image/png',
-    sizeBytes: bytes.length,
-    bytes,
-  };
+  const image = media(
+    productA,
+    '20000000-0000-4000-8000-000000000002',
+  );
   const original = { ...source(), productMedia: image };
   await writeArchive(path, original);
   const restored = await readArchive(path);
