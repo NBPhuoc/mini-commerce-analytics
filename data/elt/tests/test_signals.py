@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -40,6 +41,109 @@ def test_pipeline_failure_is_safe_and_correlated(monkeypatch):
         and "secret" not in message
         for message in messages
     )
+
+
+def test_failure_delivery_reads_real_run_failure_before_first_tick(monkeypatch, tmp_path):
+    def fail_pipeline(**kwargs):
+        raise RuntimeError("secret-dsn customer@example.test")
+
+    monkeypatch.setattr(pipeline_definitions, "run_pipeline", fail_pipeline)
+    overrides = {
+        "event_log_storage": {
+            "module": "dagster._core.storage.event_log",
+            "class": "SqliteEventLogStorage",
+            "config": {"base_dir": str(tmp_path / "events")},
+        }
+    }
+    with DagsterInstance.local_temp(tempdir=str(tmp_path), overrides=overrides) as instance:
+        result = pipeline_definitions.operational_pipeline_job.execute_in_process(
+            instance=instance, raise_on_error=False
+        )
+        assert not result.success
+        with build_sensor_context(instance=instance) as context:
+            with patch.object(context.log, "error") as error:
+                pipeline_definitions.operational_pipeline_failure_delivery(context)
+            assert json.loads(error.call_args.args[0]) == {
+                "event": "pipeline_failure",
+                "severity": "error",
+                "job": "operational_pipeline_job",
+                "run_id": result.run_id,
+                "action": "inspect_pipeline_run",
+            }
+            error.assert_called_once()
+            cursor = context.cursor
+        with build_sensor_context(instance=instance, cursor=cursor) as context:
+            with patch.object(context.log, "error") as error:
+                pipeline_definitions.operational_pipeline_failure_delivery(context)
+            error.assert_not_called()
+
+
+def test_failure_delivery_overlap_finds_late_committed_event():
+    run_id = "12345678-1234-1234-1234-123456789abc"
+    record = SimpleNamespace(
+        storage_id=99,
+        event_log_entry=SimpleNamespace(
+            run_id=run_id, dagster_event=SimpleNamespace(job_name="operational_pipeline_job")
+        ),
+    )
+    cursor = json.dumps({"high": 100, "sweep": 0, "seen": [100]})
+    with DagsterInstance.ephemeral() as instance:
+        with build_sensor_context(instance=instance, cursor=cursor) as context:
+            with patch.object(
+                instance,
+                "fetch_run_status_changes",
+                side_effect=[SimpleNamespace(records=[]), SimpleNamespace(records=[record])],
+            ) as fetch:
+                with patch.object(context.log, "error") as error:
+                    pipeline_definitions.operational_pipeline_failure_delivery(context)
+            assert json.loads(error.call_args.args[0])["run_id"] == run_id
+            assert json.loads(context.cursor)["high"] == 100
+            assert fetch.call_count == 2
+
+
+def test_failure_delivery_advances_past_unrelated_failures():
+    records = [
+        SimpleNamespace(
+            storage_id=number,
+            event_log_entry=SimpleNamespace(
+                run_id="not-a-uuid",
+                dagster_event=SimpleNamespace(job_name="unrelated_job"),
+            ),
+        )
+        for number in range(1, 101)
+    ]
+    with DagsterInstance.ephemeral() as instance:
+        with build_sensor_context(instance=instance) as context:
+            with patch.object(
+                instance,
+                "fetch_run_status_changes",
+                return_value=SimpleNamespace(records=records),
+            ) as fetch:
+                with patch.object(context.log, "error") as error:
+                    pipeline_definitions.operational_pipeline_failure_delivery(context)
+            error.assert_not_called()
+            assert json.loads(context.cursor)["high"] == 100
+            assert fetch.call_args.kwargs["limit"] == 100
+
+
+def test_failure_delivery_storage_outage_is_safe_and_does_not_advance_cursor():
+    cursor = json.dumps({"high": 5, "sweep": 0, "seen": []})
+    with DagsterInstance.ephemeral() as instance:
+        with build_sensor_context(instance=instance, cursor=cursor) as context:
+            with patch.object(
+                instance,
+                "fetch_run_status_changes",
+                side_effect=RuntimeError("secret-dsn customer@example.test"),
+            ):
+                with patch.object(context.log, "error") as error:
+                    pipeline_definitions.operational_pipeline_failure_delivery(context)
+            assert json.loads(error.call_args.args[0]) == {
+                "event": "pipeline_failure_delivery_check_failed",
+                "severity": "error",
+                "job": "operational_pipeline_job",
+                "action": "check_dagster_event_storage",
+            }
+            assert context.cursor == cursor
 
 
 @pytest.mark.parametrize(

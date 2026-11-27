@@ -16,6 +16,15 @@ Use synthetic data on an isolated graph for demonstrations. Signals are diagnost
 
 Dagster logs `pipeline_failure` with its run UUID on an operational pipeline failure. `pipeline_stale` reports a stale publication or missing first publication; `pipeline_freshness_check_failed` means the publication status could not be read. The freshness sensor checks every five minutes and emits on state changes, not every poll. `published.status` marks the cutoff stale after 30 minutes or a publication failure. Check the identified Dagster run and the last published status; restore the analytics database or correct the pipeline before running it again. The last successful publication remains visible. The sensor cannot alert when the Dagster daemon is down; monitor daemon health independently. dbt output is suppressed to avoid leaking connection data.
 
+The failure-delivery sensor reads persisted run failures in bounded pages and
+logs safe run UUIDs from the code location. Its first evaluation replays prior
+failures. A 1,000-storage-ID overlap reduces missed out-of-order database
+commits but cannot guarantee delivery when a commit is delayed beyond that
+window. Replays are possible, and the local log is not a durable notification
+queue. Failure of Dagster event storage or the daemon can prevent delivery.
+Inspect `pipeline_failure_delivery_check_failed` and restore storage when the
+sensor cannot read its cursor or event records.
+
 ## Order to notification job
 
 An order's `merchant.business_events.order_id` links to its immutable event and `correlation_id`. The same event ID is the delivery/job identity in `merchant.business_event_deliveries` and joins `merchant.notifications.event_id`; `merchant.notification_attempts.notification_id` identifies each send attempt. Inspect only these IDs, statuses, attempt numbers and timestamps. A PENDING or UNKNOWN notification attempt must not be resent without investigation.

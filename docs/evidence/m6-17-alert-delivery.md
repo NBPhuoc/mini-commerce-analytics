@@ -145,3 +145,27 @@ failure before its first tick. It was removed rather than presented as a
 complete delivery solution. Future fault injection needs a fixture that keeps
 its owned graph alive independently of application-request timeouts and
 restores the stopped resource before graph cleanup.
+
+## Prepared follow-up
+
+The independent `tests/integration/m6-alerts/run.mjs` fixture is a partial
+candidate, not NFR-06 acceptance. It owns a recovery-profile Full graph rather
+than tying the graph lifetime to an application request. It attempts the
+inventory invariant and analytics database outage checks, including restoration
+of the paused owned database and inventory fixture cleanup. The outage check
+requires a new matching log record, not one left over from startup. It has not
+been run on Full.
+
+Payment exception, failed pipeline and stale publication injection and their
+correlated dashboard/log assertions are still missing from that fixture.
+Sensitive markers must also be injected into the Dagster failure path before
+claiming its log redaction. Do not treat a partial fixture pass as delivery
+acceptance. Full execution remains blocked until the lead explicitly releases
+the shared Aspire window.
+
+Non-Full checks: `node --test tests/integration/m6-alerts/signals.test.mjs`
+passed 3 tests, and `node --check tests/integration/m6-alerts/run.mjs` passed.
+The locked Python 3.12.16 workspace ran
+`pytest -q -c elt/pyproject.toml elt/tests/test_signals.py`: 11 passed.
+These checks do not establish actual Aspire log delivery or the safety of a
+live fault-injection run.
