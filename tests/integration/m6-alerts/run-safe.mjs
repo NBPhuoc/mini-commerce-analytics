@@ -7,6 +7,7 @@ import { safeOutput } from './safe-output.mjs';
 const fixture = fileURLToPath(new URL('./run.mjs', import.meta.url));
 const requiredPasses = 7;
 const maxEvents = 64;
+const maxPermits = 10000;
 
 // The fixture owns its graph and lock. Cancellation is cooperative, never a kill.
 export function runFixture(script = fixture) {
@@ -22,6 +23,7 @@ export function runFixture(script = fixture) {
     let launchError = false;
     let cancellation;
     let events = 0;
+    let lastPermit = 0;
 
     function cancel(signal) {
       if (cancellation) return;
@@ -42,6 +44,30 @@ export function runFixture(script = fixture) {
       launchError = true;
     });
     child.on('message', (event) => {
+      if (event?.type === 'permit-request') {
+        if (
+          cleanup !== undefined ||
+          Object.keys(event).length !== 2 ||
+          !Number.isSafeInteger(event.id) ||
+          event.id !== lastPermit + 1 ||
+          event.id > maxPermits
+        ) {
+          invalid = true;
+          cancel('SIGTERM');
+          return;
+        }
+        lastPermit = event.id;
+        setImmediate(() => {
+          if (cancellation || cleanup !== undefined || !child.connected) return;
+          child.send({ type: 'permit', id: event.id }, (error) => {
+            if (error) {
+              invalid = true;
+              cancel('SIGTERM');
+            }
+          });
+        });
+        return;
+      }
       events += 1;
       if (events > maxEvents) {
         invalid = true;

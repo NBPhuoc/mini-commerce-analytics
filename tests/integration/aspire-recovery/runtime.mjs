@@ -48,10 +48,10 @@ const consumers = ['dagsterDaemon', 'dagsterWeb', 'dagsterCode', 'metabase'];
 const token = () => randomBytes(16).toString('hex');
 const ownerLabel = 'com.mec.recovery-run';
 
-async function startupCheckpoint(signal) {
-  if (!signal) return;
-  await nextTurn();
-  signal.throwIfAborted();
+async function startupCheckpoint(signal, permit) {
+  if (permit) await permit();
+  else if (signal) await nextTurn();
+  signal?.throwIfAborted();
 }
 
 function execute(
@@ -506,7 +506,7 @@ export function createRun({
     }
   }
 
-  async function preparePilotVolumes(signal) {
+  async function preparePilotVolumes(signal, permit) {
     if (!pilot) return;
     const image =
       lock.images.postgres.repository + '@' + lock.images.postgres.digest;
@@ -515,7 +515,7 @@ export function createRun({
         throw new Error(
           'Pinned PostgreSQL image must be present locally for pilot resume',
         );
-      await startupCheckpoint(signal);
+      await startupCheckpoint(signal, permit);
       docker(['pull', image], { timeout: 240000 });
     }
     for (const [role, name] of Object.entries(pilotVolumes)) {
@@ -526,7 +526,7 @@ export function createRun({
           ? 'refusing pre-existing pilot volume; preserve all volumes and consult the recovery runbook forensic procedure'
           : 'missing pilot volume; preserve all volumes and consult the recovery runbook forensic procedure',
       );
-      await startupCheckpoint(signal);
+      await startupCheckpoint(signal, permit);
       if (pilot.fresh)
         docker([
           'volume',
@@ -544,16 +544,16 @@ export function createRun({
         'pilot volume already attached to a container',
       );
       if (pilot.fresh) {
-        await startupCheckpoint(signal);
+        await startupCheckpoint(signal, permit);
         writePilotMarkers({ [role]: name }, image, true);
       }
     }
-    await makePilotGuard(image, signal);
+    await makePilotGuard(image, signal, permit);
   }
 
-  async function makePilotGuard(image, signal) {
+  async function makePilotGuard(image, signal, permit) {
     const name = 'mec-pilot-guard-' + guardToken;
-    await startupCheckpoint(signal);
+    await startupCheckpoint(signal, permit);
     guardWritable = pilot.fresh && !startSucceeded;
     guardCreateUncertain = true;
     try {
@@ -608,7 +608,7 @@ export function createRun({
       assertPilotGuardAttachments(attachedTo(name), guard);
     }
     guardCreateUncertain = false;
-    await startupCheckpoint(signal);
+    await startupCheckpoint(signal, permit);
     try {
       docker(
         pilotVolumeMarkerCommand(
@@ -770,7 +770,7 @@ export function createRun({
     get launchAttempted() {
       return launched;
     },
-    async start({ signal } = {}) {
+    async start({ signal, permit } = {}) {
       signal?.throwIfAborted();
       assert(
         !scannerUncertain,
@@ -793,7 +793,7 @@ export function createRun({
             execute('docker', ['image', 'inspect', image]).status === 0,
         );
       if (pendingReplay) {
-        await startupCheckpoint(signal);
+        await startupCheckpoint(signal, permit);
         gate = await createGate();
         env.MEC_RECOVERY_GATE_ORIGIN = gate.origin;
         signal?.throwIfAborted();
@@ -815,9 +815,9 @@ export function createRun({
         'refusing to take over an existing AppHost session',
       );
       signal?.throwIfAborted();
-      await startupCheckpoint(signal);
-      if (!guard) await preparePilotVolumes(signal);
-      await startupCheckpoint(signal);
+      await startupCheckpoint(signal, permit);
+      if (!guard) await preparePilotVolumes(signal, permit);
+      await startupCheckpoint(signal, permit);
       if (pilot && !pilot.fresh) {
         const expectedSeal = verifiedSeal;
         verifiedSeal = undefined;
@@ -835,7 +835,7 @@ export function createRun({
         );
         verifiedSeal = expectedSeal;
       }
-      await startupCheckpoint(signal);
+      await startupCheckpoint(signal, permit);
       launched = true;
       launchUncertain = true;
       launchAttempted = true;
@@ -893,7 +893,7 @@ export function createRun({
         'unexpected gateway resource',
       );
       const containers = capture(resources);
-      await startupCheckpoint(signal);
+      await startupCheckpoint(signal, permit);
       if (pilot?.fresh) {
         const image =
           lock.images.postgres.repository + '@' + lock.images.postgres.digest;
@@ -961,9 +961,13 @@ export function createRun({
           validateDockerExec(args);
           return dispatchDockerExec(args, options);
         },
-        async dockerForward(args, options, { signal, beforeDispatch } = {}) {
+        async dockerForward(
+          args,
+          options,
+          { signal, permit, beforeDispatch } = {},
+        ) {
           validateDockerExec(args);
-          await startupCheckpoint(signal);
+          await startupCheckpoint(signal, permit);
           beforeDispatch?.();
           return dispatchDockerExec(args, options);
         },

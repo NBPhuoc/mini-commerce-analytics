@@ -5,6 +5,8 @@ import { setImmediate as yieldToEvents } from 'node:timers/promises';
 export function createCancellation(source = process) {
   const controller = new AbortController();
   let uncertain = false;
+  let nextPermit = 0;
+  const pending = new Map();
   const cancel = () =>
     controller.abort(new DOMException('Cancelled', 'AbortError'));
   const onMessage = (message) => {
@@ -14,8 +16,20 @@ export function createCancellation(source = process) {
       Object.keys(message).length === 2 &&
       message.type === 'cancel' &&
       (message.signal === 'SIGINT' || message.signal === 'SIGTERM')
-    )
+    ) {
       cancel();
+      return;
+    }
+    if (
+      message &&
+      typeof message === 'object' &&
+      Object.keys(message).length === 2 &&
+      message.type === 'permit' &&
+      Number.isSafeInteger(message.id) &&
+      pending.has(message.id)
+    ) {
+      pending.get(message.id)();
+    }
   };
   const onSignal = () => {
     uncertain = true;
@@ -31,6 +45,42 @@ export function createCancellation(source = process) {
   source.on('disconnect', onDisconnect);
   return {
     signal: controller.signal,
+    async permit() {
+      controller.signal.throwIfAborted();
+      if (source !== process && typeof source.send !== 'function') {
+        await yieldToEvents();
+        controller.signal.throwIfAborted();
+        return;
+      }
+      if (!source.connected || typeof source.send !== 'function') {
+        onDisconnect();
+        controller.signal.throwIfAborted();
+      }
+      const id = ++nextPermit;
+      await new Promise((resolve, reject) => {
+        const finish = (error) => {
+          pending.delete(id);
+          controller.signal.removeEventListener('abort', aborted);
+          if (error) reject(error);
+          else resolve();
+        };
+        const aborted = () => finish(controller.signal.reason);
+        pending.set(id, () => finish());
+        controller.signal.addEventListener('abort', aborted, { once: true });
+        try {
+          source.send({ type: 'permit-request', id }, (error) => {
+            if (error) {
+              onDisconnect();
+              finish(controller.signal.reason);
+            }
+          });
+        } catch {
+          onDisconnect();
+          finish(controller.signal.reason);
+        }
+      });
+      controller.signal.throwIfAborted();
+    },
     markUncertain() {
       uncertain = true;
     },
@@ -47,8 +97,7 @@ export function createCancellation(source = process) {
 }
 
 export async function cancellationCheckpoint(cancellation) {
-  await yieldToEvents();
-  cancellation.signal.throwIfAborted();
+  await cancellation.permit();
 }
 
 export async function trackForwardMutation(cancellation, dispatch) {

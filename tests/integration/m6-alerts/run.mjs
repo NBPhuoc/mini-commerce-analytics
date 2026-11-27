@@ -68,13 +68,16 @@ try {
     (await lstat(resolve(root, '.git'))).isFile(),
     'Dedicated worktree required',
   );
-  cancellation.signal.throwIfAborted();
+  await checkpoint();
   lock = await open(lockPath, 'wx');
   cancellation.signal.throwIfAborted();
   stage = 'graph startup';
   run = createRun();
   // The graph's lifetime is deliberately not tied to any individual HTTP request.
-  const ctx = await run.start({ signal: cancellation.signal });
+  const ctx = await run.start({
+    signal: cancellation.signal,
+    permit: () => cancellation.permit(),
+  });
   launchCompleted = true;
   cancellation.signal.throwIfAborted();
   function cli(args) {
@@ -152,6 +155,7 @@ try {
     return trackForwardMutation(cancellation, (markDispatched) =>
       ctx.dockerForward(args, options, {
         signal: cancellation.signal,
+        permit: () => cancellation.permit(),
         beforeDispatch: () => {
           markDispatched();
           beforeDispatch();

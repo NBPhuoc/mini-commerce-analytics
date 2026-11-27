@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createCancellation } from './ownership.mjs';
 
 const passes = [
   'M3 carts, quantity race and quote with zero-price SKU and positive fee',
@@ -12,7 +13,32 @@ const passes = [
 const mode = process.env.WRAPPER_TEST_MODE;
 const send = (event) => process.send(event);
 
-if (mode === 'cancel') {
+if (mode === 'permit-cancel' || mode === 'permit-grant') {
+  const cancellation = createCancellation();
+  try {
+    await new Promise((resolve) =>
+      process.send({ type: 'pass', name: passes[0] }, resolve),
+    );
+    if (mode === 'permit-cancel')
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+    await cancellation.permit();
+    for (const name of passes.slice(1)) send({ type: 'pass', name });
+    send({ type: 'cleanup', safe: true });
+  } catch (error) {
+    send({
+      type: 'failure',
+      stage: 'authorization',
+      category:
+        error.name === 'AbortError'
+          ? 'operation cancelled'
+          : 'error details withheld',
+    });
+    send({ type: 'cleanup', safe: !cancellation.uncertain });
+    process.exitCode = 1;
+  } finally {
+    cancellation.dispose();
+  }
+} else if (mode === 'cancel') {
   process.on('message', (message) => {
     if (message.type === 'cancel' && message.signal === 'SIGINT') {
       send({

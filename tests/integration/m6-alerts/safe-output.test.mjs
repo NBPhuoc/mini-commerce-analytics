@@ -108,6 +108,20 @@ test('cancellation reaches fixture over IPC and waits for cleanup', () => {
   assert.match(result.stderr, /cancelled SIGINT/u);
 });
 
+test('parent grants forward work when no cancellation is pending', () => {
+  const result = run('permit-grant');
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /M6_ALERT_CLEANUP safe/u);
+});
+
+test('real IPC cancellation queued during blocking authorization denies the next mutation', () => {
+  const result = run('permit-cancel');
+  assert.equal(result.status, 130);
+  assert.match(result.stdout, /"category":"operation cancelled"/u);
+  assert.match(result.stdout, /M6_ALERT_CLEANUP safe/u);
+  assert.doesNotMatch(result.stdout, /M3 order creation/u);
+});
+
 test('wrapper reports unauthorized execution without launching Full', () => {
   const result = spawnSync(
     process.execPath,

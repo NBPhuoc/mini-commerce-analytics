@@ -68,9 +68,13 @@ for (const cancelAt of ['preflight', 'volume create']) {
       },
     });
     try {
-      await assert.rejects(run.start({ signal: cancellation.signal }), {
-        name: 'AbortError',
-      });
+      await assert.rejects(
+        run.start({
+          signal: cancellation.signal,
+          permit: () => cancellation.permit(),
+        }),
+        { name: 'AbortError' },
+      );
       assert.equal(run.launchAttempted, false);
       assert.equal(
         calls.some(([bin, action]) => bin === 'aspire' && action === 'run'),
@@ -230,6 +234,7 @@ test('dockerForward handles cancellation queued during container authorization b
         undefined,
         {
           signal: cancellation.signal,
+          permit: () => cancellation.permit(),
           beforeDispatch: () => {
             marked = true;
           },

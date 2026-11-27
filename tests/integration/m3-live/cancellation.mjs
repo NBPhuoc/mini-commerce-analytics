@@ -20,9 +20,13 @@ export async function trackedCommerceFetch(
 ) {
   const current = commerceCancellation();
   current?.signal.throwIfAborted();
-  // Let cancellation messages queued while synchronous fixture work blocked
-  // the event loop run before starting another mutation.
-  if (current && mutating) await yieldToEventLoop();
+  options.signal?.throwIfAborted();
+  // The parent must grant each forward mutation before it is dispatched.
+  // Older callers without a permit still yield to queued cancellation events.
+  if (current && mutating) {
+    if (current.permit) await current.permit();
+    else await yieldToEventLoop();
+  }
   current?.signal.throwIfAborted();
   options.signal?.throwIfAborted();
   const signals = [current?.signal, options.signal].filter(Boolean);
@@ -35,7 +39,10 @@ export async function trackedCommerceFetch(
   try {
     signal?.throwIfAborted();
     dispatched = true;
-    return await consume(await fetch(url, { ...options, signal }));
+    const response = await fetch(url, { ...options, signal });
+    // A gateway can report failure while the upstream mutation continues.
+    if (mutating && response.status === 502) current?.markUncertain();
+    return await consume(response);
   } catch (error) {
     if (dispatched && mutating) current?.markUncertain();
     throw error;

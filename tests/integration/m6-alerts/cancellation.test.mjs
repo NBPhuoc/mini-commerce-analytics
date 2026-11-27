@@ -79,6 +79,67 @@ test('queued cancellation after synchronous authorization blocks the next mutati
   }
 });
 
+test('IPC permits require matching grants and support concurrent requests', async () => {
+  const source = new EventEmitter();
+  source.connected = true;
+  const sent = [];
+  source.send = (message, callback) => {
+    sent.push(message);
+    callback();
+  };
+  const cancellation = createCancellation(source);
+  try {
+    let firstGranted = false;
+    const first = cancellation.permit().then(() => {
+      firstGranted = true;
+    });
+    const second = cancellation.permit();
+    assert.deepEqual(sent, [
+      { type: 'permit-request', id: 1 },
+      { type: 'permit-request', id: 2 },
+    ]);
+    source.emit('message', { type: 'permit', id: 1, extra: true });
+    source.emit('message', { type: 'permit', id: 2 });
+    await second;
+    assert.equal(firstGranted, false);
+    source.emit('message', { type: 'permit', id: 1 });
+    await first;
+    assert.equal(firstGranted, true);
+  } finally {
+    cancellation.dispose();
+  }
+});
+
+test('IPC cancellation rejects a pending permit without marking a dispatch uncertain', async () => {
+  const source = new EventEmitter();
+  source.connected = true;
+  source.send = (_message, callback) => callback();
+  const cancellation = createCancellation(source);
+  try {
+    const permit = cancellation.permit();
+    source.emit('message', { type: 'cancel', signal: 'SIGTERM' });
+    await assert.rejects(permit, { name: 'AbortError' });
+    assert.equal(cancellation.uncertain, false);
+  } finally {
+    cancellation.dispose();
+  }
+});
+
+test('IPC disconnect rejects pending permits and requires lock retention', async () => {
+  const source = new EventEmitter();
+  source.connected = true;
+  source.send = (_message, callback) => callback();
+  const cancellation = createCancellation(source);
+  try {
+    const permit = cancellation.permit();
+    source.emit('disconnect');
+    await assert.rejects(permit, { name: 'AbortError' });
+    assert.equal(cancellation.uncertain, true);
+  } finally {
+    cancellation.dispose();
+  }
+});
+
 test('failed dispatched SQL retains the lock without racing restoration', async () => {
   const cancellation = createCancellation(new EventEmitter());
   let finishServer;
