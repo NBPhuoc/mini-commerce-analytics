@@ -159,9 +159,9 @@ E01–E06 have isolated continuity evidence across PostgreSQL, Aspire Core and t
 
 The Full diagnostic config uses the local dependency cache and memory-backed storage. Standard Full image provenance and the persisted recovery environment still need their own runs. The owner decision follows complete release evidence.
 
-The load lane's OMP attempt supplied the client driver. The lead corrected and verified it against a loopback HTTP protocol fixture before integrating it as `1d058e4`. The release load gate remains open until the full seeded dataset, same-graph concurrent ELT and server-side latency evidence exist. See the [load run contract](m6-load.md).
+The load lane's OMP attempt supplied the client driver. The lead corrected and verified it against a loopback HTTP protocol fixture before integrating it as `1d058e4`. The standard persistent Full run met NFR-03 load thresholds with the required seeded scale, same-graph concurrent ELT and server-side latency measurements. Clean-checkout setup and the remaining release gates are still open. See the [load run contract](m6-load.md).
 
-The final diagnostic run restored and republished exact V1 figures. The scheduled-only graph published within 563.523 seconds. The official release still needs the standard persistent graph and representative-scale evidence as detailed in [M6](../evidence/m6.md).
+The final diagnostic run restored and republished exact V1 figures. The scheduled-only graph published within 563.523 seconds. The release still needs clean-checkout setup and the remaining M6 gates; the standard persistent graph and representative-scale NFR-03 evidence are recorded in [M6](../evidence/m6.md).
 
 ### M6 load and recovery handoffs
 
