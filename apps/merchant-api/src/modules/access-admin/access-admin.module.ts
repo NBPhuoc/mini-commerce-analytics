@@ -83,8 +83,29 @@ function requiredText(value: unknown, max: number): string {
   return text;
 }
 
+const sensitiveReasonPatterns = [
+  /[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/iu,
+  /\b(?:phone|telephone|tel)\b.{0,12}\+?\d[\d\s().-]{6,14}\d/iu,
+  /\+\d[\d\s().-]{6,14}\d/iu,
+  /(?:\(\d{3,4}\)|\b\d{3,4})[-. ]\d{3}[-. ]\d{3,4}\b/iu,
+  /\b0\d{9,10}\b/iu,
+  /\b(?:password|passwd|token|secret|authorization|api[_ -]?key|access[_ -]?key|private[_ -]?key)\b/iu,
+  /\bbearer\s+\S+/iu,
+  /\b(?:sk_(?:live|test)_|gh[opusr]_|glpat-)[A-Za-z0-9_-]{8,}/iu,
+  /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/iu,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/iu,
+];
+
+function safeReason(value: unknown): string {
+  const reason = requiredText(value, 500);
+  for (const pattern of sensitiveReasonPatterns) {
+    if (pattern.test(reason)) fail('INVALID_INPUT', 400);
+  }
+  return reason;
+}
+
 function parseReason(value: unknown): string {
-  return requiredText(inputObject(value, ['reason']).reason, 500);
+  return safeReason(inputObject(value, ['reason']).reason);
 }
 
 function parseRoles(value: unknown): { roles: RoleCode[]; reason: string } {
@@ -99,7 +120,7 @@ function parseRoles(value: unknown): { roles: RoleCode[]; reason: string } {
   if (new Set(names).size !== names.length) fail('INVALID_INPUT', 400);
   return {
     roles: names.map((name) => roleCodes[name]).sort(),
-    reason: requiredText(body.reason, 500),
+    reason: safeReason(body.reason),
   };
 }
 
@@ -446,7 +467,7 @@ class AccessAdminService {
       await client.query(
         `INSERT INTO merchant.audit_events
           (id, actor_id, action, entity_type, entity_id, before_state, after_state, reason, outcome, correlation_id)
-         VALUES ($1, $2, $3, 'account', $4, $5, $6, NULL, 'SUCCEEDED', $7)`,
+         VALUES ($1, $2, $3, 'account', $4, $5, $6, $7, 'SUCCEEDED', $8)`,
         [
           auditId,
           actor.accountId,
@@ -454,6 +475,7 @@ class AccessAdminService {
           accountId,
           JSON.stringify(before),
           JSON.stringify(after),
+          reason,
           correlationId,
         ],
       );

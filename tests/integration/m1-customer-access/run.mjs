@@ -41,6 +41,7 @@ let admin;
 let fixture;
 let verifier;
 let app;
+let customerApp;
 try {
   const image = pins.images.postgres;
   docker(
@@ -98,6 +99,8 @@ try {
     await import('../../../apps/merchant-api/node_modules/@nestjs/core/index.js');
   const { AccessAdminModule } =
     await import('../../../apps/merchant-api/dist/modules/access-admin/access-admin.module.js');
+  const { CustomerModule } =
+    await import('../../../apps/merchant-api/dist/modules/customer/customer.module.js');
   const { signAccessToken } =
     await import('../../../apps/merchant-api/dist/modules/identity/identity-token.js');
   const prefix = `m1-access-${randomUUID()}`;
@@ -144,6 +147,22 @@ try {
     });
     return { status: response.status, body: await response.json() };
   };
+  process.env.SERVICE_LOCALITY = 'TP.HCM';
+  customerApp = await NestFactory.create(CustomerModule, { logger: false });
+  await customerApp.listen(0, '127.0.0.1');
+  const customerAddress = customerApp.getHttpServer().address();
+  const customerOrigin = `http://127.0.0.1:${customerAddress.port}/api/v1/me`;
+  const customerRequest = async (actor, path, method = 'GET', body) => {
+    const response = await fetch(`${customerOrigin}${path}`, {
+      method,
+      headers: {
+        authorization: token(actor),
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: response.status, body: await response.json() };
+  };
 
   const page = await request(firstAdmin, '/accounts?page=1&pageSize=100');
   assert.equal(page.status, 200);
@@ -170,6 +189,67 @@ try {
     ).status,
     403,
   );
+  const unsafeReasons = [
+    'contact person@example.invalid',
+    'phone +84 123-456-78',
+    'authorization: Bearer abc.def',
+    'password hunter2',
+    'token abc123',
+    'password is hunter2',
+    'Bearer abc.def',
+    'sk_live_1234567890abcdef',
+    'call 555-123-4567',
+    'secret hunter2',
+    'eyJabcdefghijklmnopqrstuvwxyz.header.signature',
+    'ghp_1234567890abcdef',
+    'call (091) 234-5678',
+    'Bearer abc',
+    'call 0912345678',
+    'AKIAIOSFODNN7EXAMPLE',
+  ];
+  for (const reason of unsafeReasons) {
+    const unsafeReason = await request(
+      firstAdmin,
+      `/accounts/${target.id}/lock`,
+      'POST',
+      { reason },
+      randomUUID(),
+    );
+    assert.equal(unsafeReason.status, 400);
+    assert.equal(unsafeReason.body.code, 'INVALID_INPUT');
+  }
+  const unsafeAuditRecords = await admin.query(
+    `SELECT 1 FROM merchant.audit_events
+      WHERE entity_id = $1 AND reason = ANY($2::text[])`,
+    [target.id, unsafeReasons],
+  );
+  assert.equal(unsafeAuditRecords.rowCount, 0);
+  const unsafeRoleReason = await request(
+    firstAdmin,
+    `/accounts/${target.id}/roles`,
+    'POST',
+    { roles: ['Customer'], reason: 'operator@example.invalid' },
+    randomUUID(),
+  );
+  assert.equal(unsafeRoleReason.status, 400);
+  assert.equal(unsafeRoleReason.body.code, 'INVALID_INPUT');
+  const unsafeRoleCredential = await request(
+    firstAdmin,
+    `/accounts/${target.id}/roles`,
+    'POST',
+    { roles: ['Customer'], reason: 'token abc123' },
+    randomUUID(),
+  );
+  assert.equal(unsafeRoleCredential.status, 400);
+  assert.equal(unsafeRoleCredential.body.code, 'INVALID_INPUT');
+  const referenceReason = await request(
+    firstAdmin,
+    `/accounts/${target.id}/roles`,
+    'POST',
+    { roles: ['Customer'], reason: 'review reference 123456789012' },
+    randomUUID(),
+  );
+  assert.equal(referenceReason.status, 200);
   const key = randomUUID();
   const lock = await request(
     firstAdmin,
@@ -226,8 +306,118 @@ try {
     );
     assert.equal(result.status, 200);
     assert.equal(result.body.status, expected);
+    if (verb === 'reactivate') {
+      const sessionState = await verifier.query(
+        'SELECT revoked_at FROM merchant.sessions WHERE id = $1',
+        [target.sessionId],
+      );
+      assert(sessionState.rows[0].revoked_at);
+    }
   }
   assert.equal((await rejectLock()).status, 409);
+  const reactivatedSession = await fixture.query(
+    `INSERT INTO merchant.sessions (account_id, expires_at)
+     VALUES ($1, clock_timestamp() + interval '1 day') RETURNING id`,
+    [target.id],
+  );
+  const reactivatedCustomer = {
+    id: target.id,
+    sessionId: reactivatedSession.rows[0].id,
+  };
+  const validAddress = {
+    recipientName: 'Synthetic Recipient',
+    phone: '+84 123-456-78',
+    locality: 'TP.HCM',
+    detail: 'Synthetic address',
+  };
+  const createdAddress = await customerRequest(
+    reactivatedCustomer,
+    '/addresses',
+    'POST',
+    validAddress,
+  );
+  assert.equal(createdAddress.status, 201);
+  assert.equal(createdAddress.body.phone, '+8412345678');
+  for (const invalidAddress of [
+    { ...validAddress, phone: '1234567' },
+    { ...validAddress, phone: '1234abc890' },
+    { ...validAddress, locality: 'Hà Nội' },
+  ]) {
+    const invalid = await customerRequest(
+      reactivatedCustomer,
+      '/addresses',
+      'POST',
+      invalidAddress,
+    );
+    assert.equal(invalid.status, 400);
+    assert(['INVALID_INPUT', 'INVALID_ADDRESS'].includes(invalid.body.code));
+  }
+
+  const rollbackJournal = await admin.query(
+    `SELECT version FROM merchant.change_journal
+      WHERE entity = 'customer' AND entity_key = $1 ORDER BY revision DESC LIMIT 1`,
+    [target.id],
+  );
+  await fixture.query(`
+    CREATE FUNCTION merchant.fail_successful_access_audit() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.entity_id = '${target.id}'::uuid
+         AND NEW.action = 'account.lock' AND NEW.outcome = 'SUCCEEDED' THEN
+        RAISE EXCEPTION 'synthetic audit failure';
+      END IF;
+      RETURN NEW;
+    END
+    $$;
+    CREATE TRIGGER fail_successful_access_audit
+    BEFORE INSERT ON merchant.audit_events
+    FOR EACH ROW EXECUTE FUNCTION merchant.fail_successful_access_audit();
+  `);
+  try {
+    const rollbackKey = randomUUID();
+    const failedAuditMutation = await request(
+      firstAdmin,
+      `/accounts/${target.id}/lock`,
+      'POST',
+      { reason: 'synthetic rollback test' },
+      rollbackKey,
+    );
+    assert.equal(failedAuditMutation.status, 503);
+    const unchangedAccount = await verifier.query(
+      'SELECT status FROM merchant.accounts WHERE id = $1',
+      [target.id],
+    );
+    assert.equal(unchangedAccount.rows[0].status, 'ACTIVE');
+    const unchangedSession = await verifier.query(
+      'SELECT revoked_at FROM merchant.sessions WHERE id = $1',
+      [reactivatedCustomer.sessionId],
+    );
+    assert.equal(unchangedSession.rows[0].revoked_at, null);
+    const unchangedJournal = await admin.query(
+      `SELECT version FROM merchant.change_journal
+        WHERE entity = 'customer' AND entity_key = $1 ORDER BY revision DESC LIMIT 1`,
+      [target.id],
+    );
+    assert.deepEqual(unchangedJournal.rows, rollbackJournal.rows);
+    const rolledBackAudits = await verifier.query(
+      `SELECT 1 FROM merchant.audit_events
+        WHERE entity_id = $1 AND action = 'account.lock'
+          AND reason = 'synthetic rollback test'`,
+      [target.id],
+    );
+    assert.equal(rolledBackAudits.rowCount, 0);
+    const rolledBackOperation = await verifier.query(
+      `SELECT 1 FROM merchant.operation_keys
+        WHERE actor_id = $1 AND action = 'account.lock' AND key = $2`,
+      [firstAdmin.id, rollbackKey],
+    );
+    assert.equal(rolledBackOperation.rowCount, 0);
+  } finally {
+    await fixture.query(`
+      DROP TRIGGER fail_successful_access_audit ON merchant.audit_events;
+      DROP FUNCTION merchant.fail_successful_access_audit();
+    `);
+  }
   const replace = await request(
     firstAdmin,
     `/accounts/${target.id}/roles`,
@@ -242,10 +432,42 @@ try {
     `/audit?accountId=${target.id}&pageSize=100`,
   );
   assert.equal(audit.status, 200);
+  assert(
+    audit.body.items.some(
+      (event) =>
+        event.action === 'account.lock' &&
+        event.outcome === 'SUCCEEDED' &&
+        event.reason === 'synthetic access test',
+    ),
+  );
+  assert(
+    audit.body.items.some(
+      (event) =>
+        event.action === 'account.reactivate' &&
+        event.outcome === 'SUCCEEDED' &&
+        event.reason === 'synthetic access test',
+    ),
+  );
+  assert(
+    audit.body.items.some(
+      (event) =>
+        event.action === 'role.assign' &&
+        event.outcome === 'SUCCEEDED' &&
+        event.reason === 'review reference 123456789012',
+    ),
+  );
+  assert(
+    audit.body.items.some(
+      (event) =>
+        event.action === 'role.assign' &&
+        event.outcome === 'SUCCEEDED' &&
+        event.reason === 'synthetic access test',
+    ),
+  );
   assert(audit.body.items.length >= 5);
   assert(
     audit.body.items.every(
-      (event) => !JSON.stringify(event).includes('synthetic access test'),
+      (event) => !event.reason?.includes('@example.invalid'),
     ),
   );
   const journal = await admin.query(
@@ -309,6 +531,7 @@ try {
     'm1-customer-access: routes, replay, session revocation, journal, audit redaction, and concurrent last-Admin guard passed',
   );
 } finally {
+  if (customerApp) await customerApp.close();
   if (app) await app.close();
   await Promise.all(
     [fixture?.end(), verifier?.end(), admin?.end()].filter(Boolean),
