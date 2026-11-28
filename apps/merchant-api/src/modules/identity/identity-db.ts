@@ -1,5 +1,6 @@
 import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import pg from 'pg';
+import { reportIdlePoolErrors } from '../../pool-errors.js';
 
 export const MERCHANT_POOL = Symbol('MERCHANT_POOL');
 
@@ -11,6 +12,10 @@ export class IdentityDatabase implements OnApplicationShutdown {
         connectionTimeoutMillis: 3000,
       })
     : null;
+
+  constructor() {
+    reportIdlePoolErrors(this.pool, 'merchant');
+  }
 
   async onApplicationShutdown(): Promise<void> {
     await this.pool?.end();

@@ -9,6 +9,7 @@ const METHODS: Record<string, true> = {
 };
 const ID =
   '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}';
+const UUID = new RegExp(`^${ID}$`, 'u');
 const ACCOUNT_ACTION = new RegExp(
   `^/api/v1/admin/accounts/${ID}/(?:lock|unlock|disable|reactivate)$`,
 );
@@ -281,6 +282,10 @@ export async function proxyBrowserRequest(
     for (const name of ['x-csrf-token', 'idempotency-key']) {
       const value = request.headers.get(name);
       if (value !== null) headers.set(name, value);
+    }
+    const correlation = request.headers.get('x-correlation-id');
+    if (correlation && UUID.test(correlation)) {
+      headers.set('x-correlation-id', correlation);
     }
   }
 

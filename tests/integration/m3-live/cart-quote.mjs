@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { commerceCall as call, commerceCancellation } from './cancellation.mjs';
 
 const shop = new URL(process.env.STOREFRONT_BASE_URL);
 const admin = new URL(process.env.ADMIN_BASE_URL);
@@ -9,30 +10,6 @@ assert(/^[0-9a-f]{64}$/u.test(process.env.MEC_DEMO_ADMIN_PASSWORD ?? ''));
 const nonce = randomBytes(7).toString('hex');
 const commerceQuantity =
   process.env.MEC_COMMERCE_FIXTURE_QUANTITY === '2' ? 2 : 1;
-
-async function call(origin, method, path, { token, cookie, body, key } = {}) {
-  const multipart = body instanceof FormData;
-  const response = await fetch(new URL('/api/v1' + path, origin), {
-    method,
-    headers: {
-      Origin: origin.origin,
-      ...(token ? { Authorization: 'Bearer ' + token } : {}),
-      ...(cookie ? { Cookie: cookie } : {}),
-      ...(method === 'GET' ? {} : { 'Idempotency-Key': key ?? randomUUID() }),
-      ...(body === undefined || multipart
-        ? {}
-        : { 'Content-Type': 'application/json' }),
-    },
-    body: body === undefined || multipart ? body : JSON.stringify(body),
-    redirect: 'error',
-    signal: AbortSignal.timeout(12_000),
-  });
-  return {
-    status: response.status,
-    headers: response.headers,
-    data: await response.json(),
-  };
-}
 
 function expect(result, status) {
   assert.equal(result.status, status, result.data.code ?? 'Unexpected status');
@@ -132,10 +109,28 @@ const guestChange = (quantity, version) =>
 const added = expect(await guestChange(1, cart.version), 200);
 const edited = expect(await guestChange(2, added.version), 200);
 assert.equal(edited.lines[0].quantity, 2);
-const raced = await Promise.all([
-  guestChange(3, edited.version),
-  guestChange(4, edited.version),
-]);
+let raceError;
+let raceFailed = false;
+const raceChange = async (quantity) => {
+  try {
+    const result = await guestChange(quantity, edited.version);
+    assert(
+      [200, 409].includes(result.status),
+      `Unexpected cart status: ${result.status}`,
+    );
+    return result;
+  } catch (error) {
+    if (!raceFailed) {
+      raceFailed = true;
+      raceError = error;
+      commerceCancellation()?.stop(error);
+    }
+    throw error;
+  }
+};
+const raceResults = await Promise.allSettled([raceChange(3), raceChange(4)]);
+if (raceFailed) throw raceError;
+const raced = raceResults.map((result) => result.value);
 assert.deepEqual(raced.map(({ status }) => status).sort(), [200, 409]);
 const winner = raced.find(({ status }) => status === 200).data;
 const stale = raced.find(({ status }) => status === 409).data;
@@ -281,4 +276,5 @@ export {
   productId,
   stockRoute,
   credentials,
+  cookie,
 };

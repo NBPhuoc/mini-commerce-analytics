@@ -5,6 +5,7 @@ import { lstat } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createGate } from './gate.mjs';
 import { withQuiescedSource } from './quiescence.mjs';
 import {
@@ -46,6 +47,12 @@ const jobs = [
 const consumers = ['dagsterDaemon', 'dagsterWeb', 'dagsterCode', 'metabase'];
 const token = () => randomBytes(16).toString('hex');
 const ownerLabel = 'com.mec.recovery-run';
+
+async function startupCheckpoint(signal, permit) {
+  if (permit) await permit();
+  else if (signal) await nextTurn();
+  signal?.throwIfAborted();
+}
 
 function execute(
   bin,
@@ -109,12 +116,14 @@ const docker = (args, options) => result('docker', args, options);
 const aspire = (args, env) =>
   result('aspire', [...args, ...flags], { env, timeout: 240000 });
 
-async function until(label, action, seconds) {
+async function until(label, action, seconds, signal) {
   const deadline = Date.now() + seconds * 1000;
   while (Date.now() < deadline) {
+    signal?.throwIfAborted();
     const value = await action();
+    signal?.throwIfAborted();
     if (value) return value;
-    await delay(600);
+    await delay(600, undefined, { signal });
   }
   throw new Error(label + ' timed out');
 }
@@ -497,7 +506,7 @@ export function createRun({
     }
   }
 
-  function preparePilotVolumes() {
+  async function preparePilotVolumes(signal, permit) {
     if (!pilot) return;
     const image =
       lock.images.postgres.repository + '@' + lock.images.postgres.digest;
@@ -506,6 +515,7 @@ export function createRun({
         throw new Error(
           'Pinned PostgreSQL image must be present locally for pilot resume',
         );
+      await startupCheckpoint(signal, permit);
       docker(['pull', image], { timeout: 240000 });
     }
     for (const [role, name] of Object.entries(pilotVolumes)) {
@@ -516,6 +526,7 @@ export function createRun({
           ? 'refusing pre-existing pilot volume; preserve all volumes and consult the recovery runbook forensic procedure'
           : 'missing pilot volume; preserve all volumes and consult the recovery runbook forensic procedure',
       );
+      await startupCheckpoint(signal, permit);
       if (pilot.fresh)
         docker([
           'volume',
@@ -532,13 +543,17 @@ export function createRun({
         0,
         'pilot volume already attached to a container',
       );
-      if (pilot.fresh) writePilotMarkers({ [role]: name }, image, true);
+      if (pilot.fresh) {
+        await startupCheckpoint(signal, permit);
+        writePilotMarkers({ [role]: name }, image, true);
+      }
     }
-    makePilotGuard(image);
+    await makePilotGuard(image, signal, permit);
   }
 
-  function makePilotGuard(image) {
+  async function makePilotGuard(image, signal, permit) {
     const name = 'mec-pilot-guard-' + guardToken;
+    await startupCheckpoint(signal, permit);
     guardWritable = pilot.fresh && !startSucceeded;
     guardCreateUncertain = true;
     try {
@@ -593,6 +608,7 @@ export function createRun({
       assertPilotGuardAttachments(attachedTo(name), guard);
     }
     guardCreateUncertain = false;
+    await startupCheckpoint(signal, permit);
     try {
       docker(
         pilotVolumeMarkerCommand(
@@ -751,7 +767,11 @@ export function createRun({
 
   return {
     id,
-    async start() {
+    get launchAttempted() {
+      return launched;
+    },
+    async start({ signal, permit } = {}) {
+      signal?.throwIfAborted();
       assert(
         !scannerUncertain,
         'pilot scanner termination or detachment is uncertain; retain all guards and locks for forensic recovery',
@@ -773,8 +793,10 @@ export function createRun({
             execute('docker', ['image', 'inspect', image]).status === 0,
         );
       if (pendingReplay) {
+        await startupCheckpoint(signal, permit);
         gate = await createGate();
         env.MEC_RECOVERY_GATE_ORIGIN = gate.origin;
+        signal?.throwIfAborted();
       }
       const preflight = execute(
         'aspire',
@@ -792,7 +814,10 @@ export function createRun({
         0,
         'refusing to take over an existing AppHost session',
       );
-      if (!guard) preparePilotVolumes();
+      signal?.throwIfAborted();
+      await startupCheckpoint(signal, permit);
+      if (!guard) await preparePilotVolumes(signal, permit);
+      await startupCheckpoint(signal, permit);
       if (pilot && !pilot.fresh) {
         const expectedSeal = verifiedSeal;
         verifiedSeal = undefined;
@@ -810,6 +835,7 @@ export function createRun({
         );
         verifiedSeal = expectedSeal;
       }
+      await startupCheckpoint(signal, permit);
       launched = true;
       launchUncertain = true;
       launchAttempted = true;
@@ -838,6 +864,7 @@ export function createRun({
       );
       session = detached;
       launchUncertain = false;
+      signal?.throwIfAborted();
       const resources = await until(
         'full profile',
         () => {
@@ -858,12 +885,15 @@ export function createRun({
             : null;
         },
         270,
+        signal,
       );
+      signal?.throwIfAborted();
       assert(
         ![...resources.keys()].some((name) => /gateway/i.test(name)),
         'unexpected gateway resource',
       );
       const containers = capture(resources);
+      await startupCheckpoint(signal, permit);
       if (pilot?.fresh) {
         const image =
           lock.images.postgres.repository + '@' + lock.images.postgres.digest;
@@ -885,6 +915,30 @@ export function createRun({
         );
         ownedContainer(containerId, id);
       }
+      function validateDockerExec(args) {
+        verifySession(sessions());
+        const index = args.findIndex((value) =>
+          Object.values(containers).includes(value),
+        );
+        assert(
+          args[0] === 'exec' &&
+            index > 0 &&
+            args
+              .slice(1, index)
+              .every((flag) => flag === '-i' || flag === '--interactive'),
+          'restricted fixture Docker exec required',
+        );
+        authorize(args[index]);
+      }
+      function dispatchDockerExec(args, options) {
+        if (!options?.captureOutput) return docker(args, options);
+        const captured = execute('docker', args, options);
+        assert.equal(captured.status, 0, 'Docker exec failed');
+        return {
+          stdout: captured.stdout ?? '',
+          stderr: captured.stderr ?? '',
+        };
+      }
       startSucceeded = true;
       console.log(
         'Aspire full ready in ' +
@@ -892,6 +946,7 @@ export function createRun({
           ' s',
       );
       return {
+        session: { appHostPid: session.appHostPid, cliPid: session.cliPid },
         adminPassword,
         gate,
         containers,
@@ -903,19 +958,18 @@ export function createRun({
           secret: appSecret,
         },
         docker(args, options) {
-          const index = args.findIndex((value) =>
-            Object.values(containers).includes(value),
-          );
-          assert(
-            args[0] === 'exec' &&
-              index > 0 &&
-              args
-                .slice(1, index)
-                .every((flag) => flag === '-i' || flag === '--interactive'),
-            'restricted fixture Docker exec required',
-          );
-          authorize(args[index]);
-          return docker(args, options);
+          validateDockerExec(args);
+          return dispatchDockerExec(args, options);
+        },
+        async dockerForward(
+          args,
+          options,
+          { signal, permit, beforeDispatch } = {},
+        ) {
+          validateDockerExec(args);
+          await startupCheckpoint(signal, permit);
+          beforeDispatch?.();
+          return dispatchDockerExec(args, options);
         },
         async withAnalyticsPaused(action) {
           const containerId = containers.analytics;
@@ -1241,7 +1295,7 @@ export function createRun({
         'pilot containers remain before verification',
       );
       verifiedSeal = undefined;
-      if (!guard) preparePilotVolumes();
+      if (!guard) await preparePilotVolumes();
       const actual = await captureVolumeSeal({
         volumes: pilotVolumes,
         verifyIdentity: verifyPilotVolume,
@@ -1307,7 +1361,7 @@ export function createRun({
         'Pinned PostgreSQL image must be present locally for pilot sealing',
       );
       try {
-        makePilotGuard(image);
+        await makePilotGuard(image);
         return await captureVolumeSeal({
           volumes: pilotVolumes,
           verifyIdentity: verifyPilotVolume,

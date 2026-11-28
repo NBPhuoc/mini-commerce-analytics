@@ -297,4 +297,6 @@ The standard persistent connected-trace fixture passed at `a7f351a` with `MEC_TE
 
 Issue #27's Windows archive-pruning assessment leaves pruning disabled: namespace durability, replacement-race protection and a verified restorable recovery point remain unresolved. Seven-day retention is not accepted. [Assessment](m6-27-business-recovery.md#issue-27--windows-archive-pruning-assessment)
 
+Issue #17's coordinated persistent Full fixture passed all seven checks, including correlated payment, pipeline failure, inventory invariant, stale publication and publisher-outage signals. Dashboard/TLS, retention and other NFR-06 release gates remain open. [Sanitized Full evidence](../evidence/m6-17-alert-full-6b5324e.md)
+
 Issue #56 adds a separate worker health probe for selected diagnostic-purge failure, backlog and stale completion. Independent alert delivery, live worker/database verification, dropped-event detection and complete 30-day source and copy coverage remain open. [Operator guidance](../runbooks/recovery.md)
