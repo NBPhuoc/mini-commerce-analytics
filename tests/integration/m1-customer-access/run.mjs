@@ -269,11 +269,42 @@ try {
   assert.equal(concurrent.filter((result) => result.status === 200).length, 1);
   assert(concurrent.every((result) => [200, 403, 409].includes(result.status)));
   const admins = await verifier.query(
-    `SELECT count(*)::int AS total FROM merchant.accounts a
+    `SELECT a.id FROM merchant.accounts a
       JOIN merchant.account_roles r ON r.account_id = a.id
      WHERE a.status = 'ACTIVE' AND r.role_code = 'ADMIN'`,
   );
-  assert.equal(admins.rows[0].total, 1);
+  assert.equal(admins.rowCount, 1);
+  const survivingAdmin = [firstAdmin, secondAdmin].find(
+    (actor) => actor.id === admins.rows[0].id,
+  );
+  assert(survivingAdmin);
+  const deniedKey = randomUUID();
+  const rejectLastAdmin = () =>
+    request(
+      survivingAdmin,
+      `/accounts/${survivingAdmin.id}/roles`,
+      'POST',
+      { roles: ['Customer'], reason: 'synthetic last-admin replay' },
+      deniedKey,
+    );
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const rejected = await rejectLastAdmin();
+    assert.equal(rejected.status, 409);
+    assert.equal(rejected.body.code, 'CONFLICT');
+  }
+  const denial = await verifier.query(
+    `SELECT outcome, result_ref FROM merchant.operation_keys
+      WHERE actor_id = $1 AND action = 'role.assign' AND key = $2`,
+    [survivingAdmin.id, deniedKey],
+  );
+  assert.equal(denial.rowCount, 1);
+  assert.equal(denial.rows[0].outcome, 'CONFLICT');
+  const deniedAudit = await verifier.query(
+    'SELECT outcome FROM merchant.audit_events WHERE id = $1',
+    [denial.rows[0].result_ref],
+  );
+  assert.equal(deniedAudit.rowCount, 1);
+  assert.equal(deniedAudit.rows[0].outcome, 'DENIED');
   console.log(
     'm1-customer-access: routes, replay, session revocation, journal, audit redaction, and concurrent last-Admin guard passed',
   );
