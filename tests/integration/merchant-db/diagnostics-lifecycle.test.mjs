@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { PassThrough } from 'node:stream';
 import { redactDiagnosticsError } from './diagnostics-lifecycle.mjs';
 import { createDiagnosticsCaller } from './diagnostics-lifecycle-caller.mjs';
+import pg from '../../../packages/merchant-db/node_modules/pg/lib/index.js';
 
 const never = () => new Promise(() => {});
 function fixture(options = {}) {
@@ -277,5 +278,135 @@ test('recursive error redaction retains nested failure context', () => {
   assert.doesNotMatch(
     JSON.stringify(safe, Object.getOwnPropertyNames(safe)),
     /abc123/,
+  );
+});
+
+test('concurrent caller connects before starting either query', async () => {
+  const f = fixture();
+  const steps = [];
+  await f
+    .run(async () => {
+      const other = await f.caller.connectClient(() => ({
+        async connect() {},
+        async end() {},
+        async query() {
+          steps.push('purge');
+          throw new Error('query read timeout');
+        },
+      }));
+      await assert.rejects(
+        f.caller.concurrentPurgeAndInsert(
+          other,
+          () => ({
+            async connect() {
+              await new Promise((resolve) => setImmediate(resolve));
+              steps.push('connected');
+            },
+            async end() {},
+            async query() {
+              steps.push('insert');
+              return {};
+            },
+          }),
+          (client) => client.query('insert'),
+        ),
+        /query read timeout/,
+      );
+    })
+    .then(
+      () => assert.fail('unconfirmed query must preserve container'),
+      (error) => assert.match(messages(error).join(' '), /preserve container/),
+    );
+  assert.deepEqual(steps, ['connected', 'purge', 'insert']);
+  assert.equal(f.removed(), 0);
+});
+
+test('unconfirmed query failures preserve the container while server errors permit cleanup', async () => {
+  for (const confirmed of [false, true]) {
+    const f = fixture();
+    const failure = confirmed
+      ? Object.assign(new pg.DatabaseError('constraint', 0, 'error'), {
+          severity: 'ERROR',
+          code: '23514',
+        })
+      : new Error('Query read timeout');
+    const execution = f.run(async () => {
+      const client = await f.caller.connectClient(() => ({
+        async connect() {},
+        async end() {},
+        async query() {
+          throw failure;
+        },
+      }));
+      await assert.rejects(client.query('test'), (error) => error === failure);
+    });
+    if (confirmed) await execution;
+    else await assert.rejects(execution, /cleanup failed/);
+    assert.equal(f.removed(), confirmed ? 1 : 0);
+  }
+});
+
+test('failed concurrent connection never starts the purge', async () => {
+  const f = fixture();
+  let started = false;
+  await assert.rejects(
+    f.run(async () => {
+      const other = await f.caller.connectClient(() => ({
+        async connect() {},
+        async end() {},
+        async query() {
+          started = true;
+        },
+      }));
+      await f.caller.concurrentPurgeAndInsert(
+        other,
+        () => ({
+          async connect() {
+            throw new Error('connection failed');
+          },
+          async end() {},
+        }),
+        (client) => client.query('insert'),
+      );
+    }),
+    /connection failed/,
+  );
+  assert.equal(started, false);
+  assert.equal(f.removed(), 1);
+});
+
+test('an in-flight query at cleanup preserves the container', async () => {
+  const f = fixture();
+  await assert.rejects(
+    f.run(async () => {
+      const client = await f.caller.connectClient(() => ({
+        async connect() {},
+        async end() {},
+        query: never,
+      }));
+      void client.query('test');
+    }),
+    /cleanup failed/,
+  );
+  assert.equal(f.removed(), 0);
+});
+
+test('bootstrap failure reports bounded allowlisted stderr without secrets', async () => {
+  const child = fakeChild('nonzero');
+  const end = child.stdin.end;
+  child.stdin.end = () => {
+    child.stderr.emit('data', Buffer.from('password=private ECONNREFUSED\n'));
+    child.stderr.emit('data', Buffer.alloc(5000, 'x'));
+    end();
+  };
+  const f = fixture({ spawnProcess: () => child });
+  await assert.rejects(
+    f.run(() => f.caller.bootstrap({})),
+    (error) => {
+      const text = messages(error).join(' ');
+      assert.match(text, /stderr codes ECONNREFUSED/);
+      assert.doesNotMatch(text, /private|xxxx/);
+      return true;
+    },
   );
 });

@@ -1,3 +1,5 @@
+import pg from '../../../packages/merchant-db/node_modules/pg/lib/index.js';
+
 import { createDiagnosticsLifecycle } from './diagnostics-lifecycle.mjs';
 
 // This is the same resource-owning caller used by the live proof and synthetic tests.
@@ -5,13 +7,51 @@ export function createDiagnosticsCaller(options) {
   const lifecycle = createDiagnosticsLifecycle(options);
   const { clients } = lifecycle;
 
+  function trackedClient(client) {
+    return new Proxy(client, {
+      get(target, property) {
+        if (property !== 'query') {
+          const value = Reflect.get(target, property, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        }
+        return (...args) =>
+          lifecycle.query(async () => {
+            try {
+              return await target.query(...args);
+            } catch (error) {
+              if (
+                !(error instanceof pg.DatabaseError) ||
+                error.severity !== 'ERROR'
+              )
+                lifecycle.preserve();
+              throw error;
+            }
+          });
+      },
+    });
+  }
+
+  async function concurrentPurgeAndInsert(other, makeClient, insert) {
+    const client = await connectClient(makeClient);
+    try {
+      return await Promise.all([
+        other.query('SELECT merchant.purge_pilot_diagnostics() AS n'),
+        insert(client, { job: 'notification' }),
+      ]);
+    } catch (error) {
+      // The other promise may still be executing even after Promise.all rejects.
+      lifecycle.preserve();
+      throw error;
+    }
+  }
+
   async function closeClient(client, name = 'client shutdown') {
     await lifecycle.shutdown(() => client.end(), name);
     clients.delete(client);
   }
 
   async function connectClient(makeClient) {
-    const client = makeClient();
+    const client = trackedClient(makeClient());
     clients.add(client);
     await client.connect();
     return client;
@@ -19,7 +59,7 @@ export function createDiagnosticsCaller(options) {
 
   async function connectAdmin(makeClient, pause, attempts = 60) {
     for (let i = 0; i < attempts; i++) {
-      const client = makeClient();
+      const client = trackedClient(makeClient());
       clients.add(client);
       try {
         await client.connect();
@@ -103,6 +143,7 @@ export function createDiagnosticsCaller(options) {
     bootstrap,
     closeClient,
     connectAdmin,
+    concurrentPurgeAndInsert,
     connectClient,
     dump,
     lifecycle,

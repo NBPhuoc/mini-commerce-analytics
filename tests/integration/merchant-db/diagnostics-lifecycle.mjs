@@ -7,10 +7,17 @@ export function createDiagnosticsLifecycle({
 } = {}) {
   const clients = new Set();
   const children = new Map();
+  const queries = new Set();
   let unsafe = false;
   const preserve = () => {
     unsafe = true;
   };
+
+  function query(action) {
+    const pending = Promise.resolve().then(action);
+    queries.add(pending);
+    return pending.finally(() => queries.delete(pending));
+  }
 
   async function bounded(promise, name, timeout = operationTimeout) {
     let timer;
@@ -137,14 +144,27 @@ export function createDiagnosticsLifecycle({
       child = spawnProcess(command, args, {
         env,
         windowsHide: true,
-        stdio: ['pipe', 'pipe', 'ignore'],
+        stdio: ['pipe', 'pipe', 'pipe'],
       });
     } catch (cause) {
       preserve();
       throw new Error(`${name} failed to start`, { cause });
     }
     const chunks = [];
+    const stderr = [];
+    let stderrBytes = 0;
     let streamError;
+    child.stderr.on('data', (chunk) => {
+      const remaining = 4096 - stderrBytes;
+      if (remaining > 0) {
+        const bounded = Buffer.from(chunk).subarray(0, remaining);
+        stderr.push(bounded);
+        stderrBytes += bounded.length;
+      }
+    });
+    child.stderr.on('error', (error) => {
+      streamError = error;
+    });
     child.stdout.on('data', (chunk) => chunks.push(chunk));
     child.stdout.on('error', (error) => {
       streamError = error;
@@ -167,8 +187,17 @@ export function createDiagnosticsLifecycle({
         child.exitCode === null
       ) {
         preserve();
+        const diagnostic = Buffer.concat(stderr).toString('utf8');
+        const codes = [
+          'ENOENT',
+          'EACCES',
+          'ECONNREFUSED',
+          'ECONNRESET',
+          'ETIMEDOUT',
+          'ENOTFOUND',
+        ].filter((code) => new RegExp(`\\b${code}\\b`, 'u').test(diagnostic));
         throw new Error(
-          `${name} failed (exit ${result.code ?? 'unknown'}, signal ${result.signal ?? 'none'})`,
+          `${name} failed (exit ${result.code ?? 'unknown'}, signal ${result.signal ?? 'none'}${codes.length ? `, stderr codes ${codes.join(', ')}` : ''})`,
           { cause: streamError ?? result.error },
         );
       }
@@ -201,6 +230,7 @@ export function createDiagnosticsLifecycle({
         return body(container);
       },
       async () => {
+        if (queries.size) preserve();
         const errors = [];
         for (const [child, exit] of children) {
           try {
@@ -250,6 +280,7 @@ export function createDiagnosticsLifecycle({
     bounded,
     cli,
     clients,
+    query,
     preserve,
     run,
     shutdown,

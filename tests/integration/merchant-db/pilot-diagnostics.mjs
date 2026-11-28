@@ -392,10 +392,16 @@ try {
       const first = (
         await runtime.query('SELECT merchant.purge_pilot_diagnostics() AS n')
       ).rows[0].n;
-      const [second, inserted] = await Promise.all([
-        other.query('SELECT merchant.purge_pilot_diagnostics() AS n'),
-        insert(await connect('merchant_runtime'), { job: 'notification' }),
-      ]);
+      const [second, inserted] = await caller.concurrentPurgeAndInsert(
+        other,
+        () =>
+          new pg.Client({
+            connectionString: url('merchant_runtime'),
+            connectionTimeoutMillis: operationTimeout,
+            query_timeout: operationTimeout,
+          }),
+        insert,
+      );
       assert.equal(first, 1000);
       assert.equal(second.rows[0].n, 1000);
       assert.equal(inserted.rowCount, 1);
@@ -415,10 +421,10 @@ try {
       );
       const protectedAfter = await protectedRows();
       assert.deepEqual(protectedAfter, protectedBefore);
-      console.log(
-        'PostgreSQL diagnostics persistence, retention, concurrency and grants passed',
-      );
     },
+  );
+  console.log(
+    'PostgreSQL diagnostics persistence, retention, concurrency and grants passed',
   );
 } catch (error) {
   throw redactDiagnosticsError(error, Object.values(passwords));
