@@ -21,7 +21,7 @@ This removal was requested in [#10](https://github.com/NBPhuoc/mini-commerce-ana
 
 ## Start the local preview
 
-With the pinned prerequisites available, bootstrap the workspace, build the apps, then start Aspire. Bootstrap installs frozen dependencies and restores the Aspire SDK. Each AppHost run generates its local credentials.
+With the pinned prerequisites available, bootstrap the workspace, build the apps, then start Aspire. Bootstrap installs frozen dependencies and restores the Aspire SDK. AppHost requires a stable `MEC_RESET_DELIVERY_KEY`: generate 32 random bytes as hexadecimal once (for example, `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`), then provision the value through your local secret manager or environment injection outside Git. Keep the same value across AppHost and worker restarts; never store it in this repository. Losing or changing it strands pending reset emails, so affected customers must request a new reset link.
 
 ```sh
 pnpm bootstrap

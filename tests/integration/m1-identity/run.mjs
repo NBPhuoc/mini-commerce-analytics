@@ -385,6 +385,46 @@ try {
   });
   const { JobsService } =
     await import('../../../apps/merchant-worker/dist/jobs.service.js');
+  const resetDeliveryKey = process.env.MEC_RESET_DELIVERY_KEY;
+  assert.match(resetDeliveryKey ?? '', /^[0-9a-f]{64}$/u);
+  const previousPollingMs = process.env.MERCHANT_JOB_POLL_MS;
+  process.env.MERCHANT_JOB_POLL_MS = '250';
+  process.env.MEC_RESET_DELIVERY_KEY = randomBytes(32).toString('hex');
+  try {
+    worker = new JobsService();
+    worker.onModuleInit();
+    let preservedEnvelope;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      preservedEnvelope = await admin.query(
+        `SELECT status, attempt_count, ciphertext IS NOT NULL AS protected
+         FROM merchant.reset_deliveries WHERE id = $1`,
+        [pendingDelivery.rows[0].id],
+      );
+      if (preservedEnvelope.rows[0]?.status === 'FAILED') break;
+      await pause(250);
+    }
+    assert.deepEqual(
+      preservedEnvelope.rows[0],
+      {
+        status: 'FAILED',
+        attempt_count: 0,
+        protected: true,
+      },
+      'wrong key preserves the envelope for a later retry',
+    );
+  } finally {
+    try {
+      if (worker) await worker.onApplicationShutdown();
+    } finally {
+      worker = undefined;
+      process.env.MEC_RESET_DELIVERY_KEY = resetDeliveryKey;
+    }
+  }
+  await admin.query(
+    `UPDATE merchant.reset_deliveries
+     SET available_at = statement_timestamp() WHERE id = $1`,
+    [pendingDelivery.rows[0].id],
+  );
   worker = new JobsService();
   worker.onModuleInit();
   let messageList;
@@ -410,7 +450,9 @@ try {
   );
   const resetUrl = message.Text.match(/https?:\/\/\S+/u)?.[0];
   assert.ok(resetUrl, 'reset link exists only in Mailpit message');
-  const resetToken = new URL(resetUrl).searchParams.get('reset');
+  const resetLink = new URL(resetUrl);
+  assert.equal(resetLink.searchParams.has('reset'), false);
+  const resetToken = new URLSearchParams(resetLink.hash.slice(1)).get('reset');
   assert.ok(resetToken);
   assert.equal(messageList.messages.length, 1, 'one reset email delivered');
   const sentDelivery = await admin.query(
@@ -448,7 +490,6 @@ try {
     event_leaks: 0,
     audit_leaks: 0,
   });
-  const previousPollingMs = process.env.MERCHANT_JOB_POLL_MS;
   await worker.onApplicationShutdown();
   worker = undefined;
   const knownAmbiguous = await request('password-reset/request', {

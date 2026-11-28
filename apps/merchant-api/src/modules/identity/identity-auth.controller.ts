@@ -121,7 +121,9 @@ export class IdentityAuthController {
     @Body() body: unknown,
     @Headers('origin') origin: string | undefined,
     @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse,
   ) {
+    this.setResetResponseHeaders(response);
     trustedBrowserOrigin(origin);
     return this.auth.requestPasswordReset(
       asRecord(body),
@@ -135,12 +137,19 @@ export class IdentityAuthController {
     @Body() body: unknown,
     @Headers('origin') origin: string | undefined,
     @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse,
   ): Promise<void> {
+    this.setResetResponseHeaders(response);
     trustedBrowserOrigin(origin);
     await this.auth.confirmPasswordReset(
       asRecord(body),
       request.socket.remoteAddress ?? '',
     );
+  }
+
+  private setResetResponseHeaders(response: ServerResponse): void {
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('Referrer-Policy', 'no-referrer');
   }
 
   private setSessionCookies(

@@ -85,7 +85,15 @@ await withJourneyDiagnostics(async (stage) => {
           shop,
           'Reset email uses the storefront origin',
         );
-        assert(link.searchParams.get('reset'), 'Reset email carries a token');
+        assert.equal(
+          link.searchParams.has('reset'),
+          false,
+          'reset token is not in the request query',
+        );
+        assert(
+          new URLSearchParams(link.hash.slice(1)).get('reset'),
+          'Reset email carries a token in the fragment',
+        );
         return link;
       }
       assert.equal(response.status, 404, 'Mailpit message lookup status');
@@ -439,27 +447,78 @@ await withJourneyDiagnostics(async (stage) => {
       'POST',
     );
     await shopper.getByRole('button', { name: 'Gửi hướng dẫn' }).click();
-    await expectResponse(await requested, 202, 'Reset request');
+    const requestResponse = await requested;
+    await expectResponse(requestResponse, 202, 'Reset request');
+    assert.equal(
+      await requestResponse.headerValue('cache-control'),
+      'no-store',
+    );
+    assert.equal(
+      await requestResponse.headerValue('referrer-policy'),
+      'no-referrer',
+    );
     const reset = await readResetLink(email);
+    const resetToken = new URLSearchParams(reset.hash.slice(1)).get('reset');
+    const resetNavigation = shopper.waitForRequest(
+      (request) =>
+        request.isNavigationRequest() &&
+        new URL(request.url()).pathname === '/',
+    );
     await shopper.goto(reset.href).catch(() => {
       throw new Error('Reset page failed to load');
     });
-    await shopper.getByLabel('Mật khẩu mới').fill(nextPassword);
+    const documentRequest = await resetNavigation;
+    assert.equal(new URL(documentRequest.url()).hash, '');
     assert.equal(
-      new URL(shopper.url()).search,
-      '',
-      'Reset code removed from browser address',
+      new URL(documentRequest.url()).searchParams.has('reset'),
+      false,
     );
+    assert.equal(
+      await shopper.locator('meta[name="referrer"]').getAttribute('content'),
+      'no-referrer',
+    );
+    await shopper.getByLabel('Mật khẩu mới').waitFor();
+    assert.equal(
+      new URL(shopper.url()).hash,
+      '',
+      'Reset code removed from browser history',
+    );
+    await shopper.getByLabel('Mật khẩu mới').fill(nextPassword);
     const confirmed = responseTo(
       shopper,
       '/auth/password-reset/confirm',
       'POST',
     );
+    const confirmationRequest = shopper.waitForRequest(
+      (request) =>
+        new URL(request.url()).pathname ===
+          '/api/v1/auth/password-reset/confirm' && request.method() === 'POST',
+    );
     await shopper.getByRole('button', { name: 'Cập nhật mật khẩu' }).click();
-    await expectResponse(await confirmed, 204, 'One-use reset confirmation');
+    const confirmationResponse = await confirmed;
+    await expectResponse(
+      confirmationResponse,
+      204,
+      'One-use reset confirmation',
+    );
+    const confirmation = await confirmationRequest;
+    assert.equal(new URL(confirmation.url()).search, '');
+    assert.equal(new URL(confirmation.url()).hash, '');
+    assert.deepEqual(confirmation.postDataJSON(), {
+      token: resetToken,
+      newPassword: nextPassword,
+    });
+    assert.equal(
+      await confirmationResponse.headerValue('cache-control'),
+      'no-store',
+    );
+    assert.equal(
+      await confirmationResponse.headerValue('referrer-policy'),
+      'no-referrer',
+    );
     const replay = await api(shop, '/auth/password-reset/confirm', {
       method: 'POST',
-      body: { token: reset.searchParams.get('reset'), newPassword: password },
+      body: { token: resetToken, newPassword: password },
     });
     assert(
       [400, 409].includes(replay.status),

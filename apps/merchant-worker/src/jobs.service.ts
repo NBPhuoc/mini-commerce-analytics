@@ -6,6 +6,7 @@ import {
 } from '@mec/config';
 import {
   Injectable,
+  Logger,
   OnApplicationShutdown,
   OnModuleInit,
 } from '@nestjs/common';
@@ -102,6 +103,7 @@ export function notificationMessageId(notificationId: string): string {
 
 @Injectable()
 export class JobsService implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger(JobsService.name);
   private readonly pool: pg.Pool | undefined;
   private readonly redis: Redis | undefined;
   private readonly queueConsumerRedis: Redis | undefined;
@@ -542,12 +544,9 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
         await client.query('COMMIT');
         return;
       }
-      if (
-        delivery.key_id !== resetDeliveryKeyId ||
-        !delivery.ciphertext ||
-        !delivery.nonce ||
-        !delivery.auth_tag
-      ) {
+      if (delivery.key_id !== resetDeliveryKeyId)
+        throw new Error('reset delivery key unavailable');
+      if (!delivery.ciphertext || !delivery.nonce || !delivery.auth_tag) {
         await client.query(
           `UPDATE merchant.reset_deliveries
            SET status = 'FAILED', available_at = expires_at, ciphertext = NULL,
@@ -627,7 +626,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
         [delivery.id, lease.attempt_number],
       );
       const resetUrl = new URL('/', origin!);
-      resetUrl.searchParams.set('reset', rawToken);
+      resetUrl.hash = new URLSearchParams({ reset: rawToken }).toString();
       mail = {
         id: delivery.id,
         attemptId: attempt.rows[0]!.id,
@@ -646,18 +645,22 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     } catch {
       await client.query('ROLLBACK').catch(() => {});
       if (!clientReleased) client.release();
-      if (!mail)
+      if (!mail) {
+        this.logger.warn(
+          'Reset delivery failed before SMTP; protected envelope retained for retry.',
+        );
         await this.pool
           .query(
             `UPDATE merchant.reset_deliveries
-             SET status = 'FAILED', available_at = expires_at, ciphertext = NULL,
-                 nonce = NULL, auth_tag = NULL, key_id = NULL,
+             SET status = 'FAILED',
+                 available_at = statement_timestamp() + interval '30 seconds',
                  updated_at = statement_timestamp()
              WHERE id = $1 AND status IN ('PENDING', 'FAILED')
                AND lease_id IS NULL`,
             [deliveryId],
           )
           .catch(() => {});
+      }
     }
   }
 

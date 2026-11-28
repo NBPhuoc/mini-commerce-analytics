@@ -89,12 +89,15 @@ export default function AccountClient() {
   );
   const [token, setToken] = useState('');
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const reset = params.get('reset');
+    const reset = new URLSearchParams(location.hash.slice(1)).get('reset');
     if (reset) {
+      history.replaceState(
+        history.state,
+        '',
+        location.pathname + location.search,
+      );
       setToken(reset);
       setMode('reset');
-      history.replaceState(null, '', location.pathname);
     } else if (csrf()) {
       void loadAccount().catch((error: unknown) => {
         setNotice(
