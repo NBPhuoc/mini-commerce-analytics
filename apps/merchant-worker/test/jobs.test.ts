@@ -6,6 +6,8 @@ import {
   isLoopbackHttpUrl,
   notificationMessageId,
 } from '../src/jobs.service.js';
+import { HealthController } from '../src/health.controller.js';
+import type { HealthService } from '../src/health.service.js';
 
 vi.mock('@mec/config', async (importOriginal) => ({
   ...(await importOriginal<typeof config>()),
@@ -88,6 +90,36 @@ describe('notification diagnostics', () => {
 });
 
 describe('pilot retention monitoring', () => {
+  it('exposes failed, backlogged, stale and recovered purge state independently of readiness', async () => {
+    vi.stubEnv('MEC_PILOT_DIAGNOSTICS_PURGE', '1');
+    vi.stubEnv('MERCHANT_DATABASE_URL', '');
+    const service = new JobsService();
+    const controller = new HealthController({} as HealthService, service);
+    vi.stubEnv('MERCHANT_DATABASE_URL', 'postgres://private');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const purge = vi.mocked(purgePilotDiagnostics);
+    const internal = service as unknown as {
+      runDiagnosticsPurge: () => Promise<void>;
+    };
+    const run = () => internal.runDiagnosticsPurge();
+    expect(() => controller.diagnosticsRetention()).toThrow();
+    purge.mockResolvedValueOnce({ deleted: 0, remaining: false });
+    await run();
+    expect(controller.diagnosticsRetention()).toEqual({ status: 'ok' });
+    purge.mockRejectedValueOnce(new Error('secret'));
+    await run();
+    expect(() => controller.diagnosticsRetention()).toThrow();
+    purge.mockResolvedValueOnce({ deleted: 0, remaining: true });
+    await run();
+    expect(() => controller.diagnosticsRetention()).toThrow();
+    purge.mockResolvedValueOnce({ deleted: 0, remaining: false });
+    await run();
+    expect(controller.diagnosticsRetention()).toEqual({ status: 'ok' });
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 7_200_000);
+    expect(() => controller.diagnosticsRetention()).toThrow();
+    await service.onApplicationShutdown();
+  });
+
   it.each([
     [
       'empty',

@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createServer, request as httpRequest } from 'node:http';
 import { after, before, test } from 'node:test';
 import { proxyBrowserRequest } from '../../../packages/contracts/dist/browser-proxy.js';
+import './inventory-correlation.test.mjs';
 
 const upstreamRequests = [];
 let upstream;

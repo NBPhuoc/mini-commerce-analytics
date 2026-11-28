@@ -2,11 +2,14 @@
 
 import json
 import os
+from heapq import merge
+from time import time
 from uuid import UUID
 
 import psycopg
 from dagster import (
     Config,
+    DagsterEventType,
     DefaultScheduleStatus,
     DefaultSensorStatus,
     Definitions,
@@ -18,8 +21,12 @@ from dagster import (
     op,
     sensor,
 )
+from dagster._core.event_api import EventLogCursor
 
 from mec_elt.pipeline import run_pipeline
+
+_FAILURE_BATCH_SIZE = 100
+_FAILURE_OVERLAP_IDS = 1000
 
 
 @op
@@ -75,6 +82,105 @@ operational_pipeline_schedule = ScheduleDefinition(
 )
 
 
+@sensor(minimum_interval_seconds=30, default_status=DefaultSensorStatus.RUNNING)
+def operational_pipeline_failure_delivery(context: SensorEvaluationContext):
+    """Replay retained failures, including bounded out-of-order storage commits.
+
+    A new cursor starts at the oldest retained failure. Each overlap sweep keeps
+    its starting high-water mark and floor until all its pages have been read.
+    Its successor starts at that mark minus the overlap, so a record becoming
+    visible within the window during a sweep is revisited even behind its page
+    cursor. Delivery still depends on eventual successful ticks, retained event
+    records, and commits becoming visible within the ID window; logging and
+    cursor persistence are not atomic, so replay can produce duplicate alerts.
+    Events timestamped before cursor initialization are labeled historical
+    replay; later events are newly observed, including late commits. Legacy
+    cursors acquire this boundary on their next successful tick.
+    """
+    try:
+        state = json.loads(context.cursor) if context.cursor else {}
+        high = state.get("high", 0)
+        # Legacy cursors did not preserve the sweep's starting high-water mark.
+        target = state.get("sweep_target", high)
+        floor = state.get("sweep_floor", max(high - _FAILURE_OVERLAP_IDS, 0))
+        sweep = state.get("sweep", floor) if "sweep_target" in state else floor
+        seen = set(state.get("seen", []))
+        replay_boundary = state["replay_boundary"] if "replay_boundary" in state else time()
+
+        def fetch(after):
+            cursor = EventLogCursor.from_storage_id(after).to_string() if after else None
+            return context.instance.fetch_run_status_changes(
+                DagsterEventType.RUN_FAILURE,
+                limit=_FAILURE_BATCH_SIZE,
+                cursor=cursor,
+                ascending=True,
+            ).records
+
+        forward = fetch(high)
+        overlap = fetch(sweep) if target else []
+    except Exception:
+        context.log.error(
+            json.dumps(
+                {
+                    "event": "pipeline_failure_delivery_check_failed",
+                    "severity": "error",
+                    "job": "operational_pipeline_job",
+                    "action": "check_dagster_event_storage",
+                }
+            )
+        )
+        return
+
+    for record in merge(forward, overlap, key=lambda item: item.storage_id):
+        if record.storage_id in seen:
+            continue
+        seen.add(record.storage_id)
+        entry = record.event_log_entry
+        event = entry.dagster_event
+        if event and event.job_name == "operational_pipeline_job":
+            try:
+                run_id = str(UUID(entry.run_id))
+            except (ValueError, TypeError, AttributeError):
+                continue
+            context.log.error(
+                json.dumps(
+                    {
+                        "event": "pipeline_failure",
+                        "severity": "error",
+                        "job": "operational_pipeline_job",
+                        "run_id": run_id,
+                        "event_timestamp": entry.timestamp,
+                        "delivery_context": (
+                            "historical_replay"
+                            if entry.timestamp < replay_boundary
+                            else "new_failure"
+                        ),
+                        "action": "inspect_pipeline_run",
+                    }
+                )
+            )
+    if forward:
+        high = forward[-1].storage_id
+    if not target or len(overlap) < _FAILURE_BATCH_SIZE or overlap[-1].storage_id >= target:
+        floor = max(target - _FAILURE_OVERLAP_IDS, 0)
+        sweep = floor
+        target = high
+    else:
+        sweep = overlap[-1].storage_id
+    context.update_cursor(
+        json.dumps(
+            {
+                "high": high,
+                "sweep": sweep,
+                "sweep_floor": floor,
+                "sweep_target": target,
+                "replay_boundary": replay_boundary,
+                "seen": sorted(record_id for record_id in seen if record_id > floor),
+            }
+        )
+    )
+
+
 @sensor(minimum_interval_seconds=300, default_status=DefaultSensorStatus.RUNNING)
 def operational_pipeline_freshness(context: SensorEvaluationContext):
     """Alert when the published source snapshot is stale or cannot be checked."""
@@ -126,5 +232,5 @@ def operational_pipeline_freshness(context: SensorEvaluationContext):
 definitions = Definitions(
     jobs=[synthetic_runtime_job, operational_pipeline_job],
     schedules=[operational_pipeline_schedule],
-    sensors=[operational_pipeline_freshness],
+    sensors=[operational_pipeline_freshness, operational_pipeline_failure_delivery],
 )
