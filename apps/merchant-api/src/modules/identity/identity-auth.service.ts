@@ -385,35 +385,47 @@ export class IdentityAuthService implements OnApplicationShutdown {
       const rawToken = randomBytes(32).toString('base64url');
       const tokenDigest = digest(rawToken);
       let resetCreated = false;
-      const client = await this.connect();
       try {
-        await client.query('BEGIN');
-        const locked = await client.query<{
-          id: string;
-          email_normalized: string;
-        }>(
-          `SELECT id, email_normalized FROM merchant.accounts WHERE id = $1 AND status = 'ACTIVE' FOR UPDATE`,
-          [account.id],
-        );
-        if (locked.rows[0]) {
-          await client.query(
-            `INSERT INTO merchant.reset_tokens (digest, account_id, created_at, expires_at)
+        const client = await this.connect();
+        let discardClient = false;
+        try {
+          await client.query('BEGIN');
+          const locked = await client.query<{
+            id: string;
+            email_normalized: string;
+          }>(
+            `SELECT id, email_normalized FROM merchant.accounts WHERE id = $1 AND status = 'ACTIVE' FOR UPDATE`,
+            [account.id],
+          );
+          if (locked.rows[0]) {
+            await client.query(
+              `INSERT INTO merchant.reset_tokens (digest, account_id, created_at, expires_at)
             VALUES ($1, $2, statement_timestamp(), statement_timestamp() + interval '30 minutes')`,
-            [tokenDigest, account.id],
-          );
-          await client.query(
-            `INSERT INTO merchant.audit_events (service_id, action, entity_type, entity_id, outcome, correlation_id)
+              [tokenDigest, account.id],
+            );
+            await client.query(
+              `INSERT INTO merchant.audit_events (service_id, action, entity_type, entity_id, outcome, correlation_id)
             VALUES ('identity.auth', 'PasswordResetRequested', 'account', $1, 'SUCCEEDED', $2)`,
-            [account.id, randomUUID()],
-          );
-          resetCreated = true;
+              [account.id, randomUUID()],
+            );
+            resetCreated = true;
+          }
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK').catch(() => {
+            discardClient = true;
+          });
+          throw error;
+        } finally {
+          client.release(discardClient);
         }
-        await client.query('COMMIT');
       } catch {
-        await client.query('ROLLBACK').catch(() => {});
-        throw unavailable();
-      } finally {
-        client.release();
+        try {
+          console.error(
+            JSON.stringify({ event: 'identity.reset_request_failed' }),
+          );
+        } catch {}
+        return { message: resetAcknowledgment };
       }
       if (resetCreated) {
         const origin = process.env.STOREFRONT_ORIGIN;
