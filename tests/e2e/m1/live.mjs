@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
+import {
+  closeJourneyBrowser,
+  withJourneyDiagnostics,
+} from './journey-diagnostics.mjs';
+import { adminKeyboardLogin } from './admin-keyboard-login.mjs';
+import { expireOwnedSession, sessionClaims } from './session-expiry.mjs';
 
 function sandboxOrigin(name) {
   const value = new URL(process.env[name]);
@@ -10,285 +16,483 @@ function sandboxOrigin(name) {
   return value.origin;
 }
 
-const shop = sandboxOrigin('STOREFRONT_BASE_URL');
-const admin = sandboxOrigin('ADMIN_BASE_URL');
-const mailpit = sandboxOrigin('MAILPIT_BASE_URL');
-const adminPassword = process.env.MEC_DEMO_ADMIN_PASSWORD;
-assert(
-  /^[0-9a-f]{64}$/u.test(adminPassword ?? ''),
-  'Expected the isolated Admin seed secret',
-);
-const suffix = randomBytes(8).toString('hex');
-const email = 'm1-' + suffix + '@example.test';
-const otherEmail = 'm1-other-' + suffix + '@example.test';
-const password = randomBytes(16).toString('hex');
-const nextPassword = randomBytes(16).toString('hex');
-const address = {
-  recipientName: 'Người nhận thử nghiệm',
-  phone: '+84912345678',
-  locality: 'TP.HCM',
-  detail: '1 Đường thử nghiệm',
-};
-
-function api(origin, route, options = {}) {
-  const { bearer, body, method = 'GET' } = options;
-  return fetch(origin + '/api/v1' + route, {
-    method,
-    headers: {
-      Origin: origin,
-      ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-    redirect: 'error',
-    signal: AbortSignal.timeout(10_000),
-  });
-}
-
-function responseTo(page, path, method) {
-  return page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === '/api/v1' + path &&
-      response.request().method() === method,
+await withJourneyDiagnostics(async (stage) => {
+  const shop = sandboxOrigin('STOREFRONT_BASE_URL');
+  const admin = sandboxOrigin('ADMIN_BASE_URL');
+  const mailpit = sandboxOrigin('MAILPIT_BASE_URL');
+  const adminPassword = process.env.MEC_DEMO_ADMIN_PASSWORD;
+  assert(
+    /^[0-9a-f]{64}$/u.test(adminPassword ?? ''),
+    'Expected the isolated Admin seed secret',
   );
-}
+  const suffix = randomBytes(8).toString('hex');
+  const email = 'm1-' + suffix + '@example.test';
+  const otherEmail = 'm1-other-' + suffix + '@example.test';
+  const password = randomBytes(16).toString('hex');
+  const nextPassword = randomBytes(16).toString('hex');
+  const address = {
+    recipientName: 'Người nhận thử nghiệm',
+    phone: '+84912345678',
+    locality: 'TP.HCM',
+    detail: '1 Đường thử nghiệm',
+  };
 
-async function expectResponse(response, status, context) {
-  assert.equal(response.status(), status, context);
-  return status === 204 ? undefined : response.json();
-}
-
-async function readResetLink(recipient) {
-  const endpoint = new URL('/view/latest.txt', mailpit);
-  endpoint.searchParams.set('query', 'to:' + recipient);
-  for (let attempts = 0; attempts < 40; attempts++) {
-    const response = await fetch(endpoint, {
-      signal: AbortSignal.timeout(4000),
+  function api(origin, route, options = {}) {
+    const { bearer, body, method = 'GET' } = options;
+    return fetch(origin + '/api/v1' + route, {
+      method,
+      headers: {
+        Origin: origin,
+        ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
     });
-    if (response.ok) {
-      const text = await response.text();
-      const match = text.match(/https?:\/\/[^\s<>]+/u);
-      assert(match, 'Reset email should contain a link');
-      const link = new URL(match[0]);
-      assert.equal(link.origin, shop, 'Reset email uses the storefront origin');
-      assert(link.searchParams.get('reset'), 'Reset email carries a token');
-      return link;
-    }
-    assert.equal(response.status, 404, 'Mailpit message lookup status');
-    await delay(250);
   }
-  throw new Error('Timed out waiting for Mailpit reset email');
-}
 
-const browser = await chromium.launch({ headless: true });
-try {
-  const shopper = await browser.newPage({
-    viewport: { width: 360, height: 800 },
-  });
-  await shopper.goto(shop);
-  await shopper.getByRole('button', { name: 'Tạo tài khoản' }).click();
-  await shopper.getByLabel('Tên hiển thị').fill('Khách hàng thử nghiệm');
-  await shopper.getByLabel('Email').fill(email);
-  await shopper.getByLabel('Mật khẩu').fill(password);
-  const registered = responseTo(shopper, '/auth/register', 'POST');
-  await shopper.getByRole('button', { name: 'Đăng ký', exact: true }).click();
-  const firstSession = await expectResponse(
-    await registered,
-    201,
-    'Storefront registration',
-  );
-  await shopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();
+  function responseTo(page, path, method) {
+    const response = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/v1' + path &&
+        response.request().method() === method,
+    );
+    // The triggering action can fail before its response is awaited.
+    response.catch(() => {});
+    return response;
+  }
 
-  await shopper.getByLabel('Người nhận').fill(address.recipientName);
-  await shopper.getByLabel('Điện thoại').fill(address.phone);
-  await shopper.getByLabel('Quận, tỉnh/thành').fill(address.locality);
-  await shopper.getByLabel('Địa chỉ chi tiết').fill(address.detail);
-  const created = responseTo(shopper, '/me/addresses', 'POST');
-  await shopper.getByRole('button', { name: 'Thêm địa chỉ' }).click();
-  const ownAddress = await expectResponse(
-    await created,
-    201,
-    'Storefront address creation',
-  );
-  const handleDefault = responseTo(
-    shopper,
-    '/me/addresses/' + ownAddress.id + '/default',
-    'POST',
-  );
-  await shopper.getByRole('button', { name: 'Đặt mặc định' }).click();
-  await expectResponse(await handleDefault, 200, 'Set the default address');
-  await shopper.getByText('(Mặc định)', { exact: false }).waitFor();
-  await shopper.reload();
-  await shopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();
-  await shopper.getByText('(Mặc định)', { exact: false }).waitFor();
-  await shopper.getByLabel('Tên hiển thị').fill('Hồ sơ đã đổi');
-  const savedProfile = responseTo(shopper, '/me', 'PATCH');
-  await shopper.getByRole('button', { name: 'Lưu hồ sơ' }).click();
-  await expectResponse(await savedProfile, 200, 'Save owned customer profile');
-  await shopper
-    .getByRole('heading', { name: 'Hồ sơ của Hồ sơ đã đổi' })
-    .waitFor();
-  const card = shopper
-    .locator('article')
-    .filter({ hasText: address.recipientName });
-  const editedAddress = '2 Đường thử nghiệm';
-  await card.getByLabel('Địa chỉ chi tiết').fill(editedAddress);
-  const savedAddress = responseTo(
-    shopper,
-    '/me/addresses/' + ownAddress.id,
-    'PATCH',
-  );
-  await card.getByRole('button', { name: 'Cập nhật' }).click();
-  await expectResponse(await savedAddress, 200, 'Save the owned address');
-  await card.getByText(editedAddress, { exact: false }).waitFor();
-  assert.equal(
-    await shopper.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-    true,
-  );
-  console.log(
-    'PASS Chromium 360 px: registration, profile and address edits, default and reload',
-  );
+  async function expectResponse(response, status, context) {
+    assert.equal(response.status(), status, context);
+    return status === 204 ? undefined : response.json();
+  }
 
-  const other = await api(shop, '/auth/register', {
-    method: 'POST',
-    body: { email: otherEmail, password, displayName: 'Khách thử thứ hai' },
-  });
-  assert.equal(other.status, 201, 'Second synthetic Customer registration');
-  const otherToken = (await other.json()).accessToken;
-  const foreign = await api(shop, '/me/addresses/' + ownAddress.id, {
-    method: 'PATCH',
-    bearer: otherToken,
-    body: address,
-  });
-  assert.equal(foreign.status, 404, 'Foreign address must be hidden');
-  assert.equal((await foreign.json()).code, 'NOT_FOUND');
-  assert.equal(
-    (await api(admin, '/admin/accounts', { bearer: otherToken })).status,
-    403,
-  );
-  assert.equal((await api(admin, '/admin/accounts')).status, 401);
-  assert.equal(
-    (await api(shop, '/mock-payment/test/scenarios/sample')).status,
-    404,
-  );
-  console.log(
-    'PASS live proxy: own scope enforced, foreign address hidden, role and private route denied',
-  );
+  async function readResetLink(recipient) {
+    const endpoint = new URL('/view/latest.txt', mailpit);
+    endpoint.searchParams.set('query', 'to:' + recipient);
+    for (let attempts = 0; attempts < 40; attempts++) {
+      const response = await fetch(endpoint, {
+        signal: AbortSignal.timeout(4000),
+      });
+      if (response.ok) {
+        const text = await response.text();
+        const match = text.match(/https?:\/\/[^\s<>]+/u);
+        assert(match, 'Reset email should contain a link');
+        const link = new URL(match[0]);
+        assert.equal(
+          link.origin,
+          shop,
+          'Reset email uses the storefront origin',
+        );
+        assert(link.searchParams.get('reset'), 'Reset email carries a token');
+        return link;
+      }
+      assert.equal(response.status, 404, 'Mailpit message lookup status');
+      await delay(250);
+    }
+    const error = new Error('Timed out waiting for Mailpit reset email');
+    error.name = 'TimeoutError';
+    throw error;
+  }
 
-  const removed = responseTo(
-    shopper,
-    '/me/addresses/' + ownAddress.id,
-    'DELETE',
-  );
-  await card.getByRole('button', { name: 'Xóa địa chỉ' }).click();
-  await expectResponse(await removed, 204, 'Remove owned default address');
-  await card.waitFor({ state: 'hidden' });
-  console.log(
-    'PASS Chromium: deleting the default address removes it from the account',
-  );
+  async function tabTo(page, control) {
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      await page.keyboard.press('Tab');
+      if (
+        await control.evaluate((element) => element === document.activeElement)
+      ) {
+        assert.equal(
+          await control.isVisible(),
+          true,
+          'Focused control is visible',
+        );
+        assert.equal(
+          await control.evaluate((element) => {
+            const style = getComputedStyle(element);
+            const rgb = (color) => {
+              const match = color.match(
+                /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\s*\)$/u,
+              );
+              return match && Number(match[4] ?? 1) === 1
+                ? match.slice(1, 4).map(Number)
+                : null;
+            };
+            let parent = element.parentElement;
+            let background = null;
+            while (parent && !background) {
+              background = rgb(getComputedStyle(parent).backgroundColor);
+              parent = parent.parentElement;
+            }
+            const outline = rgb(style.outlineColor);
+            if (!outline || !background) return false;
+            const luminance = (color) =>
+              color
+                .map((channel) => {
+                  const value = channel / 255;
+                  return value <= 0.04045
+                    ? value / 12.92
+                    : ((value + 0.055) / 1.055) ** 2.4;
+                })
+                .reduce(
+                  (sum, value, index) =>
+                    sum + value * [0.2126, 0.7152, 0.0722][index],
+                  0,
+                );
+            const values = [luminance(outline), luminance(background)].sort(
+              (a, b) => b - a,
+            );
+            return (
+              element.matches(':focus-visible') &&
+              style.outlineStyle !== 'none' &&
+              Number.parseFloat(style.outlineWidth) > 0 &&
+              (values[0] + 0.05) / (values[1] + 0.05) >= 3
+            );
+          }),
+          true,
+          'Computed focus outline contrasts with the nearest opaque ancestor background',
+        );
+        return;
+      }
+    }
+    assert.fail('Control was not reachable by Tab');
+  }
 
-  await shopper.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
-  await shopper.getByRole('button', { name: 'Quên mật khẩu?' }).click();
-  await shopper.getByLabel('Email').fill(email);
-  const requested = responseTo(shopper, '/auth/password-reset/request', 'POST');
-  await shopper.getByRole('button', { name: 'Gửi hướng dẫn' }).click();
-  await expectResponse(await requested, 202, 'Reset request');
-  const reset = await readResetLink(email);
-  await shopper.goto(reset.href).catch(() => {
-    throw new Error('Reset page failed to load');
-  });
-  await shopper.getByLabel('Mật khẩu mới').fill(nextPassword);
-  assert.equal(
-    new URL(shopper.url()).search,
-    '',
-    'Reset code removed from browser address',
-  );
-  const confirmed = responseTo(shopper, '/auth/password-reset/confirm', 'POST');
-  await shopper.getByRole('button', { name: 'Cập nhật mật khẩu' }).click();
-  await expectResponse(await confirmed, 204, 'One-use reset confirmation');
-  const replay = await api(shop, '/auth/password-reset/confirm', {
-    method: 'POST',
-    body: { token: reset.searchParams.get('reset'), newPassword: password },
-  });
-  assert(
-    [400, 409].includes(replay.status),
-    'Used password reset code must be rejected',
-  );
-  assert.equal(
-    (await api(shop, '/me', { bearer: firstSession.accessToken })).status,
-    401,
-  );
-  await shopper.getByLabel('Email').fill(email);
-  await shopper.getByLabel('Mật khẩu').fill(nextPassword);
-  const login = responseTo(shopper, '/auth/login', 'POST');
-  await shopper.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  const liveShopSession = await expectResponse(
-    await login,
-    200,
-    'Sign in after reset',
-  );
-  console.log(
-    'PASS Chromium and Mailpit: reset link, clean URL, one use and sign-in with new password',
-  );
+  const browser = await chromium.launch({ headless: true });
+  let journeyFailed = false;
+  try {
+    stage('session-expiry-registration');
+    const expiryShopper = await browser.newPage({
+      viewport: { width: 360, height: 800 },
+    });
+    const expiryEmail = 'm1-expiry-' + suffix + '@example.test';
+    await expiryShopper.goto(shop);
+    await expiryShopper.getByRole('button', { name: 'Tạo tài khoản' }).click();
+    await expiryShopper.getByLabel('Tên hiển thị').fill('Khách thử hết hạn');
+    await expiryShopper.getByLabel('Email').fill(expiryEmail);
+    await expiryShopper.getByLabel('Mật khẩu').fill(password);
+    const expiryRegistered = responseTo(
+      expiryShopper,
+      '/auth/register',
+      'POST',
+    );
+    await expiryShopper
+      .getByRole('button', { name: 'Đăng ký', exact: true })
+      .click();
+    const expirySession = await expectResponse(
+      await expiryRegistered,
+      201,
+      'Expiry registration',
+    );
+    await expiryShopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();
+    sessionClaims(expirySession);
+    stage('session-expiry-mutation');
+    expireOwnedSession(expirySession);
+    sessionClaims(expirySession);
+    stage('session-expiry-denial');
+    const expiredRequest = responseTo(expiryShopper, '/me', 'PATCH').then(
+      (response) => {
+        sessionClaims(expirySession);
+        return response;
+      },
+    );
+    const expiredRefresh = responseTo(expiryShopper, '/auth/refresh', 'POST');
+    const [expiredResponse] = await Promise.all([
+      expiredRequest,
+      expiryShopper.getByRole('button', { name: 'Lưu hồ sơ' }).click(),
+    ]);
+    assert.equal(expiredResponse.status(), 401, 'Expired protected request');
+    assert.equal((await expiredRefresh).status(), 401, 'Expired refresh');
+    await expiryShopper
+      .getByRole('status')
+      .filter({
+        hasText: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+      })
+      .waitFor();
+    await expiryShopper
+      .getByRole('heading', { name: 'Đăng nhập', exact: true })
+      .waitFor();
+    stage('session-expiry-retry');
+    await expiryShopper.getByLabel('Email').fill(expiryEmail);
+    await expiryShopper.getByLabel('Mật khẩu').fill(password);
+    const retry = responseTo(expiryShopper, '/auth/login', 'POST');
+    await expiryShopper
+      .getByRole('button', { name: 'Đăng nhập', exact: true })
+      .click();
+    await expectResponse(await retry, 200, 'Expiry sign-in retry');
+    await expiryShopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();
+    await expiryShopper.close();
+    console.log(
+      'PASS Chromium: expired session denial, refresh and sign-in retry',
+    );
 
-  const staff = await browser.newPage({
-    viewport: { width: 1440, height: 900 },
-  });
-  await staff.goto(admin);
-  await staff.getByLabel('Email').fill('admin@example.test');
-  await staff.getByLabel('Mật khẩu').fill(adminPassword);
-  const staffLogin = responseTo(staff, '/auth/login', 'POST');
-  await staff.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  const staffSession = await expectResponse(
-    await staffLogin,
-    200,
-    'Admin sign-in',
-  );
-  await staff.getByRole('heading', { name: 'Quản lý tài khoản' }).waitFor();
-  await staff.getByLabel('Lý do thay đổi').fill('Kiểm tra quyền trong demo');
-  const row = staff.getByRole('row').filter({ hasText: email });
-  staff.once('dialog', (dialog) => dialog.accept());
-  const locked = responseTo(
-    staff,
-    '/admin/accounts/' + firstSession.profile.id + '/lock',
-    'POST',
-  );
-  await row.getByRole('button', { name: 'Khóa', exact: true }).click();
-  const lockedAccount = await expectResponse(
-    await locked,
-    200,
-    'Admin lock command',
-  );
-  assert.equal(lockedAccount.status, 'LOCKED');
-  assert.equal(
-    (await api(shop, '/me', { bearer: liveShopSession.accessToken })).status,
-    401,
-  );
-  await shopper.reload();
-  await shopper
-    .getByRole('heading', { name: 'Đăng nhập', exact: true })
-    .waitFor();
-  const audit = await api(admin, '/admin/audit?page=1&pageSize=100', {
-    bearer: staffSession.accessToken,
-  });
-  assert.equal(audit.status, 200);
-  const entries = (await audit.json()).items;
-  assert(
-    entries.some(
-      (event) =>
-        event.entityId === firstSession.profile.id &&
-        event.outcome === 'SUCCEEDED',
-    ),
-  );
-  assert(
-    !JSON.stringify(entries).includes(email),
-    'Audit should omit the customer email',
-  );
-  console.log(
-    'PASS Chromium desktop: Admin account lock, immediate session revocation and redacted audit',
-  );
-} finally {
-  await browser.close();
-}
+    stage('storefront-registration');
+    const shopper = await browser.newPage({
+      viewport: { width: 360, height: 800 },
+    });
+    await shopper.goto(shop);
+    const registerButton = shopper.getByRole('button', {
+      name: 'Tạo tài khoản',
+    });
+    await registerButton.waitFor();
+    await tabTo(shopper, registerButton);
+    await shopper.keyboard.press('Enter');
+    await shopper.getByRole('heading', { name: 'Đăng ký' }).waitFor();
+    await tabTo(shopper, shopper.getByLabel('Tên hiển thị'));
+    await shopper.keyboard.type('Khach hang thu nghiem');
+    await shopper.keyboard.press('Tab');
+    assert.equal(
+      await shopper
+        .getByLabel('Email')
+        .evaluate((element) => element === document.activeElement),
+      true,
+      'Tab reaches registration email',
+    );
+    await shopper.keyboard.type(email);
+    await shopper.keyboard.press('Tab');
+    assert.equal(
+      await shopper
+        .getByLabel('Mật khẩu')
+        .evaluate((element) => element === document.activeElement),
+      true,
+      'Tab reaches registration password',
+    );
+    await shopper.keyboard.type(password);
+    const submitRegistration = shopper.getByRole('button', {
+      name: 'Đăng ký',
+      exact: true,
+    });
+    await tabTo(shopper, submitRegistration);
+    const registered = responseTo(shopper, '/auth/register', 'POST');
+    await shopper.keyboard.press('Enter');
+    const firstSession = await expectResponse(
+      await registered,
+      201,
+      'Storefront registration',
+    );
+    await shopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();
+
+    stage('storefront-profile-address');
+    await shopper.getByLabel('Người nhận').fill(address.recipientName);
+    await shopper.getByLabel('Điện thoại').fill(address.phone);
+    await shopper.getByLabel('Quận, tỉnh/thành').fill(address.locality);
+    await shopper.getByLabel('Địa chỉ chi tiết').fill(address.detail);
+    const created = responseTo(shopper, '/me/addresses', 'POST');
+    await shopper.getByRole('button', { name: 'Thêm địa chỉ' }).click();
+    const ownAddress = await expectResponse(
+      await created,
+      201,
+      'Storefront address creation',
+    );
+    const handleDefault = responseTo(
+      shopper,
+      '/me/addresses/' + ownAddress.id + '/default',
+      'POST',
+    );
+    await shopper.getByRole('button', { name: 'Đặt mặc định' }).click();
+    await expectResponse(await handleDefault, 200, 'Set the default address');
+    await shopper.getByText('(Mặc định)', { exact: false }).waitFor();
+    await shopper.reload();
+    await shopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();
+    await shopper.getByText('(Mặc định)', { exact: false }).waitFor();
+    await shopper.getByLabel('Tên hiển thị').fill('Hồ sơ đã đổi');
+    const savedProfile = responseTo(shopper, '/me', 'PATCH');
+    await shopper.getByRole('button', { name: 'Lưu hồ sơ' }).click();
+    await expectResponse(
+      await savedProfile,
+      200,
+      'Save owned customer profile',
+    );
+    await shopper
+      .getByRole('heading', { name: 'Hồ sơ của Hồ sơ đã đổi' })
+      .waitFor();
+    const card = shopper
+      .locator('article')
+      .filter({ hasText: address.recipientName });
+    const editedAddress = '2 Đường thử nghiệm';
+    await card.getByLabel('Địa chỉ chi tiết').fill(editedAddress);
+    const savedAddress = responseTo(
+      shopper,
+      '/me/addresses/' + ownAddress.id,
+      'PATCH',
+    );
+    await card.getByRole('button', { name: 'Cập nhật' }).click();
+    await expectResponse(await savedAddress, 200, 'Save the owned address');
+    await card.getByText(editedAddress, { exact: false }).waitFor();
+    assert.equal(
+      await shopper.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    console.log(
+      'PASS Chromium 360 px: registration, profile and address edits, default and reload',
+    );
+
+    stage('proxy-permissions');
+    const other = await api(shop, '/auth/register', {
+      method: 'POST',
+      body: { email: otherEmail, password, displayName: 'Khách thử thứ hai' },
+    });
+    assert.equal(other.status, 201, 'Second synthetic Customer registration');
+    const otherToken = (await other.json()).accessToken;
+    const foreign = await api(shop, '/me/addresses/' + ownAddress.id, {
+      method: 'PATCH',
+      bearer: otherToken,
+      body: address,
+    });
+    assert.equal(foreign.status, 404, 'Foreign address must be hidden');
+    assert.equal((await foreign.json()).code, 'NOT_FOUND');
+    assert.equal(
+      (await api(admin, '/admin/accounts', { bearer: otherToken })).status,
+      403,
+    );
+    assert.equal((await api(admin, '/admin/accounts')).status, 401);
+    assert.equal(
+      (await api(shop, '/mock-payment/test/scenarios/sample')).status,
+      404,
+    );
+    console.log(
+      'PASS live proxy: own scope enforced, foreign address hidden, role and private route denied',
+    );
+
+    stage('address-deletion');
+    const removed = responseTo(
+      shopper,
+      '/me/addresses/' + ownAddress.id,
+      'DELETE',
+    );
+    await card.getByRole('button', { name: 'Xóa địa chỉ' }).click();
+    await expectResponse(await removed, 204, 'Remove owned default address');
+    await card.waitFor({ state: 'hidden' });
+    console.log(
+      'PASS Chromium: deleting the default address removes it from the account',
+    );
+
+    stage('password-reset');
+    await shopper
+      .getByRole('button', { name: 'Đăng xuất', exact: true })
+      .click();
+    await shopper.getByRole('button', { name: 'Quên mật khẩu?' }).click();
+    await shopper.getByLabel('Email').fill(email);
+    const requested = responseTo(
+      shopper,
+      '/auth/password-reset/request',
+      'POST',
+    );
+    await shopper.getByRole('button', { name: 'Gửi hướng dẫn' }).click();
+    await expectResponse(await requested, 202, 'Reset request');
+    const reset = await readResetLink(email);
+    await shopper.goto(reset.href).catch(() => {
+      throw new Error('Reset page failed to load');
+    });
+    await shopper.getByLabel('Mật khẩu mới').fill(nextPassword);
+    assert.equal(
+      new URL(shopper.url()).search,
+      '',
+      'Reset code removed from browser address',
+    );
+    const confirmed = responseTo(
+      shopper,
+      '/auth/password-reset/confirm',
+      'POST',
+    );
+    await shopper.getByRole('button', { name: 'Cập nhật mật khẩu' }).click();
+    await expectResponse(await confirmed, 204, 'One-use reset confirmation');
+    const replay = await api(shop, '/auth/password-reset/confirm', {
+      method: 'POST',
+      body: { token: reset.searchParams.get('reset'), newPassword: password },
+    });
+    assert(
+      [400, 409].includes(replay.status),
+      'Used password reset code must be rejected',
+    );
+    assert.equal(
+      (await api(shop, '/me', { bearer: firstSession.accessToken })).status,
+      401,
+    );
+    await shopper.getByLabel('Email').fill(email);
+    await shopper.getByLabel('Mật khẩu').fill(nextPassword);
+    const login = responseTo(shopper, '/auth/login', 'POST');
+    await shopper
+      .getByRole('button', { name: 'Đăng nhập', exact: true })
+      .click();
+    const liveShopSession = await expectResponse(
+      await login,
+      200,
+      'Sign in after reset',
+    );
+    console.log(
+      'PASS Chromium and Mailpit: reset link, clean URL, one use and sign-in with new password',
+    );
+
+    stage('admin-page');
+    const staff = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    await staff.goto(admin);
+    const staffEmail = staff.getByLabel('Email');
+    await staffEmail.waitFor();
+    const staffSession = await adminKeyboardLogin({
+      staff,
+      staffEmail,
+      adminPassword,
+      tabTo,
+      responseTo,
+      expectResponse,
+      stage,
+    });
+    stage('admin-account-lock');
+    await staff.getByLabel('Lý do thay đổi').fill('Kiểm tra quyền trong demo');
+    const row = staff.getByRole('row').filter({ hasText: email });
+    staff.once('dialog', (dialog) => dialog.accept());
+    const locked = responseTo(
+      staff,
+      '/admin/accounts/' + firstSession.profile.id + '/lock',
+      'POST',
+    );
+    await row.getByRole('button', { name: 'Khóa', exact: true }).click();
+    const lockedAccount = await expectResponse(
+      await locked,
+      200,
+      'Admin lock command',
+    );
+    assert.equal(lockedAccount.status, 'LOCKED');
+    stage('admin-revocation-audit');
+    assert.equal(
+      (await api(shop, '/me', { bearer: liveShopSession.accessToken })).status,
+      401,
+    );
+    await shopper.reload();
+    await shopper
+      .getByRole('heading', { name: 'Đăng nhập', exact: true })
+      .waitFor();
+    const audit = await api(admin, '/admin/audit?page=1&pageSize=100', {
+      bearer: staffSession.accessToken,
+    });
+    assert.equal(audit.status, 200);
+    const entries = (await audit.json()).items;
+    assert(
+      entries.some(
+        (event) =>
+          event.entityId === firstSession.profile.id &&
+          event.outcome === 'SUCCEEDED',
+      ),
+    );
+    assert(
+      !JSON.stringify(entries).includes(email),
+      'Audit should omit the customer email',
+    );
+    console.log(
+      'PASS Chromium desktop: Admin account lock, immediate session revocation and redacted audit',
+    );
+  } catch (error) {
+    journeyFailed = true;
+    throw error;
+  } finally {
+    await closeJourneyBrowser(browser, stage, journeyFailed);
+  }
+}).catch(() => {
+  // The child exits unsuccessfully without printing Playwright's sensitive error.
+  process.exitCode = 1;
+});

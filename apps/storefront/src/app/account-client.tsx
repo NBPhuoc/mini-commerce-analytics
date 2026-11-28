@@ -64,6 +64,7 @@ async function request(path: string, method = 'GET', body?: unknown) {
     if (response.status === 401) {
       accessToken = undefined;
       window.dispatchEvent(new Event('mec:session-expired'));
+      throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
     }
   }
   if (!response.ok) {
