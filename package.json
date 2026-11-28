@@ -10,7 +10,7 @@
   "scripts": {
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
-    "test": "node --test tests/integration/merchant-db/diagnostics-container.test.mjs && pnpm -r --if-present test",
+    "test": "node --test tests/integration/merchant-db/diagnostics-container.test.mjs tests/integration/merchant-db/diagnostics-lifecycle.test.mjs && pnpm -r --if-present test",
     "lint": "eslint . && pnpm -r --if-present lint",
     "format": "prettier --check --ignore-path .gitignore --ignore-path .prettierignore .",
     "baseline:verify": "node scripts/verify-baseline.mjs",
