@@ -25,6 +25,12 @@ const stages = new Set([
   'inventory alert deadline',
   'inventory rollback',
   'freshness baseline',
+  'freshness database identifier',
+  'freshness sensor query',
+  'freshness sensor response',
+  'freshness sensor state',
+  'freshness sensor count',
+  'freshness baseline deadline',
   'stale publication',
   'publisher outage',
   'cleanup',
@@ -174,6 +180,29 @@ export function safeOutput(event) {
       event: event.event,
       sku: event.sku,
       correlation: event.correlation,
+    })}`;
+  }
+  if (
+    hasKeys(event, [
+      'type',
+      'current',
+      'skipped',
+      'timestampValid',
+      'afterPublication',
+    ]) &&
+    event.type === 'freshness-baseline' &&
+    [
+      event.current,
+      event.skipped,
+      event.timestampValid,
+      event.afterPublication,
+    ].every((value) => typeof value === 'boolean')
+  ) {
+    return `M6_ALERT_FRESHNESS_BASELINE_DIAGNOSTIC ${JSON.stringify({
+      current: event.current,
+      skipped: event.skipped,
+      timestampValid: event.timestampValid,
+      afterPublication: event.afterPublication,
     })}`;
   }
   if (

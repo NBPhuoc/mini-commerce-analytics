@@ -25,6 +25,12 @@ const stages = new Set([
   'inventory alert deadline',
   'inventory rollback',
   'freshness baseline',
+  'freshness database identifier',
+  'freshness sensor query',
+  'freshness sensor response',
+  'freshness sensor state',
+  'freshness sensor count',
+  'freshness baseline deadline',
   'stale publication',
   'publisher outage',
   'cleanup',
@@ -66,5 +72,17 @@ export function failureDiagnostic(stage, error) {
     type: 'failure',
     stage: stages.has(stage) ? stage : 'unknown',
     category,
+  };
+}
+
+export function freshnessBaselineDiagnostic(state, publicationCompletedAt) {
+  return {
+    type: 'freshness-baseline',
+    current: state?.cursor === 'current',
+    skipped: state?.tick?.status === 'SKIPPED',
+    timestampValid: Number.isFinite(state?.tick?.timestamp),
+    afterPublication:
+      Number.isFinite(state?.tick?.timestamp) &&
+      state.tick.timestamp * 1000 >= publicationCompletedAt,
   };
 }

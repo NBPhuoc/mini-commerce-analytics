@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { failureDiagnostic } from './diagnostics.mjs';
+import {
+  failureDiagnostic,
+  freshnessBaselineDiagnostic,
+} from './diagnostics.mjs';
 import { safeOutput } from './safe-output.mjs';
 import { assertNoSecretsInOutput, inspectLogs } from './signals.mjs';
 
@@ -105,6 +108,49 @@ test('inventory failure stages survive the safe wrapper without assertion data',
       assert(!output.includes(secret));
       return true;
     });
+  }
+});
+
+test('freshness diagnostics identify failed predicates without exposing state', () => {
+  const secret = 'synthetic-freshness-secret';
+  const state = { cursor: secret, tick: { status: 'SKIPPED', timestamp: 9 } };
+  const event = freshnessBaselineDiagnostic(state, 10000);
+  assert.deepEqual(event, {
+    type: 'freshness-baseline',
+    current: false,
+    skipped: true,
+    timestampValid: true,
+    afterPublication: false,
+  });
+  const output = safeOutput(event);
+  assert.match(output, /^M6_ALERT_FRESHNESS_BASELINE_DIAGNOSTIC /u);
+  assert(!output.includes(secret));
+  assert.equal(safeOutput({ ...event, extra: secret }), null);
+  assert.equal(safeOutput({ ...event, current: secret }), null);
+  assert.deepEqual(freshnessBaselineDiagnostic({}, 10000), {
+    type: 'freshness-baseline',
+    current: false,
+    skipped: false,
+    timestampValid: false,
+    afterPublication: false,
+  });
+  for (const stage of [
+    'freshness database identifier',
+    'freshness sensor query',
+    'freshness sensor response',
+    'freshness sensor state',
+    'freshness sensor count',
+    'freshness baseline deadline',
+  ]) {
+    assert.equal(
+      safeOutput(
+        failureDiagnostic(
+          stage,
+          new assert.AssertionError({ message: secret }),
+        ),
+      ),
+      `M6_ALERT_FAILURE ${JSON.stringify({ stage, category: 'assertion failed' })}`,
+    );
   }
 });
 

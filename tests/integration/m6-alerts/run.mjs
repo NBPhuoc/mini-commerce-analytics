@@ -21,7 +21,10 @@ import {
   trackForwardMutation,
   verifyOwnedSession,
 } from './ownership.mjs';
-import { failureDiagnostic } from './diagnostics.mjs';
+import {
+  failureDiagnostic,
+  freshnessBaselineDiagnostic,
+} from './diagnostics.mjs';
 import { paymentDiagnostic } from './payment-diagnostic.mjs';
 import { inventoryDiagnostic } from './inventory-diagnostic.mjs';
 import {
@@ -502,6 +505,7 @@ try {
     'printenv',
     'POSTGRES_DB',
   ]);
+  stage = 'freshness database identifier';
   assert.match(
     analyticsDatabase,
     /^analytics_[0-9a-f]{24}$/u,
@@ -529,7 +533,8 @@ try {
     authorize();
     return forwardDocker(analyticsSqlArgs, { input }, beforeDispatch);
   }
-  async function freshnessState() {
+  async function freshnessState(isBaseline = false) {
+    if (isBaseline) stage = 'freshness sensor query';
     authorize();
     const response = await fetch(new URL('/graphql', ctx.urls.dagster), {
       method: 'POST',
@@ -544,9 +549,11 @@ try {
       ]),
     });
     cancellation.signal.throwIfAborted();
+    if (isBaseline) stage = 'freshness sensor response';
     assert(response.ok, 'Dagster sensor query failed');
     const result = await response.json();
     cancellation.signal.throwIfAborted();
+    if (isBaseline) stage = 'freshness sensor state';
     assert(
       !result.errors &&
         result.data?.repositoriesOrError?.__typename === 'RepositoryConnection',
@@ -555,6 +562,7 @@ try {
     const sensors = result.data.repositoriesOrError.nodes
       .flatMap((node) => node.sensors)
       .filter((sensor) => sensor.name === 'operational_pipeline_freshness');
+    if (isBaseline) stage = 'freshness sensor count';
     assert.equal(sensors.length, 1, 'Expected one freshness sensor');
     return {
       cursor: sensors[0].sensorState.typeSpecificData?.lastCursor,
@@ -564,7 +572,7 @@ try {
   const healthyDeadline = Date.now() + 360000;
   let baseline;
   do {
-    baseline = await freshnessState();
+    baseline = await freshnessState(true);
     cancellation.signal.throwIfAborted();
     if (
       baseline.cursor === 'current' &&
@@ -575,6 +583,14 @@ try {
       break;
     await wait(2000);
   } while (Date.now() < healthyDeadline);
+  stage = 'freshness baseline deadline';
+  if (!(
+    baseline.cursor === 'current' &&
+    baseline.tick?.status === 'SKIPPED' &&
+    Number.isFinite(baseline.tick.timestamp) &&
+    baseline.tick.timestamp * 1000 >= publicationCompletedAt
+  ))
+    emit(freshnessBaselineDiagnostic(baseline, publicationCompletedAt));
   assert(
     baseline.cursor === 'current' &&
       baseline.tick?.status === 'SKIPPED' &&
@@ -582,6 +598,7 @@ try {
       baseline.tick.timestamp * 1000 >= publicationCompletedAt,
     'Freshness sensor did not report healthy after publication',
   );
+  stage = 'freshness baseline';
   const dagsterRunId = analyticsSql(
     "SELECT r.manifest->>'dagster_run_id' FROM published.status s JOIN ops.publication_runs r ON r.run_id = s.current_version;",
   );

@@ -34,6 +34,14 @@ absence. `unavailable` includes failed queries, malformed logs and redaction
 failures. No run IDs, log records, cursor, exception text or tokens are emitted.
 The snapshot is diagnostic only and does not change the existing pass criterion.
 
+Freshness baseline failure stages distinguish the owned database identifier,
+sensor query, HTTP response, GraphQL state, sensor count and polling deadline.
+At the deadline, four booleans report whether the final cursor is current, tick
+is skipped, timestamp is finite and timestamp is at or after publication.
+They expose no cursor, timestamp, response or exception contents and do not
+change the acceptance predicate. A tick's timestamp is not proof of when the
+sensor read the publication. NFR-06 remains open.
+
 Dagster's named instigation logger prefixes sensor JSON with the repository
 and sensor name. The matcher recognizes that form for the two operational
 sensors as well as nested JSON; an isolated logger test does not prove the
