@@ -1,9 +1,31 @@
 import assert from 'node:assert/strict';
 import { fork, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { relative } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { startupDiagnostics } from './m1/startup-diagnostics.mjs';
+import { parseM1Owner } from './m1-owner.mjs';
+import {
+  captureGraph,
+  containerIds,
+  inspectTestVolume,
+} from './owned-graph.mjs';
+import {
+  assertNoAppHostSession,
+  assertOwnedSession,
+  validateOwnedSession,
+} from './owned-aspire.mjs';
+import {
+  boundedCleanup,
+  closeProofCollector,
+  finishWithCleanup,
+} from './owned-aspire-cleanup.mjs';
+import {
+  acquireRecoveryLock,
+  releaseRecoveryLock,
+} from '../integration/aspire-recovery/recovery-lock.mjs';
 
 const suites = {
   m1: ['tests/e2e/m1/live.mjs'],
@@ -52,9 +74,8 @@ const env = {
   ...process.env,
   APP_PROFILE: full ? 'full' : 'core',
   MEC_S3_VOLUME: volume,
-  MEC_TEST_MEMORY_STORAGE: pg26
-    ? '1'
-    : (process.env.MEC_TEST_MEMORY_STORAGE ?? '1'),
+  MEC_TEST_MEMORY_STORAGE:
+    pg26 || suite === 'm1' ? '1' : (process.env.MEC_TEST_MEMORY_STORAGE ?? '1'),
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
   MEC_PROXY_TEST_JWT_KEY:
     suite === 'm6-proxy' ? randomBytes(32).toString('hex') : '',
@@ -82,6 +103,11 @@ function run(executable, args, options = {}) {
     windowsHide: true,
     ...options,
   });
+  if (result.error?.code === 'ENOENT') {
+    const error = new Error(executable + ' could not be started');
+    error.code = 'ENOENT';
+    throw error;
+  }
   assert.equal(result.status, 0, executable + ' ' + args[0] + ' failed');
   return result.stdout;
 }
@@ -89,21 +115,8 @@ function run(executable, args, options = {}) {
 const flags = ['--non-interactive', '--nologo'];
 const aspire = (...args) =>
   run('aspire', [...args, '--apphost', appHost, ...flags]);
-const sessions = JSON.parse(
-  run('aspire', ['ps', '--format', 'Json', ...flags]),
-);
-assert(
-  !sessions.some(
-    (session) =>
-      typeof session.appHostPath === 'string' &&
-      relative(appHost, session.appHostPath) === '',
-  ),
-  'Stop the existing Aspire session in this worktree first',
-);
-const volumes = run('docker', ['volume', 'ls', '--format', '{{.Name}}']).split(
-  /\r?\n/u,
-);
-assert(!volumes.includes(volume), 'The test volume already exists');
+const sessions = (options) =>
+  JSON.parse(run('aspire', ['ps', '--format', 'Json', ...flags], options));
 
 const services = ['storefront', 'admin', 'merchant-api', 'mailpit'];
 const jobs = ['demo-admin-init'];
@@ -132,8 +145,17 @@ if (full) {
   jobs.push('analytics-init');
 }
 let launched = false;
+let starting = false;
+let launchUncertain = false;
+let ownedSession;
+let primaryError;
+let baselineContainers;
+let volumeUncertain = false;
+let volumeIdentity;
+const volumeToken = randomBytes(24).toString('hex');
 let collector;
 let proofCollector;
+
 function collectorMessage(child, command) {
   return new Promise((resolve, reject) => {
     const cleanup = () => {
@@ -164,7 +186,21 @@ function collectorMessage(child, command) {
       });
   });
 }
+const lockPath = resolve(root, 'infra/apphost/.aspire/mec-recovery.lock');
+await mkdir(dirname(lockPath), { recursive: true });
+const lock = await acquireRecoveryLock(lockPath);
 try {
+  assertNoAppHostSession(sessions(), appHost);
+  baselineContainers = new Set(
+    containerIds(run('docker', ['ps', '-aq', '--no-trunc'])),
+  );
+  const volumes = run('docker', [
+    'volume',
+    'ls',
+    '--format',
+    '{{.Name}}',
+  ]).split(/\r?\n/u);
+  assert(!volumes.includes(volume), 'The test volume already exists');
   if (load) {
     const { startLoadCollector } =
       await import('../integration/m6-load/otlp.mjs');
@@ -190,11 +226,51 @@ try {
     const ready = await collectorMessage(proofCollector);
     env.MEC_LOAD_OTLP_ORIGIN = ready.origin;
   }
+  if (env.MEC_TEST_MEMORY_STORAGE !== '1') {
+    volumeUncertain = true;
+    assert.equal(
+      run('docker', [
+        'volume',
+        'create',
+        '--label',
+        'com.mec.e2e-volume=' + volumeToken,
+        volume,
+      ]).trim(),
+      volume,
+      'Invalid created volume',
+    );
+    volumeIdentity = inspectTestVolume(
+      run('docker', ['volume', 'inspect', volume]),
+      volume,
+      volumeToken,
+    );
+    volumeUncertain = false;
+  }
+  starting = true;
+  launchUncertain = true;
+  try {
+    ownedSession = validateOwnedSession(
+      JSON.parse(
+        aspire(
+          'run',
+          '--detach',
+          '--isolated',
+          '--no-build',
+          '--format',
+          'Json',
+        ),
+      ),
+      appHost,
+    );
+  } catch (error) {
+    if (error?.code === 'ENOENT') launchUncertain = false;
+    throw error;
+  }
+  assertOwnedSession(sessions(), ownedSession, appHost);
+  launchUncertain = false;
   launched = true;
-  aspire('run', '--detach', '--isolated', '--no-build', '--format', 'Json');
   const deadline = Date.now() + (full ? 300_000 : 180_000);
   let resources;
-  let readiness = '';
   while (Date.now() < deadline) {
     resources = new Map(
       JSON.parse(aspire('describe', '--format', 'Json')).resources.map(
@@ -221,18 +297,11 @@ try {
       jobs.every((name) => resources.get(name)?.state === 'Finished')
     )
       break;
-    readiness = [...resources.values()]
-      .map((resource) =>
-        [resource.displayName, resource.state, resource.healthStatus].join(' '),
-      )
-      .join(', ');
     resources = undefined;
     await delay(500);
   }
-  assert(
-    resources,
-    'Aspire acceptance resources did not become healthy. ' + readiness,
-  );
+  assert(resources, 'Aspire acceptance resources did not become healthy.');
+  starting = false;
   const origin = (name) => {
     const value = resources
       .get(name)
@@ -241,6 +310,20 @@ try {
     assert(['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname));
     return address.origin;
   };
+  let m1Postgres;
+  if (suite === 'm1') {
+    const name = resources.get('oltp-postgres')?.name;
+    assert(typeof name === 'string' && /^[a-z0-9][a-z0-9_.-]+$/iu.test(name));
+    m1Postgres = parseM1Owner(
+      run('docker', [
+        'inspect',
+        '--format',
+        '{{.Id}} {{.State.Running}} {{index .Config.Labels "com.mec.m1-run"}}',
+        name,
+      ]),
+      volume.slice(-24),
+    );
+  }
   const browserEnv = {
     ...env,
     STOREFRONT_BASE_URL: origin('storefront'),
@@ -249,6 +332,9 @@ try {
     MAILPIT_BASE_URL: origin('mailpit'),
     M2_STAFF_EMAIL: 'admin@example.test',
     M2_STAFF_PASSWORD: env.MEC_DEMO_ADMIN_PASSWORD,
+    ...(m1Postgres
+      ? { MEC_M1_POSTGRES_ID: m1Postgres, MEC_M1_RUN_ID: volume.slice(-24) }
+      : {}),
     ...(['m4-browser', 'm4-returns'].includes(suite)
       ? { MEC_COMMERCE_FIXTURE_QUANTITY: '2' }
       : {}),
@@ -413,27 +499,141 @@ try {
       'PASS simulated deployment resources redact the scoped signing key and Admin credential',
     );
   }
+} catch (error) {
+  primaryError = error;
+  if (starting && launched) {
+    try {
+      const diagnostic = (...args) =>
+        run('aspire', [...args, '--apphost', appHost, ...flags], {
+          timeout: 10_000,
+        });
+      for (const line of startupDiagnostics(
+        () => diagnostic('describe', '--format', 'Json'),
+        (name) => diagnostic('logs', name, '--format', 'Json', '--tail', '500'),
+      )) {
+        console.error(line);
+      }
+    } catch {
+      console.error('Aspire startup diagnostics: unavailable');
+    }
+  }
 } finally {
-  await collector?.close();
-  if (proofCollector?.connected) {
-    proofCollector.send('close');
-    await new Promise((resolve) => proofCollector.once('exit', resolve));
-  }
-  if (launched) {
-    aspire('stop');
-    const cleanupDeadline = Date.now() + 30_000;
-    while (
-      run('docker', ['ps', '-aq', '--filter', 'volume=' + volume]).trim() &&
-      Date.now() < cleanupDeadline
-    ) {
-      await delay(500);
-    }
-    if (
-      run('docker', ['volume', 'ls', '--format', '{{.Name}}'])
-        .split(/\r?\n/u)
-        .includes(volume)
-    ) {
-      run('docker', ['volume', 'rm', volume]);
-    }
-  }
+  await finishWithCleanup(
+    lock,
+    [
+      async () => {
+        if (!collector) return;
+        const closing = collector.close();
+        try {
+          await boundedCleanup(() => closing, 'Collector cleanup');
+        } catch {
+          collector.closeConnections();
+          await boundedCleanup(() => closing, 'Collector termination');
+        }
+      },
+      () => closeProofCollector(proofCollector),
+      async () => {
+        assert(!launchUncertain, 'Aspire launch outcome is uncertain');
+        assert(!volumeUncertain, 'Test volume creation outcome is uncertain');
+        if (!launched && !volumeIdentity) return;
+        const cleanupDeadline = Date.now() + 30_000;
+        const remaining = () => {
+          const timeout = cleanupDeadline - Date.now();
+          assert(timeout > 0, 'Aspire graph cleanup timed out');
+          return timeout;
+        };
+        const cleanupSessions = () => sessions({ timeout: remaining() });
+        const dockerCleanup = (...args) =>
+          run('docker', args, { timeout: remaining() });
+        if (launched) {
+          assertOwnedSession(cleanupSessions(), ownedSession, appHost);
+          const graphFilter = 'label=com.mec.e2e-run=' + volume.slice(-24);
+          const listContainers = (...args) =>
+            containerIds(dockerCleanup('ps', '-aq', '--no-trunc', ...args));
+          const graph = JSON.parse(
+            run(
+              'aspire',
+              ['describe', '--format', 'Json', '--apphost', appHost, ...flags],
+              { timeout: remaining() },
+            ),
+          );
+          const captured = captureGraph(
+            graph.resources,
+            full,
+            (name) => {
+              const items = JSON.parse(dockerCleanup('inspect', name));
+              assert(
+                Array.isArray(items) && items.length === 1,
+                'Invalid container inspection',
+              );
+              return items[0];
+            },
+            volume.slice(-24),
+            baselineContainers,
+            listContainers('--filter', graphFilter),
+            listContainers(),
+          );
+          assertOwnedSession(cleanupSessions(), ownedSession, appHost);
+          run('aspire', ['stop', '--apphost', appHost, ...flags], {
+            timeout: remaining(),
+          });
+          while (true) {
+            const all = listContainers();
+            const labeled = listContainers('--filter', graphFilter);
+            const newIds = all.filter((id) => !baselineContainers.has(id));
+            assert(
+              newIds.every((id) => captured.has(id)) &&
+                labeled.every((id) => captured.has(id)),
+              'Unidentified new Docker container',
+            );
+            if (newIds.length === 0 && labeled.length === 0) break;
+            await delay(Math.min(250, remaining()));
+          }
+        }
+        assertNoAppHostSession(cleanupSessions(), appHost);
+        if (volumeIdentity) {
+          const current = inspectTestVolume(
+            dockerCleanup('volume', 'inspect', volume),
+            volume,
+            volumeToken,
+          );
+          assert.deepEqual(
+            current,
+            volumeIdentity,
+            'Test volume metadata changed',
+          );
+          assert.equal(
+            containerIds(
+              dockerCleanup(
+                'ps',
+                '-aq',
+                '--no-trunc',
+                '--filter',
+                'volume=' + volume,
+              ),
+            ).length,
+            0,
+            'Test volume is still attached',
+          );
+          // Docker exposes no immutable volume ID; this requires exclusive Docker access.
+          dockerCleanup('volume', 'rm', volume);
+          assert(
+            !dockerCleanup('volume', 'ls', '--format', '{{.Name}}')
+              .split(/\r?\n/u)
+              .includes(volume),
+            'Test volume remains',
+          );
+        } else {
+          assert(
+            !dockerCleanup('volume', 'ls', '--format', '{{.Name}}')
+              .split(/\r?\n/u)
+              .includes(volume),
+            'Unexpected test volume',
+          );
+        }
+      },
+    ],
+    primaryError,
+    releaseRecoveryLock,
+  );
 }
