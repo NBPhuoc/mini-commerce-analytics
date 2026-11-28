@@ -63,6 +63,19 @@ await withJourneyDiagnostics(async (stage) => {
     return response;
   }
 
+  function accountSearchResponse(page, email) {
+    const response = page.waitForResponse((candidate) => {
+      const url = new URL(candidate.url());
+      return (
+        url.pathname === '/api/v1/admin/accounts' &&
+        url.searchParams.get('email') === email &&
+        candidate.request().method() === 'GET'
+      );
+    });
+    response.catch(() => {});
+    return response;
+  }
+
   async function expectResponse(response, status, context) {
     assert.equal(response.status(), status, context);
     return status === 204 ? undefined : response.json();
@@ -351,7 +364,9 @@ await withJourneyDiagnostics(async (stage) => {
       body: { email: otherEmail, password, displayName: 'Khách thử thứ hai' },
     });
     assert.equal(other.status, 201, 'Second synthetic Customer registration');
-    const otherToken = (await other.json()).accessToken;
+    const otherAccount = await other.json();
+    const otherToken = otherAccount.accessToken;
+    const otherAccountId = otherAccount.profile.id;
     const foreign = await api(shop, '/me/addresses/' + ownAddress.id, {
       method: 'PATCH',
       bearer: otherToken,
@@ -552,9 +567,90 @@ await withJourneyDiagnostics(async (stage) => {
       expectResponse,
       stage,
     });
+    stage('admin-role-filter');
+    const roleFilter = staff.getByLabel('Lọc tài khoản');
+    const roleRow = staff.getByRole('row').filter({ hasText: otherEmail });
+    const unrelatedRow = staff
+      .getByRole('row')
+      .filter({ hasText: 'admin@example.test' });
+    await roleRow.waitFor();
+    await unrelatedRow.waitFor();
+    await roleFilter.fill(otherEmail);
+    const filteredAccounts = accountSearchResponse(staff, otherEmail);
+    await roleFilter.press('Enter');
+    stage('admin-role-filter-response');
+    const filteredPage = await expectResponse(
+      await filteredAccounts,
+      200,
+      'Filter Admin accounts',
+    );
+    assert.equal(filteredPage.items.length, 1);
+    stage('admin-role-filter-rendered');
+    await unrelatedRow.waitFor({ state: 'hidden' });
+    await roleRow.waitFor();
+    stage('admin-role-select');
+    const roleSelector = roleRow.getByRole('combobox', {
+      name: `Vai trò ${otherEmail}`,
+    });
+    await roleSelector.click();
+    stage('admin-role-option');
+    await roleSelector.fill('Analyst');
+    await roleSelector.press('Enter');
+    await staff
+      .getByLabel('Lý do thay đổi')
+      .fill('Cấp quyền phân tích trong demo');
+    stage('admin-role-submit');
+    staff.once('dialog', (dialog) => dialog.accept());
+    const roleUpdate = responseTo(
+      staff,
+      '/admin/accounts/' + otherAccountId + '/roles',
+      'POST',
+    );
+    await roleRow.getByRole('button', { name: 'Cấp vai trò' }).click();
+    await expectResponse(await roleUpdate, 200, 'Admin role assignment');
+    stage('admin-role-visible');
+    const roleCell = roleRow.getByRole('cell').nth(3);
+    await roleCell.getByText(/Analyst/u).waitFor();
+    const displayedRoles = await roleCell.innerText();
+    assert.deepEqual(displayedRoles.split(', ').sort(), [
+      'Analyst',
+      'Customer',
+    ]);
+    stage('admin-role-audit');
+    const auditResponse = responseTo(staff, '/admin/audit', 'GET');
+    await staff.getByRole('button', { name: 'Xem nhật ký kiểm toán' }).click();
+    await expectResponse(await auditResponse, 200, 'Admin audit list');
+    const roleAuditEntry = staff
+      .locator('.audit-list li')
+      .filter({ hasText: 'role.assign' })
+      .filter({ hasText: otherAccountId });
+    await roleAuditEntry.waitFor();
+    assert.equal(
+      await roleAuditEntry.locator('strong').innerText(),
+      'role.assign',
+    );
+    assert.equal(
+      await roleAuditEntry.locator('div').innerText(),
+      otherAccountId,
+    );
+    assert.match(
+      await roleAuditEntry.innerText(),
+      /role\.assign\s+·\s+SUCCEEDED/u,
+    );
+
     stage('admin-account-lock');
-    await staff.getByLabel('Lý do thay đổi').fill('Kiểm tra quyền trong demo');
+    await roleFilter.fill(email);
+    const matchingAccountSearch = accountSearchResponse(staff, email);
+    await roleFilter.press('Enter');
+    const matchingAccountPage = await expectResponse(
+      await matchingAccountSearch,
+      200,
+      'Filter account for locking',
+    );
+    assert.equal(matchingAccountPage.items.length, 1);
     const row = staff.getByRole('row').filter({ hasText: email });
+    await row.waitFor();
+    await staff.getByLabel('Lý do thay đổi').fill('Kiểm tra quyền trong demo');
     staff.once('dialog', (dialog) => dialog.accept());
     const locked = responseTo(
       staff,
@@ -586,6 +682,7 @@ await withJourneyDiagnostics(async (stage) => {
       entries.some(
         (event) =>
           event.entityId === firstSession.profile.id &&
+          event.action === 'account.lock' &&
           event.outcome === 'SUCCEEDED',
       ),
     );
