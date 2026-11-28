@@ -42,9 +42,17 @@ command. Keep the existing independently generated 256-bit random token and its
 digest-based, one-use verification unchanged. Node's `crypto` AES-256-GCM
 avoids a new stack dependency. A fresh 96-bit nonce, a versioned 256-bit key and
 canonical associated data binding the delivery ID, account ID and exact expiry
-protect each envelope. The database must enforce uniqueness of `(key_id, nonce)`;
-retry nonce generation before commit on a collision. Authentication failure,
-an unknown key ID or an expired/consumed token must fail closed without sending.
+protect each envelope. Nonces are randomly generated, so non-reuse is a
+probabilistic property, not an absolute guarantee. An active-row uniqueness
+constraint on `(key_id, nonce)` is useful defense in depth, but cannot detect
+reuse after rows are deleted or an older database snapshot is restored. The key
+lifecycle must set and enforce a conservative per-key encryption-invocation
+limit, account for failed transactions as well as committed writes, and rotate
+before the limit or whenever reliable accounting is lost. The implementation
+must either retain a durable independent nonce/invocation ledger or create a
+fresh write-key epoch after restore; it must never infer lifetime uniqueness
+from the restored table. Authentication failure, an unknown key ID or an
+expired/consumed token must fail closed without sending.
 
 This uses one database transaction for digest, critical audit, protected
 envelope and delivery command, avoiding the cross-store commit gap of an
@@ -75,12 +83,61 @@ invent new keys, or expose token material in evidence. Exercise rotation and a
 restore with both the correct and missing key before claiming recovery. Pilot
 key retention and access controls are deployment work, not yet proven here.
 
+Validate mandatory key configuration at startup and expose unhealthy readiness
+for all reset requests if it is absent or malformed, before checking whether an
+account exists. A key/DB/envelope failure that occurs only while processing a
+known account must not produce a distinguishable response from an otherwise
+equivalent unknown-account request. For failures after account lookup, return
+the same generic acknowledgment with no assertion that a delivery was created;
+record a sanitized operational failure separately instead of treating the
+failed transaction as a successful delivery. For shared pre-lookup health or
+infrastructure failures, an unavailable response may be used only if it is
+independent of account existence. Public status, body and relevant timing
+behavior require fault-injection verification, not just a comparison of normal
+known/unknown acknowledgments. Operational signals must not enumerate accounts.
+
 The ciphertext reference must expire no later than its matching reset token.
 After expiry or a definitely completed delivery, remove protected ciphertext
 and retain only the minimal notification/attempt history required for audit.
 For UNKNOWN or crash-left PENDING, preserve the unresolved state for operator
 review; expired ciphertext is not a reason to retry. Never claim email was sent
 from the existence of an envelope or a queued delivery command.
+
+## Restore quarantine and reconciliation
+
+A database backup is only a snapshot: a delivery shown as unclaimed or FAILED
+at its recovery point may have been accepted by SMTP, retried, consumed or
+otherwise changed after that point. Restoring its old state and resuming the
+worker can therefore send a duplicate or resurrect a previously consumed reset
+token. The restored database alone cannot establish what happened later, and an
+old FAILED or PENDING status is not proof that no message was sent.
+
+Before either the API or sender accepts traffic after a point-in-time restore,
+the recovery procedure must activate a durable restore barrier and quarantine
+**all restored reset delivery commands**, including apparently unclaimed and
+definitively FAILED entries. Existing terminal/history values remain available
+for investigation, but no restored entry becomes dispatchable merely because
+its snapshot says FAILED, PENDING or unclaimed. In the same fail-closed recovery
+boundary, invalidate all reset tokens present in the restored snapshot so an
+already-consumed post-backup token cannot become usable again. User-facing
+recovery is a new reset request only after the barrier and service readiness
+checks complete; new requests get new identities and follow the normal policy.
+Without an independently durable lifetime nonce ledger, provision a fresh
+dedicated write-key epoch before accepting new reset requests after restore.
+Do not resume encryption under the restored key based on the rolled-back count
+or nonce rows; keep any older read-only versions only for controlled review.
+Do not expose restored reset traffic until the barrier is durably committed and
+verified; a crash during recovery must leave processing blocked.
+
+An operator may reconcile historical delivery outcomes only using independent
+evidence and an explicit, recorded decision; the restored database alone and a
+missing snapshot record do not prove no SMTP acceptance. When independent
+evidence is incomplete, retain an unknown outcome and do not automatically
+resend. The independent evidence and operator record must not contain reset
+tokens or recipient data. Messages created after the recovery point may be
+absent from the restored database entirely; this procedure cannot reconstruct
+them or claim zero delivery loss from the old snapshot. RPO and the handling of
+those missing requests remain explicit recovery acceptance decisions.
 
 ## Implementation slices and ownership
 
@@ -155,6 +212,20 @@ review and does not authorize a product-spec change.
 - Test key loss, wrong key/version, rotation, expiry, disabled account,
   secret cleanup and backup/restore. Prove old pending work is neither sent
   with a wrong token nor retried after an uncertain outcome.
+- Exercise nonce collisions, invocation quotas, failed transactions, row
+  deletion and restore of an older snapshot. Verify the writer fails closed
+  when its lifetime accounting is uncertain, and cannot reuse a prior key
+  epoch after restore without independently durable accounting.
+- Fault-inject missing/invalid key and envelope/DB failures for known and unknown
+  accounts; compare public status, body and relevant timing, and verify the
+  readiness/operational signal does not enumerate an account or claim delivery.
+- Take a database backup before dispatch, allow SMTP to accept the reset email,
+  then restore the pre-send backup. Before any API or worker access, verify the
+  restore barrier invalidates the old token and prevents any automatic resend,
+  including entries that appear unclaimed or FAILED. Repeat with a token used
+  after backup, a crash during barrier creation, missing external evidence and
+  an explicitly reviewed outcome. Confirm that no assertion relies solely on
+  the restored database to infer later SMTP activity.
 - Use disposable PostgreSQL/Redis/Mailpit and synthetic accounts for end-to-end
   evidence, including a redacted log scan. No live SMTP or pilot data is needed.
 
