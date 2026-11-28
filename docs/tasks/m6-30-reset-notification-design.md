@@ -77,11 +77,14 @@ never silently generate a replacement key or token.
 Database backups may contain the restricted ciphertext and key ID, but not
 plaintext tokens or encryption keys. Operators must preserve the key separately
 from database archives under the existing protected pilot recovery process.
-Restore with an unavailable or wrong key keeps deliveries unsent and reports a
-sanitized failure; it must not invalidate existing reset verification digests,
-invent new keys, or expose token material in evidence. Exercise rotation and a
-restore with both the correct and missing key before claiming recovery. Pilot
-key retention and access controls are deployment work, not yet proven here.
+During ordinary operation, an unavailable or wrong key keeps deliveries unsent
+and reports a sanitized failure; the key error alone must not invalidate or
+delete existing reset verification digests, invent replacement keys, or expose
+token material in evidence. A point-in-time restore is different: it must apply
+the quarantine and token invalidation described below even when the old key is
+missing or wrong. Neither step needs to decrypt an envelope. Exercise rotation
+and a restore with correct, missing and wrong keys before claiming recovery.
+Pilot key retention and access controls are deployment work, not yet proven here.
 
 Validate mandatory key configuration at startup and expose unhealthy readiness
 for all reset requests if it is absent or malformed, before checking whether an
@@ -122,6 +125,10 @@ boundary, invalidate all reset tokens present in the restored snapshot so an
 already-consumed post-backup token cannot become usable again. User-facing
 recovery is a new reset request only after the barrier and service readiness
 checks complete; new requests get new identities and follow the normal policy.
+Quarantine and invalidation operate on restored state without decrypting any
+envelope or needing the previous key. Missing, wrong or unauthenticatable key
+material must never bypass, postpone or undo this barrier; retain blocked state
+and report a sanitized recovery error until normal readiness is restored.
 Without an independently durable lifetime nonce ledger, provision a fresh
 dedicated write-key epoch before accepting new reset requests after restore.
 Do not resume encryption under the restored key based on the rolled-back count
@@ -226,6 +233,11 @@ review and does not authorize a product-spec change.
   after backup, a crash during barrier creation, missing external evidence and
   an explicitly reviewed outcome. Confirm that no assertion relies solely on
   the restored database to infer later SMTP activity.
+- Repeat the restore with the previous envelope key absent and with a wrong
+  key, including a token consumed after backup. Quarantine and invalidation must
+  complete without decryption; the token must remain unusable and no restored
+  delivery may be sent. Contrast ordinary operation: key failure alone does not
+  invalidate unrelated active reset verification digests.
 - Use disposable PostgreSQL/Redis/Mailpit and synthetic accounts for end-to-end
   evidence, including a redacted log scan. No live SMTP or pilot data is needed.
 
