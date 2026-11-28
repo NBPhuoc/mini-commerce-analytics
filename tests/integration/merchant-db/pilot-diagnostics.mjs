@@ -9,6 +9,7 @@ import { backupPostgres } from '../aspire-recovery/postgres.mjs';
 import { createDiagnosticsContainer } from './diagnostics-container.mjs';
 import { redactDiagnosticsError } from './diagnostics-lifecycle.mjs';
 import { createDiagnosticsCaller } from './diagnostics-lifecycle-caller.mjs';
+import { verifyWorkerProbe } from './diagnostics-worker-probe.mjs';
 
 const operationTimeout = 30000;
 const childTimeout = 5000;
@@ -92,6 +93,17 @@ try {
       );
       for (const migration of migrations.slice(-2))
         for (const sql of migration.sql) await migrator.query(sql);
+      const providerMigrator = await connect('mock_migrator');
+      const providerMigrations = readMigrationFiles({
+        migrationsFolder: fileURLToPath(
+          new URL(
+            '../../../apps/merchant-api/src/modules/mock-payment-gateway/infrastructure/migrations',
+            import.meta.url,
+          ),
+        ),
+      });
+      for (const migration of providerMigrations)
+        for (const sql of migration.sql) await providerMigrator.query(sql);
       let runtime = await connect('merchant_runtime');
       const other = await connect('merchant_runtime');
       const extractor = await connect('merchant_extractor');
@@ -295,6 +307,14 @@ try {
         [id, randomUUID()],
       );
       await admin.query('SET session_replication_role = origin');
+      await admin.query(
+        "INSERT INTO mock_payment.transactions (id,merchant_id,order_ref,attempt_ref,idempotency_key,request_hash,amount_vnd,expires_at,return_destination) VALUES ($1,'fixture','order','attempt','fixture-key-123456',$2,1,now() + interval '1 day','PAYMENT_RESULT')",
+        [id, 'a'.repeat(64)],
+      );
+      await admin.query(
+        "INSERT INTO mock_payment.events (id,transaction_id,payload) VALUES ('event',$1,'synthetic')",
+        [id],
+      );
       const archives = await backupPostgres({
         containers: { oltp: container.id, analytics: 'unused' },
         docker: async (args) => {
@@ -309,17 +329,28 @@ try {
       assert.doesNotMatch(listing, /TABLE DATA merchant pilot_diagnostics/u);
       const protectedRows = async () => {
         const rows = [];
-        for (const table of ['business_events', 'audit_events', 'receipts'])
+        for (const table of [
+          'merchant.business_events',
+          'merchant.audit_events',
+          'merchant.receipts',
+          'mock_payment.transactions',
+          'mock_payment.events',
+        ])
           rows.push(
-            (
-              await admin.query(
-                `SELECT row_to_json(t) AS row FROM merchant.${table} t`,
-              )
-            ).rows,
+            (await admin.query(`SELECT row_to_json(t) AS row FROM ${table} t`))
+              .rows,
           );
         return rows;
       };
       const protectedBefore = await protectedRows();
+
+      await verifyWorkerProbe({
+        admin,
+        caller,
+        databaseUrl: url('merchant_runtime'),
+        protectedRows,
+        expectedProtectedRows: protectedBefore,
+      });
 
       await admin.query('BEGIN');
       await admin.query(
