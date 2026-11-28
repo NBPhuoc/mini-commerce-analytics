@@ -5,7 +5,6 @@ import { createDiagnosticsLifecycle } from './diagnostics-lifecycle.mjs';
 // This is the same resource-owning caller used by the live proof and synthetic tests.
 export function createDiagnosticsCaller(options) {
   const lifecycle = createDiagnosticsLifecycle(options);
-  const { clients } = lifecycle;
 
   function trackedClient(client) {
     return new Proxy(client, {
@@ -45,14 +44,11 @@ export function createDiagnosticsCaller(options) {
     }
   }
 
-  async function closeClient(client, name = 'client shutdown') {
-    await lifecycle.shutdown(() => client.end(), name);
-    clients.delete(client);
-  }
+  const closeClient = lifecycle.closeClient;
 
   async function connectClient(makeClient) {
     const client = trackedClient(makeClient());
-    clients.add(client);
+    lifecycle.trackClient(client);
     await client.connect();
     return client;
   }
@@ -60,7 +56,7 @@ export function createDiagnosticsCaller(options) {
   async function connectAdmin(makeClient, pause, attempts = 60) {
     for (let i = 0; i < attempts; i++) {
       const client = trackedClient(makeClient());
-      clients.add(client);
+      lifecycle.trackClient(client);
       try {
         await client.connect();
         return client;

@@ -127,6 +127,54 @@ test('client shutdown failure or timeout preserves identity and original asserti
   }
 });
 
+test('idle client errors are reported and preserve the owned container', async () => {
+  const f = fixture();
+  const client = new EventEmitter();
+  client.connect = async () => {};
+  client.end = async () => {};
+  await assert.rejects(
+    f.run(async () => {
+      await f.caller.connectClient(() => client);
+      client.emit('error', new Error('idle connection lost'));
+    }),
+    (error) => {
+      const text = messages(error).join(' ');
+      assert.match(text, /idle connection lost/);
+      assert.match(text, /preserve container name \/ id \/ run/);
+      return true;
+    },
+  );
+  assert.equal(f.removed(), 0);
+  assert.equal(client.listenerCount('error'), 0);
+});
+
+test('stalled client shutdown unreferences its owned handle and preserves the container', async () => {
+  const f = fixture();
+  const handle = setInterval(() => {}, 60000);
+  const client = new EventEmitter();
+  client.connect = async () => {};
+  client.end = never;
+  client.connection = { stream: handle };
+  try {
+    assert.equal(handle.hasRef(), true);
+    await assert.rejects(
+      f.run(async () => {
+        await f.caller.connectClient(() => client);
+      }),
+      (error) => {
+        const text = messages(error).join(' ');
+        assert.match(text, /client shutdown timed out/);
+        assert.match(text, /preserve container name \/ id \/ run/);
+        return true;
+      },
+    );
+    assert.equal(handle.hasRef(), false);
+    assert.equal(f.removed(), 0);
+  } finally {
+    clearInterval(handle);
+  }
+});
+
 test('nested worker and child cleanup retains assertion and preserves on unconfirmed shutdown', async () => {
   for (const kind of ['worker', 'child']) {
     const f = fixture();

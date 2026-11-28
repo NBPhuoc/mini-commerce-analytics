@@ -8,6 +8,8 @@ export function createDiagnosticsLifecycle({
   const clients = new Set();
   const children = new Map();
   const queries = new Set();
+  const clientErrors = [];
+  const clientListeners = new Map();
   let unsafe = false;
   const preserve = () => {
     unsafe = true;
@@ -42,6 +44,42 @@ export function createDiagnosticsLifecycle({
     } catch (error) {
       preserve();
       throw error;
+    }
+  }
+
+  function trackClient(client) {
+    if (typeof client.on === 'function') {
+      const onError = (error) => {
+        preserve();
+        clientErrors.push(
+          new Error('diagnostics client error', { cause: error }),
+        );
+      };
+      client.on('error', onError);
+      clientListeners.set(client, onError);
+    }
+    clients.add(client);
+  }
+
+  async function closeClient(client, name = 'client shutdown') {
+    try {
+      await shutdown(() => client.end(), name);
+    } catch (error) {
+      try {
+        client.connection?.stream?.unref();
+      } catch (detachError) {
+        throw new AggregateError(
+          [error, detachError],
+          'client shutdown and socket detachment failed',
+        );
+      }
+      throw error;
+    }
+    clients.delete(client);
+    const listener = clientListeners.get(client);
+    if (listener) {
+      client.removeListener('error', listener);
+      clientListeners.delete(client);
     }
   }
 
@@ -241,11 +279,12 @@ export function createDiagnosticsLifecycle({
         }
         for (const client of clients) {
           try {
-            await shutdown(() => client.end(), 'client shutdown');
+            await closeClient(client);
           } catch (error) {
             errors.push(error);
           }
         }
+        errors.push(...clientErrors);
         if (container && !unsafe && children.size === 0) {
           try {
             await container.cleanup();
@@ -278,6 +317,7 @@ export function createDiagnosticsLifecycle({
 
   return {
     bounded,
+    closeClient,
     cli,
     clients,
     query,
@@ -285,6 +325,7 @@ export function createDiagnosticsLifecycle({
     run,
     shutdown,
     stopChild,
+    trackClient,
     trackChild,
     withCleanup,
   };
