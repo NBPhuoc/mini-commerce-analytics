@@ -74,14 +74,18 @@ it('keeps reset acknowledgment generic when connecting after account lookup fail
   expect(known.mailer.sendMail).not.toHaveBeenCalled();
 });
 
-it('does not send a reset email when transaction commit fails', async () => {
+it('does not send mail when commit acknowledgement is lost after the commit', async () => {
   vi.stubEnv('STOREFRONT_ORIGIN', 'http://localhost:3000');
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  let committed = false;
   const client = {
     query: vi.fn(async (sql: string) => {
       if (sql.includes('SELECT id, email_normalized'))
         return { rows: [{ id: 'synthetic' }] };
-      if (sql === 'COMMIT') throw new Error('synthetic commit failure');
+      if (sql === 'COMMIT') {
+        committed = true;
+        throw new Error('synthetic lost commit acknowledgement');
+      }
       return { rows: [] };
     }),
     release: vi.fn(),
@@ -101,6 +105,67 @@ it('does not send a reset email when transaction commit fails', async () => {
   expect(client.query).toHaveBeenCalledWith('ROLLBACK');
   expect(client.release).toHaveBeenCalledOnce();
   expect(known.mailer.sendMail).not.toHaveBeenCalled();
+  expect(committed).toBe(true);
+});
+
+it('keeps the response generic when the reset origin is invalid', async () => {
+  vi.stubEnv('STOREFRONT_ORIGIN', 'not-a-valid-url');
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const client = {
+    query: vi.fn(async (sql: string) => ({
+      rows: sql.includes('SELECT id, email_normalized')
+        ? [{ id: 'synthetic' }]
+        : [],
+    })),
+    release: vi.fn(),
+  };
+  const unknown = service({ query: vi.fn(async () => ({ rows: [] })) });
+  const known = service({
+    query: vi.fn(async () => ({
+      rows: [{ id: 'synthetic', email_normalized: 'person@example.test' }],
+    })),
+    connect: vi.fn(async () => client),
+  });
+  const expected = await unknown.auth.requestPasswordReset(
+    { email: 'missing@example.test' },
+    '127.0.0.1',
+  );
+  await expect(
+    known.auth.requestPasswordReset(
+      { email: 'person@example.test' },
+      '127.0.0.1',
+    ),
+  ).resolves.toEqual(expected);
+  expect(known.mailer.sendMail).not.toHaveBeenCalled();
+});
+
+it('keeps the response generic when SMTP rejects after commit', async () => {
+  vi.stubEnv('STOREFRONT_ORIGIN', 'http://localhost:3000');
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const client = {
+    query: vi.fn(async (sql: string) => ({
+      rows: sql.includes('SELECT id, email_normalized')
+        ? [{ id: 'synthetic' }]
+        : [],
+    })),
+    release: vi.fn(),
+  };
+  const known = service({
+    query: vi.fn(async () => ({
+      rows: [{ id: 'synthetic', email_normalized: 'person@example.test' }],
+    })),
+    connect: vi.fn(async () => client),
+  });
+  known.mailer.sendMail.mockRejectedValue(new Error('private SMTP canary'));
+  await expect(
+    known.auth.requestPasswordReset(
+      { email: 'person@example.test' },
+      '127.0.0.1',
+    ),
+  ).resolves.toEqual({ message: expect.any(String) });
+  expect(known.mailer.sendMail).toHaveBeenCalledOnce();
+  expect(JSON.stringify(log.mock.calls)).not.toContain('private SMTP canary');
+  expect(JSON.stringify(log.mock.calls)).not.toContain('person@example.test');
 });
 
 it('does not expose account existence when the safe failure log throws', async () => {

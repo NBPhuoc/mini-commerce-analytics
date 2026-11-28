@@ -25,6 +25,12 @@ const cookieNames = {
 const resetAcknowledgment =
   'Nếu tài khoản tồn tại, hướng dẫn đặt lại mật khẩu sẽ được gửi.';
 
+function reportResetFailure(): void {
+  try {
+    console.error(JSON.stringify({ event: 'identity.reset_request_failed' }));
+  } catch {}
+}
+
 export interface SessionResult {
   accessToken: string;
   tokenType: 'Bearer';
@@ -420,26 +426,24 @@ export class IdentityAuthService implements OnApplicationShutdown {
           client.release(discardClient);
         }
       } catch {
-        try {
-          console.error(
-            JSON.stringify({ event: 'identity.reset_request_failed' }),
-          );
-        } catch {}
+        reportResetFailure();
         return { message: resetAcknowledgment };
       }
       if (resetCreated) {
         const origin = process.env.STOREFRONT_ORIGIN;
         if (origin) {
-          const resetUrl = new URL('/', origin);
-          resetUrl.searchParams.set('reset', rawToken);
-          await this.mailer
-            .sendMail({
+          try {
+            const resetUrl = new URL('/', origin);
+            resetUrl.searchParams.set('reset', rawToken);
+            await this.mailer.sendMail({
               from: process.env.SMTP_FROM ?? 'demo@example.test',
               to: account.email_normalized,
               subject: 'Đặt lại mật khẩu',
               text: `Đặt lại mật khẩu bằng liên kết dùng một lần trong 30 phút: ${resetUrl.toString()}`,
-            })
-            .catch(() => {});
+            });
+          } catch {
+            reportResetFailure();
+          }
         }
       }
     }
