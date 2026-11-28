@@ -34,6 +34,85 @@ The secret reference is not a contact address and must not appear in output,
 telemetry or analytics. Separate privileges must prevent extractors, unrelated
 services and ordinary interactive roles from reading reset delivery secrets.
 
+## Recommended minimal default for review
+
+Use a dedicated authenticated encrypted envelope in PostgreSQL, with a
+non-secret delivery ID as the protected reference in a separate reset-delivery
+command. Keep the existing independently generated 256-bit random token and its
+digest-based, one-use verification unchanged. Node's `crypto` AES-256-GCM
+avoids a new stack dependency. A fresh 96-bit nonce, a versioned 256-bit key and
+canonical associated data binding the delivery ID, account ID and exact expiry
+protect each envelope. The database must enforce uniqueness of `(key_id, nonce)`;
+retry nonce generation before commit on a collision. Authentication failure,
+an unknown key ID or an expired/consumed token must fail closed without sending.
+
+This uses one database transaction for digest, critical audit, protected
+envelope and delivery command, avoiding the cross-store commit gap of an
+external secret service. Compared with keyed derivation, it preserves today's
+independent random token and avoids defining a new reproducible-token protocol.
+Both designs expose active reset links if the dedicated key and the associated
+database records are compromised. The sender must therefore receive only the
+dedicated envelope key and minimal database privileges; compromise of that
+key is an active-reset incident, not a reason to use the existing JWT key.
+
+The API and sender receive a separately provisioned, stable key and explicit
+key ID; absent or malformed key configuration fails closed. Local test runs
+use independently generated synthetic keys. Pilot provisioning may derive a
+purpose-separated key from its existing recovery secret only after reviewing
+that trust boundary and recovery procedure; the raw master or JWT key is never
+passed as the envelope key. Retain the previous key version until its last
+possible 30-minute envelope has expired or been resolved, then remove it.
+Rotation changes the write key ID; reading accepts only explicitly configured
+versions. A missing version must hold the affected delivery for investigation,
+never silently generate a replacement key or token.
+
+Database backups may contain the restricted ciphertext and key ID, but not
+plaintext tokens or encryption keys. Operators must preserve the key separately
+from database archives under the existing protected pilot recovery process.
+Restore with an unavailable or wrong key keeps deliveries unsent and reports a
+sanitized failure; it must not invalidate existing reset verification digests,
+invent new keys, or expose token material in evidence. Exercise rotation and a
+restore with both the correct and missing key before claiming recovery. Pilot
+key retention and access controls are deployment work, not yet proven here.
+
+The ciphertext reference must expire no later than its matching reset token.
+After expiry or a definitely completed delivery, remove protected ciphertext
+and retain only the minimal notification/attempt history required for audit.
+For UNKNOWN or crash-left PENDING, preserve the unresolved state for operator
+review; expired ciphertext is not a reason to retry. Never claim email was sent
+from the existence of an envelope or a queued delivery command.
+
+## Implementation slices and ownership
+
+The following is a proposed coordinated change; migrations and shared seams
+belong to the integration owner and require review before deployment:
+
+1. **Persistence:** `packages/merchant-db/src/schema.ts` and a new merchant
+   migration add an auth-specific reset notification/delivery, attempt and
+   restricted envelope reference without inventing an order ID. Enforce unique
+   logical notification, nonce and unresolved attempt constraints, TTL and
+   minimal grants. Update migration metadata, package README and migration
+   fresh/upgrade/rollback and grants checks. Do not grant extractor access.
+2. **Issuer:** `apps/merchant-api/src/modules/identity/identity-auth.service.ts`
+   replaces the direct SMTP call with the atomic reset/audit/notification write.
+   An identity-local envelope helper uses `node:crypto` and a dedicated key
+   provider. `tests/integration/m1-identity/run.mjs` verifies generic response,
+   digest/single use, rollback and no raw token in the durable command/audit.
+3. **Delivery:** `apps/merchant-worker/src/jobs.service.ts` gains a scoped auth
+   delivery path alongside the order path; reuse the existing SMTP outcome and
+   deterministic notification-ID conventions without including secret data in
+   the common order payload. Add worker unit and isolated integration coverage
+   for concurrency, retries and ambiguous SMTP. Preserve existing order delivery.
+4. **Configuration and recovery:** `infra/apphost/apphost.mts` wires the
+   dedicated key only to issuer and sender; the pilot launcher and
+   `docs/runbooks/recovery.md` define provisioning, key-version retention and
+   restore without storing key bytes in Git or database archives. Existing
+   pilot volumes and recovery keys must not be modified for a fixture.
+
+Key access, database roles and the treatment of ciphertext in archived
+backups are security-sensitive. The default above is a concrete review
+candidate, not evidence that the current implementation meets S11.
+
 ## Proposed delivery seam to review
 
 1. Commit the reset digest, critical audit, logical notification identity and
@@ -60,8 +139,8 @@ services and ordinary interactive roles from reading reset delivery secrets.
    existence through public status, response content or failure handling.
 
 The integration owner must coordinate the shared migrations, worker, AppHost
-secret configuration and recovery behavior. This note does not select a secret
-store, key policy or authorize a product-spec change.
+secret configuration and recovery behavior. This note proposes a default for
+review and does not authorize a product-spec change.
 
 ## Verification required
 
