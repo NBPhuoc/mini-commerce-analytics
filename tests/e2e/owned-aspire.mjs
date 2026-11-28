@@ -66,8 +66,7 @@ export function assertOwnedSession(sessions, owned, appHost) {
     !Array.isArray(sessions) ||
     sessions.some(
       (session) =>
-        !isRecord(session) ||
-        !isAbsoluteAppHostPath(session.appHostPath),
+        !isRecord(session) || !isAbsoluteAppHostPath(session.appHostPath),
     ) ||
     !isRecord(owned) ||
     !hasSameAppHost(owned.appHostPath, appHost) ||
