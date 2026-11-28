@@ -43,8 +43,17 @@ async function fixture(t, scenario) {
       },
     },
   });
+  const full = scenario.startsWith('full-');
   const names = ['oltp-postgres', 'redis', 'mailpit', 'object-storage'];
-  const ids = names.map((_, index) => String(index + 1).repeat(64));
+  if (full)
+    names.push(
+      'analytics-postgres',
+      'metabase',
+      'dagster-code',
+      'dagster-daemon',
+      'dagster-web',
+    );
+  const ids = names.map((_, index) => (index + 1).toString(16).repeat(64));
   const container = ids[0];
   const foreign = 'b'.repeat(64);
   const ok = (stdout = '') => ({ status: 0, stdout });
@@ -97,14 +106,16 @@ async function fixture(t, scenario) {
     }
     if (executable === 'aspire' && args[0] === 'describe') {
       const services = ['storefront', 'admin', 'merchant-api', 'mailpit'];
+      if (full) services.push('object-storage', 'metabase', 'dagster-web');
       return ok(
         JSON.stringify({
           resources: [
             ...services.map((displayName) => ({
               displayName,
               name: displayName,
-              resourceType:
-                displayName === 'mailpit' ? 'Container' : 'Executable',
+              resourceType: names.includes(displayName)
+                ? 'Container'
+                : 'Executable',
               state:
                 scenario === 'startup-failed' && displayName === 'mailpit'
                   ? 'FailedToStart'
@@ -113,14 +124,17 @@ async function fixture(t, scenario) {
               urls: [{ url: 'http://127.0.0.1:1234' }],
             })),
             ...names
-              .filter((name) => name !== 'mailpit')
+              .filter((name) => !services.includes(name))
               .map((name) => ({
                 displayName: name,
                 name,
                 resourceType: 'Container',
                 state: 'Running',
               })),
-            { displayName: 'demo-admin-init', state: 'Finished' },
+            ...[
+              'demo-admin-init',
+              ...(full ? ['object-storage-init', 'analytics-init'] : []),
+            ].map((displayName) => ({ displayName, state: 'Finished' })),
           ],
         }),
       );
@@ -136,12 +150,20 @@ async function fixture(t, scenario) {
       return ok();
     }
     if (executable === 'docker' && args[0] === 'volume' && args[1] === 'ls') {
-      return ok(
+      const volumes =
+        stopped && scenario === 'persistent-baseline-missing'
+          ? []
+          : ['existing-pilot-volume'];
+      if (
         (stopped && scenario === 'volume-present') ||
-          (testVolume && !volumeRemoved)
-          ? options.env.MEC_S3_VOLUME
-          : '',
-      );
+        (testVolume && !volumeRemoved)
+      )
+        volumes.push(options.env.MEC_S3_VOLUME);
+      if (stopped && scenario.includes('residual-anonymous'))
+        volumes.push('a'.repeat(64));
+      if (stopped && scenario.includes('residual-named'))
+        volumes.push('foreign-new-volume');
+      return ok(volumes.join('\n'));
     }
     if (
       executable === 'docker' &&
@@ -223,10 +245,14 @@ async function fixture(t, scenario) {
     },
   });
   const originalStorage = process.env.MEC_TEST_MEMORY_STORAGE;
-  if (scenario.startsWith('persistent-'))
+  if (scenario.startsWith('persistent-') || scenario.startsWith('full-'))
     process.env.MEC_TEST_MEMORY_STORAGE = '0';
   const originalArgv = process.argv;
-  process.argv = [process.execPath, 'fixture', 'm4-provider'];
+  process.argv = [
+    process.execPath,
+    'fixture',
+    full ? 'm5-full' : 'm4-provider',
+  ];
   let error;
   try {
     await import(pathToFileURL(join(root, 'tests/e2e/aspire-core.mjs')).href);
@@ -349,6 +375,23 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
     assert.equal(result.lockPresent, true);
     assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
   });
+  for (const scenario of [
+    'residual-named',
+    'persistent-residual-anonymous',
+    'full-residual-anonymous',
+    'full-residual-named',
+  ]) {
+    await t.test(
+      `${scenario} preserves all residual volumes and lock`,
+      async (t) => {
+        const result = await fixture(t, scenario);
+        assert(result.error);
+        assert.equal(commands(result, 'aspire', 'stop').length, 1);
+        assert.equal(result.lockPresent, true);
+        assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
+      },
+    );
+  }
   await t.test(
     'owned persistent volume is removed after graph stops',
     async (t) => {
@@ -358,10 +401,17 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
       assert.equal(commands(result, 'docker', 'volume', 'rm').length, 1);
     },
   );
+  await t.test('Full graph removes only its owned named volume', async (t) => {
+    const result = await fixture(t, 'full-clean');
+    assert.equal(result.error, undefined);
+    assert.equal(result.lockPresent, false);
+    assert.equal(commands(result, 'docker', 'volume', 'rm').length, 1);
+  });
   for (const scenario of [
     'persistent-create-timeout',
     'persistent-replaced',
     'persistent-attached',
+    'persistent-baseline-missing',
   ]) {
     await t.test(`${scenario} retains lock and volume`, async (t) => {
       const result = await fixture(t, scenario);
