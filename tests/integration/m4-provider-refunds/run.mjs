@@ -92,6 +92,11 @@ try {
   process.env.MOCK_WORKER_REFUND_WRITE_TOKEN = writer;
   process.env.MOCK_WORKER_REFUND_READ_TOKEN = reader;
   process.env.MOCK_MERCHANT_ID = 'mec-demo';
+  process.env.MOCK_SESSION_HMAC_SECRET = randomBytes(32).toString('hex');
+  process.env.MOCK_WORKER_SESSION_WRITE_TOKEN = randomBytes(32).toString('hex');
+  process.env.MOCK_WORKER_TRANSACTION_READ_TOKEN =
+    randomBytes(32).toString('hex');
+  process.env.MOCK_HOSTED_ORIGIN = 'http://127.0.0.1:1';
   const { Module } =
     await import('../../../apps/merchant-api/node_modules/@nestjs/common/index.js');
   const { NestFactory } =
@@ -100,6 +105,8 @@ try {
     await import('../../../apps/merchant-api/dist/modules/mock-payment-gateway/mock-payment-gateway.database.js');
   const { ProviderRefundService } =
     await import('../../../apps/merchant-api/dist/modules/mock-payment-gateway/provider-refund.service.js');
+  const { MockPaymentGatewayService } =
+    await import('../../../apps/merchant-api/dist/modules/mock-payment-gateway/mock-payment-gateway.service.js');
   const { ProviderRefundController } =
     await import('../../../apps/merchant-api/dist/modules/mock-payment-gateway/provider-refund.controller.js');
   class TestModule {}
@@ -127,6 +134,13 @@ try {
   }
   const captured = await capture();
   const foreign = await capture('foreign');
+  const gateway = new MockPaymentGatewayService(database);
+  assert.equal(
+    (await gateway.getTransaction(captured.tx, 'mec-demo')).transactionId,
+    captured.tx,
+  );
+  assert.equal(await gateway.getTransaction(captured.tx, 'foreign'), null);
+  assert.equal(await gateway.getTransaction(foreign.tx, 'mec-demo'), null);
   const payload = {
     merchantRefundRef: randomUUID(),
     receiptId: captured.receipt,
