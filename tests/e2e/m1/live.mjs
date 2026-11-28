@@ -448,23 +448,21 @@ await withJourneyDiagnostics(async (stage) => {
     );
     await shopper.getByRole('button', { name: 'Gửi hướng dẫn' }).click();
     const requestResponse = await requested;
-    await expectResponse(requestResponse, 202, 'Reset request');
-    assert.equal(
-      await requestResponse.headerValue('cache-control'),
-      'no-store',
-    );
-    assert.equal(
-      await requestResponse.headerValue('referrer-policy'),
-      'no-referrer',
-    );
+    assert.equal(requestResponse.status(), 202, 'Reset request');
+    const requestHeaders = requestResponse.headers();
+    assert.equal(requestHeaders['cache-control'], 'no-store');
+    assert.equal(requestHeaders['referrer-policy'], 'no-referrer');
     const reset = await readResetLink(email);
+    const resetPage = await browser.newPage({
+      viewport: { width: 360, height: 800 },
+    });
     const resetToken = new URLSearchParams(reset.hash.slice(1)).get('reset');
-    const resetNavigation = shopper.waitForRequest(
+    const resetNavigation = resetPage.waitForRequest(
       (request) =>
         request.isNavigationRequest() &&
         new URL(request.url()).pathname === '/',
     );
-    await shopper.goto(reset.href).catch(() => {
+    await resetPage.goto(reset.href).catch(() => {
       throw new Error('Reset page failed to load');
     });
     const documentRequest = await resetNavigation;
@@ -474,27 +472,27 @@ await withJourneyDiagnostics(async (stage) => {
       false,
     );
     assert.equal(
-      await shopper.locator('meta[name="referrer"]').getAttribute('content'),
+      await resetPage.locator('meta[name="referrer"]').getAttribute('content'),
       'no-referrer',
     );
-    await shopper.getByLabel('Mật khẩu mới').waitFor();
+    await resetPage.getByLabel('Mật khẩu mới').waitFor();
     assert.equal(
-      new URL(shopper.url()).hash,
+      new URL(resetPage.url()).hash,
       '',
       'Reset code removed from browser history',
     );
-    await shopper.getByLabel('Mật khẩu mới').fill(nextPassword);
+    await resetPage.getByLabel('Mật khẩu mới').fill(nextPassword);
     const confirmed = responseTo(
-      shopper,
+      resetPage,
       '/auth/password-reset/confirm',
       'POST',
     );
-    const confirmationRequest = shopper.waitForRequest(
+    const confirmationRequest = resetPage.waitForRequest(
       (request) =>
         new URL(request.url()).pathname ===
           '/api/v1/auth/password-reset/confirm' && request.method() === 'POST',
     );
-    await shopper.getByRole('button', { name: 'Cập nhật mật khẩu' }).click();
+    await resetPage.getByRole('button', { name: 'Cập nhật mật khẩu' }).click();
     const confirmationResponse = await confirmed;
     await expectResponse(
       confirmationResponse,
@@ -508,14 +506,9 @@ await withJourneyDiagnostics(async (stage) => {
       token: resetToken,
       newPassword: nextPassword,
     });
-    assert.equal(
-      await confirmationResponse.headerValue('cache-control'),
-      'no-store',
-    );
-    assert.equal(
-      await confirmationResponse.headerValue('referrer-policy'),
-      'no-referrer',
-    );
+    const confirmationHeaders = confirmationResponse.headers();
+    assert.equal(confirmationHeaders['cache-control'], 'no-store');
+    assert.equal(confirmationHeaders['referrer-policy'], 'no-referrer');
     const replay = await api(shop, '/auth/password-reset/confirm', {
       method: 'POST',
       body: { token: resetToken, newPassword: password },
@@ -528,10 +521,10 @@ await withJourneyDiagnostics(async (stage) => {
       (await api(shop, '/me', { bearer: firstSession.accessToken })).status,
       401,
     );
-    await shopper.getByLabel('Email').fill(email);
-    await shopper.getByLabel('Mật khẩu').fill(nextPassword);
-    const login = responseTo(shopper, '/auth/login', 'POST');
-    await shopper
+    await resetPage.getByLabel('Email').fill(email);
+    await resetPage.getByLabel('Mật khẩu').fill(nextPassword);
+    const login = responseTo(resetPage, '/auth/login', 'POST');
+    await resetPage
       .getByRole('button', { name: 'Đăng nhập', exact: true })
       .click();
     const liveShopSession = await expectResponse(
@@ -580,8 +573,8 @@ await withJourneyDiagnostics(async (stage) => {
       (await api(shop, '/me', { bearer: liveShopSession.accessToken })).status,
       401,
     );
-    await shopper.reload();
-    await shopper
+    await resetPage.reload();
+    await resetPage
       .getByRole('heading', { name: 'Đăng nhập', exact: true })
       .waitFor();
     const audit = await api(admin, '/admin/audit?page=1&pageSize=100', {
