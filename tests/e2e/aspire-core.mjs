@@ -8,6 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { startupDiagnostics } from './m1/startup-diagnostics.mjs';
 import { parseM1Owner } from './m1-owner.mjs';
 import {
+  captureGraph,
+  containerIds,
+  inspectTestVolume,
+} from './owned-graph.mjs';
+import {
   assertNoAppHostSession,
   assertOwnedSession,
   validateOwnedSession,
@@ -144,6 +149,10 @@ let starting = false;
 let launchUncertain = false;
 let ownedSession;
 let primaryError;
+let baselineContainers;
+let volumeUncertain = false;
+let volumeIdentity;
+const volumeToken = randomBytes(24).toString('hex');
 let collector;
 let proofCollector;
 
@@ -182,6 +191,9 @@ await mkdir(dirname(lockPath), { recursive: true });
 const lock = await acquireRecoveryLock(lockPath);
 try {
   assertNoAppHostSession(sessions(), appHost);
+  baselineContainers = new Set(
+    containerIds(run('docker', ['ps', '-aq', '--no-trunc'])),
+  );
   const volumes = run('docker', [
     'volume',
     'ls',
@@ -213,6 +225,26 @@ try {
     );
     const ready = await collectorMessage(proofCollector);
     env.MEC_LOAD_OTLP_ORIGIN = ready.origin;
+  }
+  if (env.MEC_TEST_MEMORY_STORAGE !== '1') {
+    volumeUncertain = true;
+    assert.equal(
+      run('docker', [
+        'volume',
+        'create',
+        '--label',
+        'com.mec.e2e-volume=' + volumeToken,
+        volume,
+      ]).trim(),
+      volume,
+      'Invalid created volume',
+    );
+    volumeIdentity = inspectTestVolume(
+      run('docker', ['volume', 'inspect', volume]),
+      volume,
+      volumeToken,
+    );
+    volumeUncertain = false;
   }
   starting = true;
   launchUncertain = true;
@@ -502,7 +534,8 @@ try {
       () => closeProofCollector(proofCollector),
       async () => {
         assert(!launchUncertain, 'Aspire launch outcome is uncertain');
-        if (!launched) return;
+        assert(!volumeUncertain, 'Test volume creation outcome is uncertain');
+        if (!launched && !volumeIdentity) return;
         const cleanupDeadline = Date.now() + 30_000;
         const remaining = () => {
           const timeout = cleanupDeadline - Date.now();
@@ -510,46 +543,94 @@ try {
           return timeout;
         };
         const cleanupSessions = () => sessions({ timeout: remaining() });
-        assertOwnedSession(cleanupSessions(), ownedSession, appHost);
-        const graphFilter = 'label=com.mec.e2e-run=' + volume.slice(-24);
-        const containerIds = (output) => {
-          const ids = output.trim() ? output.trim().split(/\s+/u) : [];
-          assert(
-            ids.every((id) => /^[0-9a-f]{64}$/u.test(id)),
-            'Invalid Docker container identity',
-          );
-          return ids;
-        };
-        const captured = containerIds(
-          run('docker', ['ps', '-aq', '--no-trunc', '--filter', graphFilter], {
-            timeout: remaining(),
-          }),
-        );
-        assert(
-          captured.length > 0,
-          'Cannot prove owned graph container identities',
-        );
-        run('aspire', ['stop', '--apphost', appHost, ...flags], {
-          timeout: remaining(),
-        });
         const dockerCleanup = (...args) =>
           run('docker', args, { timeout: remaining() });
-        const running = new Set(
-          containerIds(dockerCleanup('ps', '-q', '--no-trunc')),
-        );
-        const remainingOwned = containerIds(
-          dockerCleanup('ps', '-q', '--no-trunc', '--filter', graphFilter),
-        );
-        assert(
-          !captured.some((id) => running.has(id)) && remainingOwned.length === 0,
-          'Owned graph containers remain running',
-        );
+        if (launched) {
+          assertOwnedSession(cleanupSessions(), ownedSession, appHost);
+          const graphFilter = 'label=com.mec.e2e-run=' + volume.slice(-24);
+          const listContainers = (...args) =>
+            containerIds(dockerCleanup('ps', '-aq', '--no-trunc', ...args));
+          const graph = JSON.parse(
+            run(
+              'aspire',
+              ['describe', '--format', 'Json', '--apphost', appHost, ...flags],
+              { timeout: remaining() },
+            ),
+          );
+          const captured = captureGraph(
+            graph.resources,
+            full,
+            (name) => {
+              const items = JSON.parse(dockerCleanup('inspect', name));
+              assert(
+                Array.isArray(items) && items.length === 1,
+                'Invalid container inspection',
+              );
+              return items[0];
+            },
+            volume.slice(-24),
+            baselineContainers,
+            listContainers('--filter', graphFilter),
+            listContainers(),
+          );
+          assertOwnedSession(cleanupSessions(), ownedSession, appHost);
+          run('aspire', ['stop', '--apphost', appHost, ...flags], {
+            timeout: remaining(),
+          });
+          while (true) {
+            const all = listContainers();
+            const labeled = listContainers('--filter', graphFilter);
+            const newIds = all.filter((id) => !baselineContainers.has(id));
+            assert(
+              newIds.every((id) => captured.has(id)) &&
+                labeled.every((id) => captured.has(id)),
+              'Unidentified new Docker container',
+            );
+            if (newIds.length === 0 && labeled.length === 0) break;
+            await delay(Math.min(250, remaining()));
+          }
+        }
         assertNoAppHostSession(cleanupSessions(), appHost);
-        // A label query cannot prove every graph container received the label.
-        // Retain the lock and volume until independent identities are verified.
-        throw new Error(
-          'Cannot prove complete Aspire graph container identities',
-        );
+        if (volumeIdentity) {
+          const current = inspectTestVolume(
+            dockerCleanup('volume', 'inspect', volume),
+            volume,
+            volumeToken,
+          );
+          assert.deepEqual(
+            current,
+            volumeIdentity,
+            'Test volume metadata changed',
+          );
+          assert.equal(
+            containerIds(
+              dockerCleanup(
+                'ps',
+                '-aq',
+                '--no-trunc',
+                '--filter',
+                'volume=' + volume,
+              ),
+            ).length,
+            0,
+            'Test volume is still attached',
+          );
+          // Docker exposes no immutable volume ID; this requires exclusive Docker access.
+          dockerCleanup('volume', 'rm', volume);
+          assert(
+            !dockerCleanup('volume', 'ls', '--format', '{{.Name}}')
+              .split(/\r?\n/u)
+              .includes(volume),
+            'Test volume remains',
+          );
+        } else {
+          assert(
+            !dockerCleanup('volume', 'ls', '--format', '{{.Name}}')
+              .split(/\r?\n/u)
+              .includes(volume),
+            'Unexpected test volume',
+          );
+        }
       },
     ],
     primaryError,

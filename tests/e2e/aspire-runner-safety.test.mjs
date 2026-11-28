@@ -10,6 +10,7 @@ const files = [
   'tests/e2e/aspire-core.mjs',
   'tests/e2e/m1/startup-diagnostics.mjs',
   'tests/e2e/m1-owner.mjs',
+  'tests/e2e/owned-graph.mjs',
   'tests/e2e/owned-aspire.mjs',
   'tests/e2e/owned-aspire-cleanup.mjs',
   'tests/integration/aspire-recovery/recovery-lock.mjs',
@@ -29,11 +30,22 @@ async function fixture(t, scenario) {
   const calls = [];
   let sessionReads = 0;
   let stopped = false;
+  let started = false;
   const dockerTimeouts = [];
   let elapsed = 0;
-  if (scenario === 'elapsed-stop')
-    t.mock.method(Date, 'now', () => 100_000 + elapsed);
-  const container = 'a'.repeat(64);
+  let testVolume;
+  let volumeRemoved = false;
+  t.mock.method(Date, 'now', () => 100_000 + elapsed);
+  t.mock.module('node:timers/promises', {
+    exports: {
+      setTimeout: async () => {
+        elapsed += 10_000;
+      },
+    },
+  });
+  const names = ['oltp-postgres', 'redis', 'mailpit', 'object-storage'];
+  const ids = names.map((_, index) => String(index + 1).repeat(64));
+  const container = ids[0];
   const foreign = 'b'.repeat(64);
   const ok = (stdout = '') => ({ status: 0, stdout });
   const failed = () => ({ status: 1, stdout: '' });
@@ -80,6 +92,7 @@ async function fixture(t, scenario) {
       if (scenario === 'enoent') return { error: { code: 'ENOENT' } };
       if (scenario === 'launch-failed') return failed();
       if (scenario === 'malformed') return ok('{');
+      started = true;
       return ok(JSON.stringify(owned));
     }
     if (executable === 'aspire' && args[0] === 'describe') {
@@ -89,10 +102,24 @@ async function fixture(t, scenario) {
           resources: [
             ...services.map((displayName) => ({
               displayName,
-              state: 'Running',
+              name: displayName,
+              resourceType:
+                displayName === 'mailpit' ? 'Container' : 'Executable',
+              state:
+                scenario === 'startup-failed' && displayName === 'mailpit'
+                  ? 'FailedToStart'
+                  : 'Running',
               healthStatus: 'Healthy',
               urls: [{ url: 'http://127.0.0.1:1234' }],
             })),
+            ...names
+              .filter((name) => name !== 'mailpit')
+              .map((name) => ({
+                displayName: name,
+                name,
+                resourceType: 'Container',
+                state: 'Running',
+              })),
             { displayName: 'demo-admin-init', state: 'Finished' },
           ],
         }),
@@ -109,21 +136,78 @@ async function fixture(t, scenario) {
       return ok();
     }
     if (executable === 'docker' && args[0] === 'volume' && args[1] === 'ls') {
-      return ok(stopped ? options.env.MEC_S3_VOLUME : '');
+      return ok(
+        (stopped && scenario === 'volume-present') ||
+          (testVolume && !volumeRemoved)
+          ? options.env.MEC_S3_VOLUME
+          : '',
+      );
+    }
+    if (
+      executable === 'docker' &&
+      args[0] === 'volume' &&
+      args[1] === 'create'
+    ) {
+      if (scenario === 'persistent-create-timeout')
+        return { error: { code: 'ETIMEDOUT' }, status: null };
+      testVolume = {
+        Name: options.env.MEC_S3_VOLUME,
+        Driver: 'local',
+        Scope: 'local',
+        CreatedAt: 'synthetic',
+        Mountpoint: '/synthetic',
+        Labels: { 'com.mec.e2e-volume': args[3].split('=')[1] },
+      };
+      return ok(testVolume.Name);
+    }
+    if (
+      executable === 'docker' &&
+      args[0] === 'volume' &&
+      args[1] === 'inspect'
+    ) {
+      return ok(
+        JSON.stringify([
+          scenario === 'persistent-replaced' && stopped
+            ? { ...testVolume, CreatedAt: 'changed' }
+            : testVolume,
+        ]),
+      );
+    }
+    if (executable === 'docker' && args[0] === 'inspect') {
+      const index = names.indexOf(args[1]);
+      assert(index >= 0);
+      return ok(
+        JSON.stringify([
+          {
+            Id: ids[index],
+            State: { Running: true },
+            Config: {
+              Labels: {
+                'com.mec.e2e-run':
+                  scenario === 'wrong-label'
+                    ? 'other'
+                    : options.env.MEC_S3_VOLUME.slice(-24),
+              },
+            },
+          },
+        ]),
+      );
     }
     if (executable === 'docker' && args[0] === 'ps') {
-      if (!stopped) return ok(scenario === 'unproven-graph' ? '' : container);
-      if (scenario === 'orphan' && args.includes('-q')) return ok(container);
-      if (
-        scenario === 'foreign-running' &&
-        args.includes('-q') &&
-        !args.includes('--filter')
-      )
+      if (args.some((arg) => arg.startsWith('volume=')))
+        return ok(scenario === 'persistent-attached' ? foreign : '');
+      if (!started) return ok();
+      if (!stopped)
+        return ok(scenario === 'unproven-graph' ? '' : ids.join('\n'));
+      if (scenario === 'orphan') return ok(container);
+      if (scenario === 'foreign-running' && !args.includes('--filter'))
         return ok(foreign);
+      if (scenario === 'delayed-stop' && elapsed < 10_000) return ok(container);
       return ok();
     }
     if (executable === 'docker' && args[0] === 'volume' && args[1] === 'rm') {
       assert.equal(args[2], options.env.MEC_S3_VOLUME);
+      volumeRemoved = true;
       return ok();
     }
     if (executable === process.execPath)
@@ -138,6 +222,9 @@ async function fixture(t, scenario) {
       },
     },
   });
+  const originalStorage = process.env.MEC_TEST_MEMORY_STORAGE;
+  if (scenario.startsWith('persistent-'))
+    process.env.MEC_TEST_MEMORY_STORAGE = '0';
   const originalArgv = process.argv;
   process.argv = [process.execPath, 'fixture', 'm4-provider'];
   let error;
@@ -147,6 +234,9 @@ async function fixture(t, scenario) {
     error = caught;
   } finally {
     process.argv = originalArgv;
+    if (originalStorage === undefined)
+      delete process.env.MEC_TEST_MEMORY_STORAGE;
+    else process.env.MEC_TEST_MEMORY_STORAGE = originalStorage;
   }
   let lockContents;
   try {
@@ -191,6 +281,8 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
     'absent',
     'malformed-ownership',
     'unproven-graph',
+    'startup-failed',
+    'wrong-label',
   ]) {
     await t.test(
       `${scenario} retains the lock without stopping or deleting volumes`,
@@ -220,11 +312,11 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
     'stop and subsequent inspection share one deadline',
     async (t) => {
       const result = await fixture(t, 'elapsed-stop');
-      assert(result.error);
-      assert.equal(result.lockPresent, true);
+      assert.equal(result.error, undefined);
+      assert.equal(result.lockPresent, false);
       assert.equal(result.dockerTimeouts[1], 30_000);
       assert(
-        result.dockerTimeouts.slice(2).every((timeout) => timeout === 18_000),
+        result.dockerTimeouts.slice(-4).every((timeout) => timeout === 18_000),
       );
     },
   );
@@ -246,6 +338,38 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
       assert.equal(commands(result, 'docker', 'stop').length, 0);
     },
   );
+  await t.test('delayed stop is polled', async (t) => {
+    const result = await fixture(t, 'delayed-stop');
+    assert.equal(result.error, undefined);
+    assert.equal(result.lockPresent, false);
+  });
+  await t.test('persistent volume is preserved', async (t) => {
+    const result = await fixture(t, 'volume-present');
+    assert(result.error);
+    assert.equal(result.lockPresent, true);
+    assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
+  });
+  await t.test(
+    'owned persistent volume is removed after graph stops',
+    async (t) => {
+      const result = await fixture(t, 'persistent-clean');
+      assert.equal(result.error, undefined);
+      assert.equal(result.lockPresent, false);
+      assert.equal(commands(result, 'docker', 'volume', 'rm').length, 1);
+    },
+  );
+  for (const scenario of [
+    'persistent-create-timeout',
+    'persistent-replaced',
+    'persistent-attached',
+  ]) {
+    await t.test(`${scenario} retains lock and volume`, async (t) => {
+      const result = await fixture(t, scenario);
+      assert(result.error);
+      assert.equal(result.lockPresent, true);
+      assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
+    });
+  }
   await t.test('primary and cleanup failures are both reported', async (t) => {
     const result = await fixture(t, 'both-fail');
     assert(result.error instanceof AggregateError);
@@ -258,11 +382,11 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
     assert.equal(result.lockPresent, true);
   });
   await t.test(
-    'a nonempty labeled selection cannot prove an unlabeled graph container absent',
+    'verified complete graph cleans up and releases the lock',
     async (t) => {
       const result = await fixture(t, 'clean');
-      assert(result.error);
-      assert.equal(result.lockPresent, true);
+      assert.equal(result.error, undefined);
+      assert.equal(result.lockPresent, false);
       assert.equal(commands(result, 'aspire', 'stop').length, 1);
       assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
     },
