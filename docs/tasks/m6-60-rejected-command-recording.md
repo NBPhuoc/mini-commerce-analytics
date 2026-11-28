@@ -28,7 +28,25 @@ an in-process counter does not prove durable storage or independent alerting.
 A crash after a 4xx response but before the record commits also loses that
 rejection. The baseline requires recording rejected commands but does not state
 how the public response or readiness must behave when that security sink is
-unavailable. The old prototype must not be promoted as closing that gap.
+unavailable. The old prototype must not be promoted as closing that gap. The five Admin account mutation operations in `packages/contracts/openapi/v1.yaml` currently list 200/400/401/403/404/409 but not 503. Their implementation already uses `UNAVAILABLE` for database failures; making a separate security-store gate return 503 adds an availability dependency and requires explicit OpenAPI, generated-client and UI/error-handling review.
+
+## Decision record for review
+
+| Candidate                                          | Preserves ordinary 4xx                                                                                                                                    | Sink outage and flood                                                                                                    | Remaining requirement                                                                                                   |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Existing best-effort stderr/diagnostics            | Yes, while the API itself is healthy.                                                                                                                     | Bounded queues and rate limits can discard individual denials; a warning via the same broken sink may also disappear.    | Does not prove S11 individual records or independent loss visibility.                                                   |
+| Synchronous durable security admission and outcome | Yes after the independent record is durably acknowledged; uncertain/full/unavailable gate returns generic 503 before dispatch or before sending a denial. | In-flight work is bounded and denials are not intentionally dropped; unavailable storage reduces command availability.   | Requires reviewed 503/error contract, capacity/isolation, crash reconciliation and an independent health/alert channel. |
+| Independently operated durable collector           | Yes while collector admission is acknowledged and available.                                                                                              | Collector outage, saturated durable spool or network partition still requires the same bounded-admission or loss policy. | The repo does not establish the collector, its durable acknowledgment, retention/ACLs, capacity or monitoring.          |
+
+Recommend the second candidate for initial design review because PostgreSQL is
+already the source of authoritative OLTP state. This is conditional on a
+separate append-only security boundary with restricted grants, independently
+observed capacity and a reviewed fail-closed 503 contract; it is not a decision
+that the existing merchant transaction or optional diagnostics table supplies
+those guarantees. If the project must retain the original 4xx even during an
+indefinite sink outage, it must explicitly accept and monitor potential loss or
+supply an independently durable admission service. No finite local queue can
+provide an unconditional guarantee.
 
 ## Candidate for review: durable security admission
 
