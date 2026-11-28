@@ -417,6 +417,7 @@ export function createRun({
     APP_PROFILE: 'full',
     MEC_S3_VOLUME: volume,
     MEC_S3_APP_SECRET: appSecret,
+    MEC_RESET_DELIVERY_KEY: randomBytes(32).toString('hex'),
     MEC_DEMO_ADMIN_PASSWORD: adminPassword,
     MEC_DEMO_MOCK_SESSION_WRITER:
       pilot?.mockWriter ?? randomBytes(32).toString('hex'),

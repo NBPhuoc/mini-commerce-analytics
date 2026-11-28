@@ -1,8 +1,12 @@
 import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
-import nodemailer, { type Transporter } from 'nodemailer';
 import type pg from 'pg';
+import {
+  encryptResetToken,
+  readResetDeliveryKey,
+  resetDeliveryKeyId,
+} from '@mec/identity-security/reset-delivery';
 import { MERCHANT_POOL } from './identity-db.js';
 import { hashPassword, matchesPassword } from './identity-password.js';
 import {
@@ -17,6 +21,13 @@ import {
   signAccessToken,
   signSessionCsrf,
 } from './identity-token.js';
+function reportResetFailure(): void {
+  try {
+    console.error(JSON.stringify({ event: 'identity.reset_request_failed' }));
+  } catch {
+    // Public reset responses do not depend on the diagnostic sink.
+  }
+}
 
 const cookieNames = {
   storefront: { refresh: 'mec_shop_refresh', csrf: 'mec_shop_csrf' },
@@ -139,7 +150,6 @@ function clientAddress(value: string | undefined): string {
 @Injectable()
 export class IdentityAuthService implements OnApplicationShutdown {
   private readonly redis: Redis | null;
-  private readonly mailer: Transporter | null;
 
   constructor(@Inject(MERCHANT_POOL) private readonly pool: pg.Pool | null) {
     const redisUrl = process.env.REDIS_URL;
@@ -151,32 +161,94 @@ export class IdentityAuthService implements OnApplicationShutdown {
         })
       : null;
     this.redis?.on('error', () => {});
-    const smtpHost = process.env.SMTP_HOST;
-    const smtpPort = Number(process.env.SMTP_PORT);
-    this.mailer =
-      smtpHost &&
-      ['localhost', '127.0.0.1', '::1'].includes(smtpHost) &&
-      Number.isInteger(smtpPort) &&
-      smtpPort > 0 &&
-      smtpPort <= 65535
-        ? nodemailer.createTransport({
-            host: smtpHost,
-            port: smtpPort,
-            secure: false,
-            ignoreTLS: true,
-            connectionTimeout: 3000,
-            greetingTimeout: 3000,
-            socketTimeout: 5000,
-            disableFileAccess: true,
-            disableUrlAccess: true,
-            maxRecipients: 1,
-          })
-        : null;
   }
 
   async onApplicationShutdown(): Promise<void> {
     await this.redis?.quit().catch(() => {});
-    this.mailer?.close();
+  }
+  async requestPasswordReset(
+    body: Record<string, unknown>,
+    ip: string,
+  ): Promise<{ message: string }> {
+    exactKeys(body, ['email']);
+    const email = normalizeEmail(body.email);
+    await this.rateLimit(
+      'reset',
+      [requestIdentityKey(email), clientAddress(ip)],
+      3,
+      900,
+    );
+    const key = readResetDeliveryKey();
+    if (!this.pool || !key) throw unavailable();
+
+    try {
+      const client = await this.connect();
+      try {
+        await client.query('BEGIN');
+        const result = await client.query<{ id: string }>(
+          `SELECT id FROM merchant.accounts
+           WHERE email_normalized = $1 AND status = 'ACTIVE' FOR UPDATE`,
+          [email],
+        );
+        const account = result.rows[0];
+        if (account) {
+          const rawToken = randomBytes(32).toString('base64url');
+          const tokenDigest = digest(rawToken);
+          const deliveryId = randomUUID();
+          const reset = await client.query<{ expires_at_utc: string }>(
+            `INSERT INTO merchant.reset_tokens
+             (digest, account_id, created_at, expires_at)
+             VALUES ($1, $2, statement_timestamp(),
+                     statement_timestamp() + interval '30 minutes')
+             RETURNING to_char(expires_at AT TIME ZONE 'UTC',
+               'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expires_at_utc`,
+            [tokenDigest, account.id],
+          );
+          const expiresAtUtc = reset.rows[0]?.expires_at_utc;
+          if (!expiresAtUtc) throw new Error('reset expiry unavailable');
+          const envelope = encryptResetToken(
+            rawToken,
+            deliveryId,
+            account.id,
+            expiresAtUtc,
+            key,
+          );
+          await client.query(
+            `INSERT INTO merchant.reset_deliveries
+             (id, reset_digest, account_id, ciphertext, nonce, auth_tag,
+              key_id, expires_at, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7,
+               (SELECT expires_at FROM merchant.reset_tokens WHERE digest = $2),
+               (SELECT created_at FROM merchant.reset_tokens WHERE digest = $2))`,
+            [
+              deliveryId,
+              tokenDigest,
+              account.id,
+              envelope.ciphertext.toString('base64'),
+              envelope.nonce.toString('hex'),
+              envelope.authTag.toString('hex'),
+              resetDeliveryKeyId,
+            ],
+          );
+          await client.query(
+            `INSERT INTO merchant.audit_events
+             (service_id, action, entity_type, entity_id, outcome, correlation_id)
+             VALUES ('identity.auth', 'PasswordResetRequested', 'account',
+               $1, 'SUCCEEDED', $2)`,
+            [account.id, randomUUID()],
+          );
+        }
+        await client.query('COMMIT');
+      } catch {
+        await client.query('ROLLBACK').catch(() => {});
+        throw new Error('reset transaction failed');
+      } finally {
+        client.release();
+      }
+    } catch {
+      reportResetFailure();
+    }
+    return { message: resetAcknowledgment };
   }
 
   async register(
@@ -359,80 +431,6 @@ export class IdentityAuthService implements OnApplicationShutdown {
     }
   }
 
-  async requestPasswordReset(
-    body: Record<string, unknown>,
-    ip: string,
-  ): Promise<{ message: string }> {
-    exactKeys(body, ['email']);
-    const email = normalizeEmail(body.email);
-    await this.rateLimit(
-      'reset',
-      [requestIdentityKey(email), clientAddress(ip)],
-      3,
-      900,
-    );
-    if (!this.pool || !this.mailer) throw unavailable();
-    const result = await this.pool
-      .query<{ id: string; email_normalized: string }>(
-        `SELECT id, email_normalized FROM merchant.accounts WHERE email_normalized = $1 AND status = 'ACTIVE'`,
-        [email],
-      )
-      .catch(() => {
-        throw unavailable();
-      });
-    const account = result.rows[0];
-    if (account) {
-      const rawToken = randomBytes(32).toString('base64url');
-      const tokenDigest = digest(rawToken);
-      let resetCreated = false;
-      const client = await this.connect();
-      try {
-        await client.query('BEGIN');
-        const locked = await client.query<{
-          id: string;
-          email_normalized: string;
-        }>(
-          `SELECT id, email_normalized FROM merchant.accounts WHERE id = $1 AND status = 'ACTIVE' FOR UPDATE`,
-          [account.id],
-        );
-        if (locked.rows[0]) {
-          await client.query(
-            `INSERT INTO merchant.reset_tokens (digest, account_id, created_at, expires_at)
-            VALUES ($1, $2, statement_timestamp(), statement_timestamp() + interval '30 minutes')`,
-            [tokenDigest, account.id],
-          );
-          await client.query(
-            `INSERT INTO merchant.audit_events (service_id, action, entity_type, entity_id, outcome, correlation_id)
-            VALUES ('identity.auth', 'PasswordResetRequested', 'account', $1, 'SUCCEEDED', $2)`,
-            [account.id, randomUUID()],
-          );
-          resetCreated = true;
-        }
-        await client.query('COMMIT');
-      } catch {
-        await client.query('ROLLBACK').catch(() => {});
-        throw unavailable();
-      } finally {
-        client.release();
-      }
-      if (resetCreated) {
-        const origin = process.env.STOREFRONT_ORIGIN;
-        if (origin) {
-          const resetUrl = new URL('/', origin);
-          resetUrl.searchParams.set('reset', rawToken);
-          await this.mailer
-            .sendMail({
-              from: process.env.SMTP_FROM ?? 'demo@example.test',
-              to: account.email_normalized,
-              subject: 'Đặt lại mật khẩu',
-              text: `Đặt lại mật khẩu bằng liên kết dùng một lần trong 30 phút: ${resetUrl.toString()}`,
-            })
-            .catch(() => {});
-        }
-      }
-    }
-    return { message: resetAcknowledgment };
-  }
 
   async confirmPasswordReset(
     body: Record<string, unknown>,

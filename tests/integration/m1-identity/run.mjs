@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 
 const requireApp = createRequire(
@@ -42,6 +43,8 @@ const run = (file, env) => {
 };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let app;
+let worker;
+let resetSmtpServer;
 let admin;
 let apiOutput = '';
 const originalStdoutWrite = process.stdout.write;
@@ -121,6 +124,7 @@ try {
   process.env.APP_ENV = 'test';
   process.env.SMTP_HOST = '127.0.0.1';
   process.env.SMTP_PORT = smtpPort;
+  process.env.MEC_RESET_DELIVERY_KEY = randomBytes(32).toString('hex');
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
   process.env.JWT_ISSUER = 'm1-identity-test';
   process.env.JWT_AUDIENCE = 'm1-identity-test-browser';
@@ -342,17 +346,48 @@ try {
   });
   assert.equal(deniedAfterLogout.status, 401);
 
+  const unknownDeliveryCount = await admin.query(
+    'SELECT count(*)::int AS count FROM merchant.reset_deliveries WHERE account_id = $1',
+    [registerJson.profile.id],
+  );
   const unknownReset = await request('password-reset/request', {
     body: { email: `unknown-${suffix}@example.test` },
   });
+  assert.equal(unknownReset.status, 202);
+  assert.equal(
+    (await admin.query(
+      'SELECT count(*)::int AS count FROM merchant.reset_deliveries WHERE account_id = $1',
+      [registerJson.profile.id],
+    )).rows[0].count,
+    unknownDeliveryCount.rows[0].count,
+    'unknown email creates no reset delivery',
+  );
   const knownReset = await request('password-reset/request', {
     body: { email: credentials.email },
   });
-  assert.equal(unknownReset.status, 202);
   assert.equal(knownReset.status, 202);
-  assert.deepEqual(await unknownReset.json(), await knownReset.json());
+  const unknownResetBody = await unknownReset.json();
+  const knownResetBody = await knownReset.json();
+  assert.deepEqual(unknownResetBody, knownResetBody);
+  const pendingDelivery = await admin.query(
+    `SELECT id, status, attempt_count, ciphertext IS NOT NULL AS protected
+     FROM merchant.reset_deliveries WHERE account_id = $1`,
+    [registerJson.profile.id],
+  );
+  assert.equal(pendingDelivery.rows.length, 1);
+  assert.deepEqual(pendingDelivery.rows[0], {
+    id: pendingDelivery.rows[0].id,
+    status: 'PENDING',
+    attempt_count: 0,
+    protected: true,
+  });
+  const { JobsService } = await import(
+    '../../../apps/merchant-worker/dist/jobs.service.js'
+  );
+  worker = new JobsService();
+  worker.onModuleInit();
   let messageList;
-  for (let attempt = 0; attempt < 40; attempt++) {
+  for (let attempt = 0; attempt < 80; attempt++) {
     const response = await fetch(
       `http://127.0.0.1:${mailpitPort}/api/v1/messages`,
     );
@@ -377,9 +412,142 @@ try {
   const resetToken = new URL(resetUrl).searchParams.get('reset');
   assert.ok(resetToken);
   assert.equal(messageList.messages.length, 1, 'one reset email delivered');
+  const sentDelivery = await admin.query(
+    `SELECT id, status, attempt_count, ciphertext IS NULL AS secret_removed
+     FROM merchant.reset_deliveries WHERE account_id = $1`,
+    [registerJson.profile.id],
+  );
+  assert.deepEqual(sentDelivery.rows[0], {
+    id: pendingDelivery.rows[0].id,
+    status: 'SENT',
+    attempt_count: 1,
+    secret_removed: true,
+  });
+  const sentAttempt = await admin.query(
+    `SELECT status FROM merchant.reset_delivery_attempts
+     WHERE delivery_id = $1 ORDER BY attempt_number`,
+    [pendingDelivery.rows[0].id],
+  );
+  assert.deepEqual(sentAttempt.rows, [{ status: 'SENT' }]);
+  const resetDigest = createHash('sha256').update(resetToken).digest('hex');
+  const leakedResetMaterial = await admin.query(
+    `SELECT
+       (SELECT count(*)::int FROM merchant.business_events
+        WHERE payload::text LIKE '%' || $1 || '%' OR payload::text LIKE '%' || $2 || '%') AS event_leaks,
+       (SELECT count(*)::int FROM merchant.audit_events
+        WHERE coalesce(before_state, '') LIKE '%' || $1 || '%'
+           OR coalesce(after_state, '') LIKE '%' || $1 || '%'
+           OR coalesce(reason, '') LIKE '%' || $1 || '%'
+           OR coalesce(before_state, '') LIKE '%' || $2 || '%'
+           OR coalesce(after_state, '') LIKE '%' || $2 || '%'
+           OR coalesce(reason, '') LIKE '%' || $2 || '%') AS audit_leaks`,
+    [resetToken, resetDigest],
+  );
+  assert.deepEqual(leakedResetMaterial.rows[0], {
+    event_leaks: 0,
+    audit_leaks: 0,
+  });
+  const previousPollingMs = process.env.MERCHANT_JOB_POLL_MS;
+  await worker.onApplicationShutdown();
+  worker = undefined;
+  const knownAmbiguous = await request('password-reset/request', {
+    body: { email: credentials.email },
+  });
+  assert.equal(knownAmbiguous.status, 202);
+  assert.deepEqual(await knownAmbiguous.json(), unknownResetBody);
+  const ambiguousDelivery = await admin.query(
+    `SELECT id FROM merchant.reset_deliveries
+     WHERE account_id = $1 ORDER BY created_at DESC LIMIT 1`,
+    [registerJson.profile.id],
+  );
+  const acceptedMessages = [];
+  resetSmtpServer = createServer((socket) => {
+    socket.setEncoding('utf8');
+    socket.write('220 reset test server\r\n');
+    let buffer = '';
+    let data = false;
+    socket.on('data', (chunk) => {
+      buffer += chunk;
+      if (data) {
+        const terminator = buffer.indexOf('\r\n.\r\n');
+        if (terminator >= 0)
+          acceptedMessages.push(buffer.slice(0, terminator));
+        return;
+      }
+      let end = buffer.indexOf('\r\n');
+      while (end >= 0) {
+        const command = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (/^EHLO /u.test(command)) socket.write('250 reset-test\r\n');
+        else if (/^(MAIL FROM:|RCPT TO:)/u.test(command))
+          socket.write('250 OK\r\n');
+        else if (command === 'DATA') {
+          data = true;
+          socket.write('354 send data\r\n');
+          return;
+        } else {
+          socket.destroy();
+          return;
+        }
+        end = buffer.indexOf('\r\n');
+      }
+    });
+  });
+  await new Promise((resolve, reject) => {
+    resetSmtpServer.once('error', reject);
+    resetSmtpServer.listen(0, '127.0.0.1', resolve);
+  });
+  process.env.SMTP_PORT = String(resetSmtpServer.address().port);
+  process.env.MERCHANT_JOB_POLL_MS = '1000';
+  const { JobsService: ResetWorker } = await import(
+    '../../../apps/merchant-worker/dist/jobs.service.js'
+  );
+  worker = new ResetWorker();
+  worker.onModuleInit();
+  let ambiguousStatus;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    ambiguousStatus = await admin.query(
+      `SELECT status, attempt_count FROM merchant.reset_deliveries WHERE id = $1`,
+      [ambiguousDelivery.rows[0].id],
+    );
+    if (ambiguousStatus.rows[0]?.status === 'UNKNOWN') break;
+    await pause(250);
+  }
+  assert.deepEqual(ambiguousStatus.rows[0], {
+    status: 'UNKNOWN',
+    attempt_count: 1,
+  });
+  assert.equal(acceptedMessages.length, 1);
+  const ambiguousMessageId =
+    /^Message-ID: <([^>]+)>$/mu.exec(acceptedMessages[0])?.[1];
+  assert.equal(
+    ambiguousMessageId,
+    `${ambiguousDelivery.rows[0].id}@mec.local`,
+  );
+  await pause(1250);
+  const noAmbiguousRetry = await admin.query(
+    `SELECT d.status, d.attempt_count, count(a.id)::int AS attempts
+     FROM merchant.reset_deliveries d
+     JOIN merchant.reset_delivery_attempts a ON a.delivery_id = d.id
+     WHERE d.id = $1 GROUP BY d.status, d.attempt_count`,
+    [ambiguousDelivery.rows[0].id],
+  );
+  assert.deepEqual(noAmbiguousRetry.rows[0], {
+    status: 'UNKNOWN',
+    attempt_count: 1,
+    attempts: 1,
+  });
+  assert.equal(acceptedMessages.length, 1, 'UNKNOWN is not automatically resent');
+  await worker.onApplicationShutdown();
+  worker = undefined;
+  await new Promise((resolve) => resetSmtpServer.close(resolve));
+  resetSmtpServer = undefined;
+  if (previousPollingMs === undefined)
+    delete process.env.MERCHANT_JOB_POLL_MS;
+  else process.env.MERCHANT_JOB_POLL_MS = previousPollingMs;
+  process.env.SMTP_PORT = smtpPort;
   const resetPassword = `${randomBytes(16).toString('hex')} replacement`;
   const replayPassword = `${randomBytes(16).toString('hex')} replay`;
-  const resetDigest = createHash('sha256').update(resetToken).digest('hex');
   const resetBeforeExpiry = await admin.query(
     `UPDATE merchant.reset_tokens SET created_at = statement_timestamp() - interval '31 minutes',
        expires_at = statement_timestamp() - interval '1 minute'
@@ -474,6 +642,8 @@ try {
     resetPassword,
     replayPassword,
     resetToken,
+    resetDigest,
+    process.env.MEC_RESET_DELIVERY_KEY,
     resetUrl,
     passwords.admin,
     passwords.merchant_migrator,
@@ -520,7 +690,7 @@ try {
   );
   assert.deepEqual(
     audit.rows.map((row) => row.action),
-    ['AccountRegistered', 'PasswordResetRequested', 'PasswordResetCompleted'],
+    ['AccountRegistered', 'PasswordResetRequested', 'PasswordResetRequested', 'PasswordResetCompleted'],
   );
   const journal = await admin.query(
     `SELECT entity, entity_key, op FROM merchant.change_journal WHERE entity_key = $1`,
@@ -539,10 +709,13 @@ try {
   assert.ok(sensitive.rows[0].password_hash.startsWith('$argon2id$'));
   restoreOutputCapture();
   console.log(
-    'M1 identity integration passed: register/login, expired session and reset rejection, fixed-window Redis limits, scoped cookies/CSRF, rotation/reuse revocation, logout, generic reset, Mailpit delivery, single use, whole-account revoke, audit and journal.',
+    'M1 identity integration passed: register/login, expired session and reset rejection, fixed-window Redis limits, scoped cookies/CSRF, rotation/reuse revocation, logout, generic reset, Mailpit delivery, stable Message-ID, ambiguous SMTP UNKNOWN without resend, single use, whole-account revoke, audit and journal.',
   );
 } finally {
+  if (resetSmtpServer)
+    await new Promise((resolve) => resetSmtpServer.close(resolve));
   restoreOutputCapture();
+  if (worker) await worker.onApplicationShutdown();
   if (app) await app.close();
   if (admin) await admin.end().catch(() => {});
   if (mailpitStarted) docker('rm', '-f', '-v', names.mailpit);
