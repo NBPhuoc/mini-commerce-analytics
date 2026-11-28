@@ -598,7 +598,7 @@ try {
       baseline.tick.timestamp * 1000 >= publicationCompletedAt,
     'Freshness sensor did not report healthy after publication',
   );
-  stage = 'freshness baseline';
+  stage = 'freshness publication run';
   const dagsterRunId = analyticsSql(
     "SELECT r.manifest->>'dagster_run_id' FROM published.status s JOIN ops.publication_runs r ON r.run_id = s.current_version;",
   );
@@ -608,14 +608,14 @@ try {
     reason: 'publication_stale',
     run_id: dagsterRunId,
   };
+  stage = 'freshness signal baseline';
   const previousStaleSignals = signalIdentities(
     logs('dagster-code'),
     staleSignal,
   );
+  stage = 'freshness stale flag';
   assert.equal(
-    analyticsSql(
-      'SELECT stale::text FROM ops.publication_state WHERE singleton;',
-    ),
+    analyticsSql('SELECT stale FROM ops.publication_state WHERE singleton;'),
     'f',
     'Publication must be fresh before stale injection',
   );
@@ -658,7 +658,7 @@ try {
         );
         assert.equal(
           analyticsSql(
-            'SELECT stale::text FROM ops.publication_state WHERE singleton;',
+            'SELECT stale FROM ops.publication_state WHERE singleton;',
           ),
           'f',
           'Publication stale flag was not restored',

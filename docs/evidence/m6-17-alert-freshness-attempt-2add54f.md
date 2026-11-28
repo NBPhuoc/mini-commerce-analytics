@@ -22,6 +22,19 @@ Exactly one `node tests/integration/m6-alerts/run-safe.mjs` invocation used `MEC
 
 No additional freshness diagnostic was emitted. The failure category does not establish the underlying cause. The overall fixture failed; later checks and NFR-06 remain open. No raw logs or secrets are included.
 
+## Offline follow-up
+
+The `freshness baseline` stage also covered the publication run ID assertion,
+matching log-record identity assertions, and the publication stale-flag
+assertion. No saved diagnostic distinguishes them in this run. PostgreSQL 16
+single-user mode on a disposable local cluster showed `false::text` returns
+`false`, whereas the fixture expected `f`; the same mismatch affected the
+restore verification. The fixture now selects the native boolean, whose
+`psql -qAt` representation is `f`, without weakening either assertion. Fixed
+stage labels distinguish these checks in a future run. This establishes a
+fixture defect, not which assertion caused the recorded failure. No live
+alert or NFR-06 acceptance is claimed.
+
 ## Postflight
 
 Aspire returned `[]`, Docker showed no running containers, the worktree recovery lock was absent, and the process snapshot showed no Aspire, dotnet, AppHost or Docker CLI process. The same four stopped container IDs and eleven `mec-` volume names were listed, including the pre-existing `mec-rustfs-` volume; this does not establish their contents. The same auto-removing probe reported 10,615,036 KiB available; host C had 24,204,156,928 bytes free.

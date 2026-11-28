@@ -141,6 +141,9 @@ test('freshness diagnostics identify failed predicates without exposing state', 
     'freshness sensor state',
     'freshness sensor count',
     'freshness baseline deadline',
+    'freshness publication run',
+    'freshness signal baseline',
+    'freshness stale flag',
   ]) {
     assert.equal(
       safeOutput(
