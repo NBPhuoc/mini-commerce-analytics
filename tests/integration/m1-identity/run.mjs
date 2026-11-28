@@ -355,10 +355,12 @@ try {
   });
   assert.equal(unknownReset.status, 202);
   assert.equal(
-    (await admin.query(
-      'SELECT count(*)::int AS count FROM merchant.reset_deliveries WHERE account_id = $1',
-      [registerJson.profile.id],
-    )).rows[0].count,
+    (
+      await admin.query(
+        'SELECT count(*)::int AS count FROM merchant.reset_deliveries WHERE account_id = $1',
+        [registerJson.profile.id],
+      )
+    ).rows[0].count,
     unknownDeliveryCount.rows[0].count,
     'unknown email creates no reset delivery',
   );
@@ -381,9 +383,8 @@ try {
     attempt_count: 0,
     protected: true,
   });
-  const { JobsService } = await import(
-    '../../../apps/merchant-worker/dist/jobs.service.js'
-  );
+  const { JobsService } =
+    await import('../../../apps/merchant-worker/dist/jobs.service.js');
   worker = new JobsService();
   worker.onModuleInit();
   let messageList;
@@ -470,8 +471,7 @@ try {
       buffer += chunk;
       if (data) {
         const terminator = buffer.indexOf('\r\n.\r\n');
-        if (terminator >= 0)
-          acceptedMessages.push(buffer.slice(0, terminator));
+        if (terminator >= 0) acceptedMessages.push(buffer.slice(0, terminator));
         return;
       }
       let end = buffer.indexOf('\r\n');
@@ -499,9 +499,8 @@ try {
   });
   process.env.SMTP_PORT = String(resetSmtpServer.address().port);
   process.env.MERCHANT_JOB_POLL_MS = '1000';
-  const { JobsService: ResetWorker } = await import(
-    '../../../apps/merchant-worker/dist/jobs.service.js'
-  );
+  const { JobsService: ResetWorker } =
+    await import('../../../apps/merchant-worker/dist/jobs.service.js');
   worker = new ResetWorker();
   worker.onModuleInit();
   let ambiguousStatus;
@@ -518,12 +517,10 @@ try {
     attempt_count: 1,
   });
   assert.equal(acceptedMessages.length, 1);
-  const ambiguousMessageId =
-    /^Message-ID: <([^>]+)>$/mu.exec(acceptedMessages[0])?.[1];
-  assert.equal(
-    ambiguousMessageId,
-    `${ambiguousDelivery.rows[0].id}@mec.local`,
-  );
+  const ambiguousMessageId = /^Message-ID: <([^>]+)>$/mu.exec(
+    acceptedMessages[0],
+  )?.[1];
+  assert.equal(ambiguousMessageId, `${ambiguousDelivery.rows[0].id}@mec.local`);
   await pause(1250);
   const noAmbiguousRetry = await admin.query(
     `SELECT d.status, d.attempt_count, count(a.id)::int AS attempts
@@ -537,13 +534,16 @@ try {
     attempt_count: 1,
     attempts: 1,
   });
-  assert.equal(acceptedMessages.length, 1, 'UNKNOWN is not automatically resent');
+  assert.equal(
+    acceptedMessages.length,
+    1,
+    'UNKNOWN is not automatically resent',
+  );
   await worker.onApplicationShutdown();
   worker = undefined;
   await new Promise((resolve) => resetSmtpServer.close(resolve));
   resetSmtpServer = undefined;
-  if (previousPollingMs === undefined)
-    delete process.env.MERCHANT_JOB_POLL_MS;
+  if (previousPollingMs === undefined) delete process.env.MERCHANT_JOB_POLL_MS;
   else process.env.MERCHANT_JOB_POLL_MS = previousPollingMs;
   process.env.SMTP_PORT = smtpPort;
   const resetPassword = `${randomBytes(16).toString('hex')} replacement`;
@@ -690,7 +690,12 @@ try {
   );
   assert.deepEqual(
     audit.rows.map((row) => row.action),
-    ['AccountRegistered', 'PasswordResetRequested', 'PasswordResetRequested', 'PasswordResetCompleted'],
+    [
+      'AccountRegistered',
+      'PasswordResetRequested',
+      'PasswordResetRequested',
+      'PasswordResetCompleted',
+    ],
   );
   const journal = await admin.query(
     `SELECT entity, entity_key, op FROM merchant.change_journal WHERE entity_key = $1`,

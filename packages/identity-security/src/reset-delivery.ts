@@ -1,8 +1,4 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  randomBytes,
-} from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 export const resetDeliveryKeyId = 'local-v1';
 
@@ -12,7 +8,9 @@ export interface ResetEnvelope {
   authTag: Buffer;
 }
 
-export function readResetDeliveryKey(value = process.env.MEC_RESET_DELIVERY_KEY): Buffer | undefined {
+export function readResetDeliveryKey(
+  value = process.env.MEC_RESET_DELIVERY_KEY,
+): Buffer | undefined {
   return value && /^[0-9a-f]{64}$/iu.test(value)
     ? Buffer.from(value, 'hex')
     : undefined;

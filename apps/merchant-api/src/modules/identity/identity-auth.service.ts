@@ -431,7 +431,6 @@ export class IdentityAuthService implements OnApplicationShutdown {
     }
   }
 
-
   async confirmPasswordReset(
     body: Record<string, unknown>,
     ip: string,

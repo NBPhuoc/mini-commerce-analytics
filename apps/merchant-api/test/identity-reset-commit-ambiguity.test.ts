@@ -58,8 +58,9 @@ it('acknowledges a commit with lost confirmation without retrying or logging res
   });
   expect(committedBeforeConnectionLoss).toEqual(['COMMIT']);
   expect(pool.connect).toHaveBeenCalledTimes(1);
-  expect(client.query.mock.calls.filter(([statement]) => statement === 'COMMIT'))
-    .toHaveLength(1);
+  expect(
+    client.query.mock.calls.filter(([statement]) => statement === 'COMMIT'),
+  ).toHaveLength(1);
   expect(client.release).toHaveBeenCalledTimes(1);
   expect(errorLog).toHaveBeenCalledWith(
     JSON.stringify({ event: 'identity.reset_request_failed' }),

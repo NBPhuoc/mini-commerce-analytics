@@ -235,9 +235,9 @@ export const resetDeliveries = merchant.table(
   },
   (t) => [
     uniqueIndex('reset_deliveries_digest_uidx').on(t.resetDigest),
-    index('reset_deliveries_due_idx').on(t.availableAt, t.id).where(
-      sql`${t.status} IN ('PENDING', 'FAILED')`,
-    ),
+    index('reset_deliveries_due_idx')
+      .on(t.availableAt, t.id)
+      .where(sql`${t.status} IN ('PENDING', 'FAILED')`),
     check(
       'reset_deliveries_status_check',
       sql`${t.status} IN ('PENDING', 'SENT', 'FAILED', 'UNKNOWN')`,
@@ -286,13 +286,9 @@ export const resetDeliveryAttempts = merchant.table(
       'reset_delivery_attempts_status_check',
       sql`(${t.status} = 'PENDING' AND ${t.finishedAt} IS NULL) OR (${t.status} IN ('SENT', 'FAILED', 'UNKNOWN') AND ${t.finishedAt} IS NOT NULL)`,
     ),
-    check(
-      'reset_delivery_attempts_number_check',
-      sql`${t.attemptNumber} > 0`,
-    ),
+    check('reset_delivery_attempts_number_check', sql`${t.attemptNumber} > 0`),
   ],
 );
-
 
 export const addresses = merchant.table(
   'addresses',

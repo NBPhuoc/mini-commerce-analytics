@@ -57,12 +57,8 @@
           "tableFrom": "account_roles",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -71,12 +67,8 @@
           "tableFrom": "account_roles",
           "tableTo": "roles",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "role_code"
-          ],
-          "columnsTo": [
-            "code"
-          ],
+          "columnsFrom": ["role_code"],
+          "columnsTo": ["code"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -84,10 +76,7 @@
       "compositePrimaryKeys": {
         "account_roles_account_id_role_code_pk": {
           "name": "account_roles_account_id_role_code_pk",
-          "columns": [
-            "account_id",
-            "role_code"
-          ]
+          "columns": ["account_id", "role_code"]
         }
       },
       "uniqueConstraints": {},
@@ -313,12 +302,8 @@
           "tableFrom": "addresses",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -560,12 +545,8 @@
           "tableFrom": "business_event_deliveries",
           "tableTo": "business_events",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "event_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["event_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -730,12 +711,8 @@
           "tableFrom": "business_events",
           "tableTo": "orders",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -744,12 +721,8 @@
           "tableFrom": "business_events",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -864,12 +837,8 @@
           "tableFrom": "cancellation_requests",
           "tableTo": "orders",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -878,12 +847,8 @@
           "tableFrom": "cancellation_requests",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "requested_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["requested_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -892,12 +857,8 @@
           "tableFrom": "cancellation_requests",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "decided_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["decided_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -986,12 +947,8 @@
           "tableFrom": "cart_lines",
           "tableTo": "carts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "cart_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cart_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1000,12 +957,8 @@
           "tableFrom": "cart_lines",
           "tableTo": "skus",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "sku_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sku_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1013,10 +966,7 @@
       "compositePrimaryKeys": {
         "cart_lines_cart_id_sku_id_pk": {
           "name": "cart_lines_cart_id_sku_id_pk",
-          "columns": [
-            "cart_id",
-            "sku_id"
-          ]
+          "columns": ["cart_id", "sku_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1131,12 +1081,8 @@
           "tableFrom": "cart_merge_conflicts",
           "tableTo": "cart_merges",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "merge_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["merge_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1145,12 +1091,8 @@
           "tableFrom": "cart_merge_conflicts",
           "tableTo": "skus",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "sku_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sku_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1158,10 +1100,7 @@
       "compositePrimaryKeys": {
         "cart_merge_conflicts_merge_id_sku_id_pk": {
           "name": "cart_merge_conflicts_merge_id_sku_id_pk",
-          "columns": [
-            "merge_id",
-            "sku_id"
-          ]
+          "columns": ["merge_id", "sku_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1273,12 +1212,8 @@
           "tableFrom": "cart_merges",
           "tableTo": "carts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "guest_cart_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["guest_cart_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1287,12 +1222,8 @@
           "tableFrom": "cart_merges",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1301,12 +1232,8 @@
           "tableFrom": "cart_merges",
           "tableTo": "carts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "customer_cart_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_cart_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1421,12 +1348,8 @@
           "tableFrom": "carts",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1553,11 +1476,7 @@
       "compositePrimaryKeys": {
         "change_journal_revision_entity_entity_key_pk": {
           "name": "change_journal_revision_entity_entity_key_pk",
-          "columns": [
-            "revision",
-            "entity",
-            "entity_key"
-          ]
+          "columns": ["revision", "entity", "entity_key"]
         }
       },
       "uniqueConstraints": {},
@@ -1777,12 +1696,8 @@
           "tableFrom": "checkout_quotes",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1791,12 +1706,8 @@
           "tableFrom": "checkout_quotes",
           "tableTo": "carts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "cart_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cart_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1805,12 +1716,8 @@
           "tableFrom": "checkout_quotes",
           "tableTo": "addresses",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "address_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["address_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1908,12 +1815,8 @@
           "tableFrom": "confirmed_refunds",
           "tableTo": "refund_obligations",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "refund_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["refund_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1923,23 +1826,17 @@
         "confirmed_refunds_refund_id_unique": {
           "name": "confirmed_refunds_refund_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "refund_id"
-          ]
+          "columns": ["refund_id"]
         },
         "confirmed_refunds_attempt_id_unique": {
           "name": "confirmed_refunds_attempt_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "attempt_id"
-          ]
+          "columns": ["attempt_id"]
         },
         "confirmed_refunds_provider_refund_ref_unique": {
           "name": "confirmed_refunds_provider_refund_ref_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "provider_refund_ref"
-          ]
+          "columns": ["provider_refund_ref"]
         }
       },
       "policies": {},
@@ -1992,12 +1889,8 @@
           "tableFrom": "inventory_balances",
           "tableTo": "skus",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "sku_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sku_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2106,12 +1999,8 @@
           "tableFrom": "notification_attempts",
           "tableTo": "notifications",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "notification_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["notification_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2203,12 +2092,8 @@
           "tableFrom": "notifications",
           "tableTo": "business_events",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "event_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["event_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2217,12 +2102,8 @@
           "tableFrom": "notifications",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "recipient_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["recipient_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2297,11 +2178,7 @@
       "compositePrimaryKeys": {
         "operation_keys_actor_id_action_key_pk": {
           "name": "operation_keys_actor_id_action_key_pk",
-          "columns": [
-            "actor_id",
-            "action",
-            "key"
-          ]
+          "columns": ["actor_id", "action", "key"]
         }
       },
       "uniqueConstraints": {},
@@ -2429,12 +2306,8 @@
           "tableFrom": "order_lines",
           "tableTo": "orders",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2443,12 +2316,8 @@
           "tableFrom": "order_lines",
           "tableTo": "skus",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "sku_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sku_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2457,12 +2326,8 @@
           "tableFrom": "order_lines",
           "tableTo": "products",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2471,12 +2336,8 @@
           "tableFrom": "order_lines",
           "tableTo": "categories",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["category_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2772,12 +2633,8 @@
           "tableFrom": "orders",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2786,12 +2643,8 @@
           "tableFrom": "orders",
           "tableTo": "checkout_quotes",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "quote_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["quote_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2981,12 +2834,8 @@
           "tableFrom": "payment_attempts",
           "tableTo": "payment_obligations",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "obligation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["obligation_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3270,12 +3119,8 @@
           "tableFrom": "payment_ingress_commits",
           "tableTo": "payment_ingress",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "ingress_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["ingress_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3389,12 +3234,8 @@
           "tableFrom": "payment_obligations",
           "tableTo": "orders",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3597,12 +3438,8 @@
           "tableFrom": "product_images",
           "tableTo": "products",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3730,12 +3567,8 @@
           "tableFrom": "products",
           "tableTo": "categories",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["category_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3966,12 +3799,8 @@
           "tableFrom": "refresh_tokens",
           "tableTo": "sessions",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4082,12 +3911,8 @@
           "tableFrom": "refund_attempts",
           "tableTo": "refund_obligations",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "refund_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["refund_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4097,23 +3922,17 @@
         "refund_attempts_attempt_ref_unique": {
           "name": "refund_attempts_attempt_ref_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "attempt_ref"
-          ]
+          "columns": ["attempt_ref"]
         },
         "refund_attempts_idempotency_key_unique": {
           "name": "refund_attempts_idempotency_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "idempotency_key"
-          ]
+          "columns": ["idempotency_key"]
         },
         "refund_attempts_provider_ref_unique": {
           "name": "refund_attempts_provider_ref_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "provider_ref"
-          ]
+          "columns": ["provider_ref"]
         }
       },
       "policies": {},
@@ -4210,12 +4029,8 @@
           "tableFrom": "refund_obligations",
           "tableTo": "receipts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "receipt_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["receipt_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4224,12 +4039,8 @@
           "tableFrom": "refund_obligations",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "approved_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["approved_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4239,9 +4050,7 @@
         "refund_obligations_receipt_id_unique": {
           "name": "refund_obligations_receipt_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "receipt_id"
-          ]
+          "columns": ["receipt_id"]
         }
       },
       "policies": {},
@@ -4345,12 +4154,8 @@
           "tableFrom": "reservations",
           "tableTo": "order_lines",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "order_line_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_line_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4519,12 +4324,8 @@
           "tableFrom": "reset_deliveries",
           "tableTo": "reset_tokens",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "reset_digest"
-          ],
-          "columnsTo": [
-            "digest"
-          ],
+          "columnsFrom": ["reset_digest"],
+          "columnsTo": ["digest"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4533,12 +4334,8 @@
           "tableFrom": "reset_deliveries",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4663,12 +4460,8 @@
           "tableFrom": "reset_delivery_attempts",
           "tableTo": "reset_deliveries",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "delivery_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["delivery_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4762,12 +4555,8 @@
           "tableFrom": "reset_tokens",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4836,12 +4625,8 @@
           "tableFrom": "return_inspection_lines",
           "tableTo": "return_inspections",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "inspection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["inspection_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4850,12 +4635,8 @@
           "tableFrom": "return_inspection_lines",
           "tableTo": "order_lines",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "order_line_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_line_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4909,12 +4690,8 @@
           "tableFrom": "return_inspections",
           "tableTo": "shipments",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "shipment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["shipment_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4923,12 +4700,8 @@
           "tableFrom": "return_inspections",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4938,9 +4711,7 @@
         "return_inspections_effect_ref_unique": {
           "name": "return_inspections_effect_ref_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "effect_ref"
-          ]
+          "columns": ["effect_ref"]
         }
       },
       "policies": {},
@@ -5107,12 +4878,8 @@
           "tableFrom": "sessions",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -5193,12 +4960,8 @@
           "tableFrom": "shipment_events",
           "tableTo": "shipments",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "shipment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["shipment_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -5207,12 +4970,8 @@
           "tableFrom": "shipment_events",
           "tableTo": "accounts",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -5222,9 +4981,7 @@
         "shipment_events_effect_ref_unique": {
           "name": "shipment_events_effect_ref_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "effect_ref"
-          ]
+          "columns": ["effect_ref"]
         }
       },
       "policies": {},
@@ -5302,12 +5059,8 @@
           "tableFrom": "shipments",
           "tableTo": "orders",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -5317,9 +5070,7 @@
         "shipments_order_id_unique": {
           "name": "shipments_order_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "order_id"
-          ]
+          "columns": ["order_id"]
         }
       },
       "policies": {},
@@ -5440,12 +5191,8 @@
           "tableFrom": "skus",
           "tableTo": "products",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -5628,12 +5375,8 @@
           "tableFrom": "stock_movements",
           "tableTo": "skus",
           "schemaTo": "merchant",
-          "columnsFrom": [
-            "sku_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sku_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
