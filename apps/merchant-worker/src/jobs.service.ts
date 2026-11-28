@@ -6,6 +6,7 @@ import {
 } from '@mec/config';
 import {
   Injectable,
+  Logger,
   OnApplicationShutdown,
   OnModuleInit,
 } from '@nestjs/common';
@@ -13,6 +14,12 @@ import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { createConnection } from 'node:net';
 import { createInterface } from 'node:readline';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import {
+  decryptResetToken,
+  readResetDeliveryKey,
+  resetDeliveryKeyId,
+} from '@mec/identity-security/reset-delivery';
 import pg from 'pg';
 import { propagation, ROOT_CONTEXT, SpanKind, trace } from '@opentelemetry/api';
 
@@ -47,6 +54,21 @@ type NotificationData = {
   text: string;
 };
 type SendStatus = 'SENT' | 'FAILED' | 'UNKNOWN';
+type ResetDeliveryClaim = {
+  id: string;
+  reset_digest: string;
+  account_id: string;
+  ciphertext: string;
+  nonce: string;
+  auth_tag: string;
+  key_id: string;
+  expires_at_utc: string;
+  email: string;
+  lease_id: string;
+  attempt_id: string;
+  attempt_number: number;
+  raw_token: string;
+};
 
 const notificationEvents: Record<string, string> = {
   OrderPlaced: 'Đơn hàng đã được tạo',
@@ -81,6 +103,7 @@ export function notificationMessageId(notificationId: string): string {
 
 @Injectable()
 export class JobsService implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger(JobsService.name);
   private readonly pool: pg.Pool | undefined;
   private readonly redis: Redis | undefined;
   private readonly queueConsumerRedis: Redis | undefined;
@@ -188,6 +211,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     if (!this.pool || this.polling) return;
     this.polling = true;
     try {
+      await this.pollResetDeliveries().catch(() => {});
       const due = await this.pool.query<{ event_id: string }>(`
         SELECT event_id
         FROM merchant.business_event_deliveries
@@ -448,6 +472,232 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     );
     return status !== 'FAILED';
   }
+  private async pollResetDeliveries(): Promise<void> {
+    if (!this.pool) return;
+    await this.pool.query(`
+      WITH stale AS (
+        UPDATE merchant.reset_deliveries
+        SET status = 'UNKNOWN', lease_id = NULL, lease_until = NULL,
+            ciphertext = NULL, nonce = NULL, auth_tag = NULL, key_id = NULL,
+            updated_at = statement_timestamp()
+        WHERE status = 'PENDING' AND lease_until <= statement_timestamp()
+        RETURNING id, attempt_count
+      )
+      UPDATE merchant.reset_delivery_attempts a
+      SET status = 'UNKNOWN', finished_at = statement_timestamp()
+      FROM stale
+      WHERE a.delivery_id = stale.id
+        AND a.attempt_number = stale.attempt_count AND a.status = 'PENDING'
+    `);
+    await this.pool.query(`
+      UPDATE merchant.reset_deliveries
+      SET status = 'FAILED', ciphertext = NULL, nonce = NULL, auth_tag = NULL,
+          key_id = NULL, updated_at = statement_timestamp()
+      WHERE status IN ('PENDING', 'FAILED')
+        AND lease_id IS NULL AND expires_at <= statement_timestamp()
+    `);
+    const key = readResetDeliveryKey();
+    if (!key) return;
+    const due = await this.pool.query<{ id: string }>(`
+      SELECT id FROM merchant.reset_deliveries
+      WHERE status IN ('PENDING', 'FAILED')
+        AND available_at <= statement_timestamp()
+        AND expires_at > statement_timestamp()
+        AND lease_id IS NULL
+      ORDER BY available_at, id
+      LIMIT 25
+    `);
+    for (const { id } of due.rows) await this.deliverResetNotification(id, key);
+  }
+
+  private async deliverResetNotification(
+    deliveryId: string,
+    key: Buffer,
+  ): Promise<void> {
+    if (!this.pool) return;
+    const origin = safeOrigin(this.storefrontOrigin);
+    if (!origin) return;
+    const client = await this.pool.connect();
+    let mail: NotificationData | undefined;
+    let clientReleased = false;
+    try {
+      await client.query('BEGIN');
+      const selected = await client.query<
+        Omit<
+          ResetDeliveryClaim,
+          'email' | 'lease_id' | 'attempt_id' | 'attempt_number' | 'raw_token'
+        >
+      >(
+        `SELECT d.id, d.reset_digest, d.account_id, d.ciphertext, d.nonce,
+                d.auth_tag, d.key_id,
+                to_char(d.expires_at AT TIME ZONE 'UTC',
+                  'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expires_at_utc
+         FROM merchant.reset_deliveries d
+         WHERE d.id = $1 AND d.status IN ('PENDING', 'FAILED')
+           AND d.available_at <= statement_timestamp()
+           AND d.expires_at > statement_timestamp() AND d.lease_id IS NULL
+         FOR UPDATE OF d SKIP LOCKED`,
+        [deliveryId],
+      );
+      const delivery = selected.rows[0];
+      if (!delivery) {
+        await client.query('COMMIT');
+        return;
+      }
+      if (delivery.key_id !== resetDeliveryKeyId)
+        throw new Error('reset delivery key unavailable');
+      if (!delivery.ciphertext || !delivery.nonce || !delivery.auth_tag) {
+        await client.query(
+          `UPDATE merchant.reset_deliveries
+           SET status = 'FAILED', available_at = expires_at, ciphertext = NULL,
+               nonce = NULL, auth_tag = NULL, key_id = NULL,
+               updated_at = statement_timestamp()
+           WHERE id = $1`,
+          [delivery.id],
+        );
+        await client.query('COMMIT');
+        return;
+      }
+      const recipient = await client.query<{ email: string }>(
+        `SELECT a.email_normalized AS email
+         FROM merchant.reset_tokens r
+         JOIN merchant.accounts a
+           ON a.id = r.account_id AND a.status = 'ACTIVE'
+         WHERE r.digest = $1 AND r.account_id = $2
+           AND r.consumed_at IS NULL AND r.expires_at > statement_timestamp()`,
+        [delivery.reset_digest, delivery.account_id],
+      );
+      const email = recipient.rows[0]?.email;
+      if (!email) {
+        await client.query(
+          `UPDATE merchant.reset_deliveries
+           SET status = 'FAILED', available_at = expires_at, ciphertext = NULL,
+               nonce = NULL, auth_tag = NULL, key_id = NULL,
+               updated_at = statement_timestamp()
+           WHERE id = $1`,
+          [delivery.id],
+        );
+        await client.query('COMMIT');
+        return;
+      }
+      const ciphertext = Buffer.from(delivery.ciphertext, 'base64');
+      if (ciphertext.toString('base64') !== delivery.ciphertext)
+        throw new Error('invalid reset envelope');
+      const rawToken = decryptResetToken(
+        {
+          ciphertext,
+          nonce: Buffer.from(delivery.nonce, 'hex'),
+          authTag: Buffer.from(delivery.auth_tag, 'hex'),
+        },
+        delivery.id,
+        delivery.account_id,
+        delivery.expires_at_utc,
+        key,
+      );
+      const actualDigest = createHash('sha256')
+        .update(rawToken, 'utf8')
+        .digest();
+      const expectedDigest = Buffer.from(delivery.reset_digest, 'hex');
+      if (
+        expectedDigest.length !== actualDigest.length ||
+        !timingSafeEqual(actualDigest, expectedDigest)
+      )
+        throw new Error('reset envelope digest mismatch');
+
+      const claimed = await client.query<{
+        lease_id: string;
+        attempt_number: number;
+      }>(
+        `UPDATE merchant.reset_deliveries
+         SET status = 'PENDING', lease_id = gen_random_uuid(),
+             lease_until = statement_timestamp() + interval '1 minute',
+             attempt_count = attempt_count + 1,
+             updated_at = statement_timestamp()
+         WHERE id = $1 AND lease_id IS NULL
+         RETURNING lease_id, attempt_count AS attempt_number`,
+        [delivery.id],
+      );
+      const lease = claimed.rows[0];
+      if (!lease) throw new Error('reset delivery claim failed');
+      const attempt = await client.query<{ id: string }>(
+        `INSERT INTO merchant.reset_delivery_attempts
+         (delivery_id, attempt_number)
+         VALUES ($1, $2) RETURNING id`,
+        [delivery.id, lease.attempt_number],
+      );
+      const resetUrl = new URL('/', origin!);
+      resetUrl.hash = new URLSearchParams({ reset: rawToken }).toString();
+      mail = {
+        id: delivery.id,
+        attemptId: attempt.rows[0]!.id,
+        attemptNumber: lease.attempt_number,
+        recipient: email,
+        from: this.smtpFrom,
+        subject: 'Đặt lại mật khẩu',
+        text: `Đặt lại mật khẩu bằng liên kết dùng một lần trong 30 phút: ${resetUrl.toString()}`,
+      };
+      await client.query('COMMIT');
+      client.release();
+      clientReleased = true;
+      if (!mail) return;
+      const status = await sendMailpit(this.smtpHost, this.smtpPort, mail);
+      await this.finishResetAttempt(mail, lease.lease_id, status);
+    } catch {
+      await client.query('ROLLBACK').catch(() => {});
+      if (!clientReleased) client.release();
+      if (!mail) {
+        this.logger.warn(
+          'Reset delivery failed before SMTP; protected envelope retained for retry.',
+        );
+        await this.pool
+          .query(
+            `UPDATE merchant.reset_deliveries
+             SET status = 'FAILED',
+                 available_at = statement_timestamp() + interval '30 seconds',
+                 updated_at = statement_timestamp()
+             WHERE id = $1 AND status IN ('PENDING', 'FAILED')
+               AND lease_id IS NULL`,
+            [deliveryId],
+          )
+          .catch(() => {});
+      }
+    }
+  }
+
+  private async finishResetAttempt(
+    mail: NotificationData,
+    leaseId: string,
+    status: SendStatus,
+  ): Promise<void> {
+    await this.pool?.query(
+      `WITH completed AS (
+         UPDATE merchant.reset_deliveries
+         SET status = $3,
+             available_at = CASE WHEN $3 = 'FAILED'
+               THEN statement_timestamp() + interval '30 seconds'
+               ELSE available_at END,
+             lease_id = NULL, lease_until = NULL,
+             ciphertext = CASE WHEN $3 IN ('SENT', 'UNKNOWN')
+               THEN NULL ELSE ciphertext END,
+             nonce = CASE WHEN $3 IN ('SENT', 'UNKNOWN')
+               THEN NULL ELSE nonce END,
+             auth_tag = CASE WHEN $3 IN ('SENT', 'UNKNOWN')
+               THEN NULL ELSE auth_tag END,
+             key_id = CASE WHEN $3 IN ('SENT', 'UNKNOWN')
+               THEN NULL ELSE key_id END,
+             updated_at = statement_timestamp()
+         WHERE id = $1 AND lease_id = $2 AND status = 'PENDING'
+         RETURNING id
+       )
+       UPDATE merchant.reset_delivery_attempts a
+       SET status = $3, finished_at = statement_timestamp()
+       FROM completed
+       WHERE a.id = $4 AND a.delivery_id = completed.id
+         AND a.status = 'PENDING'`,
+      [mail.id, leaseId, status, mail.attemptId],
+    );
+  }
+
   private async pollApiJob(path: string): Promise<void> {
     if (this.apiPolling.has(path)) return;
     this.apiPolling.add(path);
@@ -624,6 +874,7 @@ async function sendMailpit(
 
   const socket = createConnection({ host, port });
   socket.setTimeout(5000);
+  socket.on('timeout', () => socket.destroy(new Error('SMTP timeout')));
   const lines = createInterface({ input: socket });
   const iterator = lines[Symbol.asyncIterator]();
   let dataStarted = false;
@@ -646,7 +897,6 @@ async function sendMailpit(
     await new Promise<void>((resolve, reject) => {
       socket.once('connect', resolve);
       socket.once('error', reject);
-      socket.once('timeout', () => reject(new Error('SMTP timeout')));
     });
     if ((await readResponse()).code !== 220) return 'FAILED';
     if ((await command('EHLO merchant-worker.local')) !== 250) return 'FAILED';

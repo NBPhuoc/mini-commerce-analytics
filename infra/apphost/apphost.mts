@@ -12,6 +12,15 @@ const profile = process.env.APP_PROFILE ?? 'core';
 if (profile !== 'core' && profile !== 'full')
   throw new Error('APP_PROFILE must be core or full');
 
+const resetDeliveryKeyValue = process.env.MEC_RESET_DELIVERY_KEY;
+if (
+  typeof resetDeliveryKeyValue !== 'string' ||
+  !/^[0-9a-f]{64}$/iu.test(resetDeliveryKeyValue)
+)
+  throw new Error(
+    'MEC_RESET_DELIVERY_KEY must be a stable 32-byte hexadecimal secret.',
+  );
+
 const pilotOwner = process.env.MEC_PILOT_OWNER;
 const pilotSecret = process.env.MEC_PILOT_SECRET;
 const pilotResume = process.env.MEC_PILOT_RESUME === '1';
@@ -406,6 +415,10 @@ const jwtSecret = await builder.addParameter('merchant-jwt-secret', {
       : randomBytes(32).toString('hex')),
   secret: true,
 });
+const resetDeliveryKey = await builder.addParameter(
+  'merchant-reset-delivery-key',
+  { value: resetDeliveryKeyValue.toLowerCase(), secret: true },
+);
 const demoAdminPassword = await builder.addParameter('demo-admin-password', {
   value: process.env.MEC_DEMO_ADMIN_PASSWORD ?? randomBytes(32).toString('hex'),
   secret: true,
@@ -461,6 +474,7 @@ await merchantApi
   .withEnvironment('MOCK_WORKER_SESSION_WRITE_TOKEN', mockSessionWriter)
   .withEnvironment('MOCK_WORKER_TRANSACTION_READ_TOKEN', mockTransactionReader)
   .withEnvironment('REDIS_URL', refExpr`redis://127.0.0.1:${redisPort}`)
+  .withEnvironment('MEC_RESET_DELIVERY_KEY', resetDeliveryKey)
   .withEnvironment('JWT_SECRET', jwtSecret)
   .withEnvironment('JWT_ISSUER', 'mini-commerce-analytics')
   .withEnvironment('JWT_AUDIENCE', 'merchant-api')
@@ -496,6 +510,7 @@ await merchantWorker
     mailpit.getEndpoint('smtp').property(EndpointProperty.Port),
   )
   .withEnvironment('SMTP_FROM', 'demo@example.test')
+  .withEnvironment('MEC_RESET_DELIVERY_KEY', resetDeliveryKey)
   .withEnvironment('STOREFRONT_ORIGIN', storefrontEndpoint)
   .waitForCompletion(demoAdminInit)
   .waitFor(merchantApi);

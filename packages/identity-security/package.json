@@ -1,0 +1,16 @@
+{
+  "name": "@mec/identity-security",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./reset-delivery": {
+      "types": "./dist/reset-delivery.d.ts",
+      "default": "./dist/reset-delivery.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

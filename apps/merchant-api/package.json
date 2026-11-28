@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@mec/config": "workspace:0.0.0",
+    "@mec/identity-security": "workspace:0.0.0",
     "@mec/domain": "workspace:*",
     "@mec/merchant-db": "workspace:*",
     "@nestjs/common": "11.2.12",
@@ -20,7 +21,6 @@
     "@opentelemetry/sdk-node": "0.222.0",
     "drizzle-orm": "0.45.4",
     "ioredis": "5.11.1",
-    "nodemailer": "10.6.1",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2"

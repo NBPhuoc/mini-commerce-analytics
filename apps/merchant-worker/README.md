@@ -19,4 +19,17 @@ Set `MERCHANT_API_INTERNAL_URL=http://127.0.0.1:<merchant-api-port>` and `MERCHA
 
 Notifications use only the merchant database connection and live active-account/order join. The SMTP transport is permitted only when `SMTP_HOST` is `localhost`, `127.0.0.1`, or `::1` and `SMTP_PORT` is valid. Configure these to Mailpit's SMTP endpoint, plus `SMTP_FROM` (default `demo@example.test`) and optionally `STOREFRONT_ORIGIN` for the order link. No SMTP auth, TLS, arbitrary destination host, provider schema URL, or provider credential is read by this worker. `PENDING` attempts are never resent after restart; definitive `FAILED` attempts can be retried with a higher attempt number and the same deterministic `Message-ID`. SMTP loss after message DATA is submitted records `UNKNOWN`, blocks automatic resend, and needs reconciliation/review.
 
+## M1 password-reset delivery
+
+The reset endpoint returns the same generic `202` response for known and
+unknown email addresses and never waits for SMTP. The API and worker must share
+the same `MEC_RESET_DELIVERY_KEY`, a stable random 32-byte hexadecimal secret
+provided to AppHost through the environment. Do not rotate or lose this key
+while reset deliveries are pending: encrypted token references cannot be
+recovered, so affected requests expire and customers must request a new reset.
+The reset-only ledger records `PENDING`, `SENT`, `FAILED`, or `UNKNOWN`; only
+definitive pre-acceptance SMTP failures retry with the same Message-ID, while
+ambiguous outcomes are not automatically resent. This does not claim
+constant-time account lookup or general notification delivery guarantees.
+
 After building, run `pnpm --filter @mec/merchant-worker test` with `TEST_MERCHANT_DATABASE_URL` and `TEST_REDIS_URL` pointing to disposable, empty services. The integration health test creates and drops the `merchant` schema and obliterates the `merchant-scaffold` queue; never use development resources. Tests skip database/Redis cases if either URL is absent.

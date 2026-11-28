@@ -210,6 +210,85 @@ export const resetTokens = merchant.table(
     ),
   ],
 );
+export const resetDeliveries = merchant.table(
+  'reset_deliveries',
+  {
+    id: uuid('id').primaryKey(),
+    resetDigest: text('reset_digest')
+      .notNull()
+      .references(() => resetTokens.digest),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id),
+    ciphertext: text('ciphertext'),
+    nonce: text('nonce'),
+    authTag: text('auth_tag'),
+    keyId: text('key_id'),
+    expiresAt: instant('expires_at').notNull(),
+    status: text('status').notNull().default('PENDING'),
+    availableAt: instant('available_at').notNull().defaultNow(),
+    leaseId: uuid('lease_id'),
+    leaseUntil: instant('lease_until'),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    createdAt: instant('created_at').notNull().defaultNow(),
+    updatedAt: instant('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('reset_deliveries_digest_uidx').on(t.resetDigest),
+    index('reset_deliveries_due_idx')
+      .on(t.availableAt, t.id)
+      .where(sql`${t.status} IN ('PENDING', 'FAILED')`),
+    check(
+      'reset_deliveries_status_check',
+      sql`${t.status} IN ('PENDING', 'SENT', 'FAILED', 'UNKNOWN')`,
+    ),
+    check(
+      'reset_deliveries_secret_check',
+      sql`(${t.ciphertext} IS NULL AND ${t.nonce} IS NULL AND ${t.authTag} IS NULL AND ${t.keyId} IS NULL) OR (${t.ciphertext} IS NOT NULL AND ${t.ciphertext} <> '' AND ${t.nonce} IS NOT NULL AND ${t.nonce} ~ '^[0-9a-f]{24}$' AND ${t.authTag} IS NOT NULL AND ${t.authTag} ~ '^[0-9a-f]{32}$' AND ${t.keyId} IS NOT NULL AND ${t.keyId} = 'local-v1')`,
+    ),
+    check(
+      'reset_deliveries_terminal_secret_check',
+      sql`${t.status} NOT IN ('SENT', 'UNKNOWN') OR ${t.ciphertext} IS NULL`,
+    ),
+    check(
+      'reset_deliveries_lease_check',
+      sql`(${t.leaseId} IS NULL AND ${t.leaseUntil} IS NULL) OR (${t.status} = 'PENDING' AND ${t.leaseId} IS NOT NULL AND ${t.leaseUntil} IS NOT NULL)`,
+    ),
+    check('reset_deliveries_attempt_count_check', sql`${t.attemptCount} >= 0`),
+    check(
+      'reset_deliveries_expiry_check',
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '30 minutes'`,
+    ),
+  ],
+);
+
+export const resetDeliveryAttempts = merchant.table(
+  'reset_delivery_attempts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    deliveryId: uuid('delivery_id')
+      .notNull()
+      .references(() => resetDeliveries.id),
+    attemptNumber: integer('attempt_number').notNull(),
+    status: text('status').notNull().default('PENDING'),
+    startedAt: instant('started_at').notNull().defaultNow(),
+    finishedAt: instant('finished_at'),
+  },
+  (t) => [
+    uniqueIndex('reset_delivery_attempts_number_uidx').on(
+      t.deliveryId,
+      t.attemptNumber,
+    ),
+    uniqueIndex('reset_delivery_attempts_unresolved_uidx')
+      .on(t.deliveryId)
+      .where(sql`${t.status} IN ('PENDING', 'UNKNOWN', 'SENT')`),
+    check(
+      'reset_delivery_attempts_status_check',
+      sql`(${t.status} = 'PENDING' AND ${t.finishedAt} IS NULL) OR (${t.status} IN ('SENT', 'FAILED', 'UNKNOWN') AND ${t.finishedAt} IS NOT NULL)`,
+    ),
+    check('reset_delivery_attempts_number_check', sql`${t.attemptNumber} > 0`),
+  ],
+);
 
 export const addresses = merchant.table(
   'addresses',

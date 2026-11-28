@@ -77,6 +77,7 @@ const env = {
   MEC_TEST_MEMORY_STORAGE:
     pg26 || suite === 'm1' ? '1' : (process.env.MEC_TEST_MEMORY_STORAGE ?? '1'),
   MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
+  MEC_RESET_DELIVERY_KEY: randomBytes(32).toString('hex'),
   MEC_PROXY_TEST_JWT_KEY:
     suite === 'm6-proxy' ? randomBytes(32).toString('hex') : '',
   MEC_TEST_CATALOG_HISTORY:
@@ -139,7 +140,8 @@ if (
   services.push('object-storage');
   jobs.push('object-storage-init');
 }
-if (tester || suite === 'm4-returns') services.push('merchant-worker');
+if (tester || suite === 'm1' || suite === 'm4-returns')
+  services.push('merchant-worker');
 if (full) {
   services.push('dagster-web', 'metabase');
   jobs.push('analytics-init');
