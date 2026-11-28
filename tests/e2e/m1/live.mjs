@@ -197,9 +197,13 @@ await withJourneyDiagnostics(async (stage) => {
       },
     );
     const expiredRefresh = responseTo(expiryShopper, '/auth/refresh', 'POST');
+    await tabTo(
+      expiryShopper,
+      expiryShopper.getByRole('button', { name: 'Lưu hồ sơ' }),
+    );
     const [expiredResponse] = await Promise.all([
       expiredRequest,
-      expiryShopper.getByRole('button', { name: 'Lưu hồ sơ' }).click(),
+      expiryShopper.keyboard.press('Enter'),
     ]);
     assert.equal(expiredResponse.status(), 401, 'Expired protected request');
     assert.equal((await expiredRefresh).status(), 401, 'Expired refresh');
@@ -213,17 +217,21 @@ await withJourneyDiagnostics(async (stage) => {
       .getByRole('heading', { name: 'Đăng nhập', exact: true })
       .waitFor();
     stage('session-expiry-retry');
-    await expiryShopper.getByLabel('Email').fill(expiryEmail);
-    await expiryShopper.getByLabel('Mật khẩu').fill(password);
+    await tabTo(expiryShopper, expiryShopper.getByLabel('Email'));
+    await expiryShopper.keyboard.type(expiryEmail);
+    await tabTo(expiryShopper, expiryShopper.getByLabel('Mật khẩu'));
+    await expiryShopper.keyboard.type(password);
+    await tabTo(
+      expiryShopper,
+      expiryShopper.getByRole('button', { name: 'Đăng nhập', exact: true }),
+    );
     const retry = responseTo(expiryShopper, '/auth/login', 'POST');
-    await expiryShopper
-      .getByRole('button', { name: 'Đăng nhập', exact: true })
-      .click();
+    await expiryShopper.keyboard.press('Enter');
     await expectResponse(await retry, 200, 'Expiry sign-in retry');
     await expiryShopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();
     await expiryShopper.close();
     console.log(
-      'PASS Chromium: expired session denial, refresh and sign-in retry',
+      'PASS Chromium keyboard: expired session denial, refresh and sign-in retry',
     );
 
     stage('storefront-registration');
@@ -354,6 +362,56 @@ await withJourneyDiagnostics(async (stage) => {
     );
     console.log(
       'PASS live proxy: own scope enforced, foreign address hidden, role and private route denied',
+    );
+
+    const otherShopper = await browser.newPage({
+      viewport: { width: 360, height: 800 },
+    });
+    await otherShopper.goto(shop);
+    await otherShopper.getByLabel('Email').fill(otherEmail);
+    await otherShopper.getByLabel('Mật khẩu').fill(password);
+    const otherLogin = responseTo(otherShopper, '/auth/login', 'POST');
+    await otherShopper
+      .getByRole('button', { name: 'Đăng nhập', exact: true })
+      .click();
+    await expectResponse(await otherLogin, 200, 'Second customer sign-in');
+    await otherShopper.getByRole('heading', { name: /Hồ sơ của/ }).waitFor();
+    assert.equal(
+      await otherShopper
+        .getByText(address.recipientName, { exact: false })
+        .count(),
+      0,
+      'Another customer must not see the owner address',
+    );
+    await otherShopper.close();
+
+    const deniedStaff = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    await deniedStaff.goto(admin);
+    await deniedStaff.getByLabel('Email').fill(otherEmail);
+    await deniedStaff.getByLabel('Mật khẩu').fill(password);
+    const deniedLogin = responseTo(deniedStaff, '/auth/login', 'POST');
+    await deniedStaff
+      .getByRole('button', { name: 'Đăng nhập', exact: true })
+      .click();
+    await expectResponse(await deniedLogin, 200, 'Customer sign-in to Admin');
+    await deniedStaff
+      .getByRole('heading', { name: 'Không có quyền truy cập' })
+      .waitFor();
+    await deniedStaff
+      .getByRole('status')
+      .filter({ hasText: 'không có quyền' })
+      .waitFor();
+    assert.equal(
+      await deniedStaff
+        .getByRole('heading', { name: 'Quản lý tài khoản · Admin' })
+        .count(),
+      0,
+    );
+    await deniedStaff.close();
+    console.log(
+      'PASS Chromium: foreign address hidden and Customer denied Admin access',
     );
 
     stage('address-deletion');
