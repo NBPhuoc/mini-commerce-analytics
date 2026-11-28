@@ -272,14 +272,21 @@ try {
       )
     ).rows[0];
   const duplicateCodeBefore = await skuDomainWrites();
+  const duplicateKey = randomUUID();
+  const duplicatePayload = make('SKU-A', 'color', 'blue');
   const duplicateCode = await request(
     operator,
     endpoint,
     'POST',
-    make('SKU-A', 'color', 'blue'),
-    randomUUID(),
+    duplicatePayload,
+    duplicateKey,
   );
   assert.equal(duplicateCode.body.code, 'CONFLICT');
+  assert.deepEqual(await skuDomainWrites(), duplicateCodeBefore);
+  assert.deepEqual(
+    await request(operator, endpoint, 'POST', duplicatePayload, duplicateKey),
+    duplicateCode,
+  );
   assert.deepEqual(await skuDomainWrites(), duplicateCodeBefore);
   const replay = await request(
     operator,

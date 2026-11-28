@@ -27,6 +27,7 @@ export async function registerFull(
   traceCollector?: { origin: string; credential: ReferenceExpression },
   pilotOwner?: string,
   pilotSecret?: string,
+  graphArgs: string[] = [],
 ) {
   const recoveryArgs = recoveryRunId
     ? ['--label', 'com.mec.recovery-run=' + recoveryRunId]
@@ -92,7 +93,7 @@ export async function registerFull(
     .withImageSHA256(lock.images.postgres.digest.replace(/^sha256:/, ''))
     .withEnvironment('POSTGRES_PASSWORD', adminPassword)
     .withEnvironment('POSTGRES_DB', database)
-    .withContainerRuntimeArgs([...recoveryArgs, ...postgresArgs])
+    .withContainerRuntimeArgs([...recoveryArgs, ...graphArgs, ...postgresArgs])
     .withEndpoint({ name: 'postgres', targetPort: 5432 });
   if (pilotOwner) {
     await pg.withEnvironment('PGDATA', '/var/lib/postgresql/data/pgdata');
@@ -140,6 +141,7 @@ export async function registerFull(
     .withEnvironment('MB_DB_TYPE', 'postgres')
     .withContainerRuntimeArgs([
       ...recoveryArgs,
+      ...graphArgs,
       '--user',
       '2000:2000',
       '--tmpfs',
@@ -163,7 +165,10 @@ export async function registerFull(
 
   // Dagster 1.11 uses psycopg2 connection-context semantics in its webserver pool.
   const dagsterStorage = refExpr`postgresql+psycopg2://dagster_storage:${dagsterPassword}@${host}:${port}/dagster`;
-  const dagsterArgs = fixtureLabel ? ['--label', fixtureLabel] : recoveryArgs;
+  const dagsterArgs = [
+    ...(fixtureLabel ? ['--label', fixtureLabel] : recoveryArgs),
+    ...graphArgs,
+  ];
   const dagster = (name: string, mode: string) =>
     builder
       .addDockerfile(name, root, { dockerfilePath: 'data/Dockerfile' })
