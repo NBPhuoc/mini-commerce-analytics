@@ -150,6 +150,7 @@ let launchUncertain = false;
 let ownedSession;
 let primaryError;
 let baselineContainers;
+let baselineVolumes;
 let volumeUncertain = false;
 let volumeIdentity;
 const volumeToken = randomBytes(24).toString('hex');
@@ -200,6 +201,7 @@ try {
     '--format',
     '{{.Name}}',
   ]).split(/\r?\n/u);
+  baselineVolumes = new Set(volumes.filter(Boolean));
   assert(!volumes.includes(volume), 'The test volume already exists');
   if (load) {
     const { startLoadCollector } =
@@ -591,6 +593,25 @@ try {
           }
         }
         assertNoAppHostSession(cleanupSessions(), appHost);
+        const remainingVolumes = dockerCleanup(
+          'volume',
+          'ls',
+          '--format',
+          '{{.Name}}',
+        )
+          .split(/\r?\n/u)
+          .filter(Boolean);
+        assert(
+          [...baselineVolumes].every((name) => remainingVolumes.includes(name)),
+          'Pre-existing Docker volume is missing',
+        );
+        assert(
+          remainingVolumes.every(
+            (name) =>
+              baselineVolumes.has(name) || (volumeIdentity && name === volume),
+          ),
+          'Unidentified new Docker volume remains',
+        );
         if (volumeIdentity) {
           const current = inspectTestVolume(
             dockerCleanup('volume', 'inspect', volume),
