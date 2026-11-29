@@ -644,6 +644,12 @@ if (process.env.MEC_TEST_ANALYTICS_BROWSER === '1') {
     await page.getByLabel('Mật khẩu').fill(syntheticAnalyst.password);
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
     await page.getByRole('heading', { name: 'Phân tích kinh doanh' }).waitFor();
+    await page
+      .getByText(
+        'Dữ liệu thử nghiệm (demo), không phản ánh giao dịch thực tế.',
+        { exact: true },
+      )
+      .waitFor({ state: 'visible' });
     assert.equal(
       await page.getByRole('heading', { name: 'Quản lý tài khoản' }).count(),
       0,
