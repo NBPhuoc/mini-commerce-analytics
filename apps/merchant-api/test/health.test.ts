@@ -56,7 +56,6 @@ describe.skipIf(!databaseUrl)('API health with isolated PostgreSQL', () => {
     response = await fetch(`${base}/health/ready`);
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ status: 'unavailable' });
-    expect((await fetch(`${base}/api/v1/orders`)).status).toBe(404);
   });
 
   it('starts and stays live when PostgreSQL is unreachable', async () => {

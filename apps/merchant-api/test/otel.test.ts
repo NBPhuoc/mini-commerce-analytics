@@ -37,11 +37,12 @@ async function launch(
   children.push(child);
   const url = `http://127.0.0.1:${port}/health/live`;
   // The API is a separate process; fake timers cannot drive its startup.
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (child.exitCode !== null)
+  const deadline = performance.now() + 10_000;
+  while (performance.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode !== null)
       throw new Error('API exited before becoming live');
     try {
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(250) });
       if (response.ok) return { child, url };
     } catch {
       /* waiting for the child to listen */

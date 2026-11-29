@@ -1,427 +1,427 @@
 requirement_id,fr_acceptance_suffix,spec_id,adr_id,test_id,milestone,suite,path,status,evidence_path,reason
-FR-01,FR-01.A,S12,ADR-02,T01,M1,integration,,planned,,
-FR-01,FR-01.A,S12,ADR-02,T28,M1,integration,,planned,,
-FR-01,FR-01.A,S12,ADR-02,T57,M1,integration,,planned,,
-FR-01,FR-01.B,S12,ADR-02,T57,M1,integration,,planned,,
-FR-01,FR-01.B,S12,ADR-02,AX-04,M1,integration,,planned,,
+FR-01,FR-01.A,S12,ADR-02,T01,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m1.md,
+FR-01,FR-01.A,S12,ADR-02,T28,M1,integration,tests/e2e/m1/live.mjs,passed,docs/evidence/m1.md,
+FR-01,FR-01.A,S12,ADR-02,T57,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Normalized duplicate and separately verified lock revocation.
+FR-01,FR-01.B,S12,ADR-02,T57,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Logout reset and rotation revoke prior sessions. Paid order fixture denies expired session across both grants.
+FR-01,FR-01.B,S12,ADR-02,AX-04,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Real refresh race produced one rotation and reuse revoked the family. Concurrent demotion retained one Admin and immediate lock and reset revoked access.
 FR-01,FR-01.C,S12,ADR-02,T02,M1,integration,,planned,,
-FR-01,FR-01.C,S12,ADR-02,T57,M1,integration,,planned,,
+FR-01,FR-01.C,S12,ADR-02,T57,M1,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Foreign order and cancellation denied. Browser and guest cart fixtures deny direct foreign address and cart.
 FR-01,FR-01.D,S12,ADR-02,T22,M1,integration,,planned,,
 FR-01,FR-01.D,S12,ADR-02,T25,M1,integration,,planned,,
-FR-01,FR-01.D,S12,ADR-02,T57,M1,integration,,planned,,
-FR-01,FR-01.E,S12,ADR-02,T57,M1,integration,,planned,,
-FR-01,FR-01.E,S12,ADR-02,T59,M1,integration,,planned,,
+FR-01,FR-01.D,S12,ADR-02,T57,M1,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Operator refund and Admin cancellation attempts denied. Admin role change creates audit evidence.
+FR-01,FR-01.E,S12,ADR-02,T57,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Existing and unknown account reset replies match.
+FR-01,FR-01.E,S12,ADR-02,T59,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Known and unknown reset responses matched. Mailpit delivered one single-use link absent from captured API output.
 FR-02,FR-02.A,S12,ADR-02,T02,M1,integration,,planned,,
 FR-02,FR-02.A,S12,ADR-02,T30,M1,integration,,planned,,
 FR-02,FR-02.A,S12,ADR-02,T56,M1,integration,,planned,,
 FR-02,FR-02.B,S12,ADR-02,T03,M1,integration,,planned,,
-FR-02,FR-02.C,S12,ADR-02,T48,M1,integration,,planned,,
+FR-02,FR-02.C,S12,ADR-02,T48,M1,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-02,FR-02.C,S12,ADR-02,T56,M1,integration,,planned,,
 FR-02,FR-02.D,S12,ADR-02,T03,M1,integration,,planned,,
 FR-02,FR-02.D,S12,ADR-02,T43,M1,integration,,planned,,
 FR-02,FR-02.D,S12,ADR-02,T57,M1,integration,,planned,,
-FR-03,FR-03.A,S12,ADR-03,T30,M2,integration,,planned,,
-FR-03,FR-03.A,S12,ADR-03,T56,M2,integration,,planned,,
+FR-03,FR-03.A,S12,ADR-03,T30,M2,integration,tests/integration/m2-skus/run.mjs,pass,docs/evidence/m2.md,
+FR-03,FR-03.A,S12,ADR-03,T56,M2,integration,tests/integration/m2-skus/run.mjs,passed,docs/evidence/m6.md,Validated canonical code and normalized attribute duplicates with unchanged rejected state.
 FR-03,FR-03.B,S12,ADR-03,T04,M2,integration,,planned,,
-FR-03,FR-03.B,S12,ADR-03,T56,M2,integration,,planned,,
+FR-03,FR-03.B,S12,ADR-03,T56,M2,integration,tests/integration/m2-products/run.mjs,passed,docs/evidence/m6.md,Verified inactive category and missing media or active SKU block activation.
 FR-03,FR-03.C,S12,ADR-03,T30,M2,integration,,planned,,
-FR-03,FR-03.C,S12,ADR-03,T58,M2,integration,,planned,,
+FR-03,FR-03.C,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-03,FR-03.D,S12,ADR-03,T03,M2,integration,,planned,,
 FR-03,FR-03.D,S12,ADR-03,T43,M2,integration,,planned,,
 FR-03,FR-03.E,S12,ADR-03,T05,M2,integration,,planned,,
 FR-03,FR-03.E,S12,ADR-03,T21,M2,integration,,planned,,
-FR-03,FR-03.E,S12,ADR-03,T58,M2,integration,,planned,,
-FR-04,FR-04.A,S12,ADR-03,T05,M2,integration,,planned,,
-FR-04,FR-04.A,S12,ADR-03,T58,M2,integration,,planned,,
+FR-03,FR-03.E,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
+FR-04,FR-04.A,S12,ADR-03,T05,M2,integration,tests/integration/m2-discovery/run.mjs,pass,docs/evidence/m2.md,
+FR-04,FR-04.A,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-04,FR-04.B,S12,ADR-03,T04,M2,integration,,planned,,
-FR-04,FR-04.B,S12,ADR-03,T58,M2,integration,,planned,,
+FR-04,FR-04.B,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-04,FR-04.C,S12,ADR-03,T04,M2,integration,,planned,,
 FR-04,FR-04.C,S12,ADR-03,T56,M2,integration,,planned,,
 FR-04,FR-04.D,S12,ADR-03,T05,M2,integration,,planned,,
-FR-04,FR-04.D,S12,ADR-03,T58,M2,integration,,planned,,
-FR-05,FR-05.A,S12,ADR-04,T06,M3,integration,,planned,,
-FR-05,FR-05.A,S12,ADR-04,T47,M3,integration,,planned,,
-FR-05,FR-05.B,S12,ADR-04,T06,M3,integration,,planned,,
-FR-05,FR-05.B,S12,ADR-04,T47,M3,integration,,planned,,
-FR-05,FR-05.C,S12,ADR-04,T04,M3,integration,,planned,,
-FR-05,FR-05.C,S12,ADR-04,T07,M3,integration,,planned,,
-FR-05,FR-05.C,S12,ADR-04,T47,M3,integration,,planned,,
+FR-04,FR-04.D,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
+FR-05,FR-05.A,S12,ADR-04,T06,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m3.md,"Quantity bounds and the 50-line limit reject invalid writes without changing the cart."
+FR-05,FR-05.A,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
+FR-05,FR-05.B,S12,ADR-04,T06,M3,integration,tests/e2e/m3/cart.mjs,pass,docs/evidence/m3.md,
+FR-05,FR-05.B,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
+FR-05,FR-05.C,S12,ADR-04,T04,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m3.md,"Cart projections report inactive, changed-price and out-of-stock warnings; price changes require explicit acknowledgement."
+FR-05,FR-05.C,S12,ADR-04,T07,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m3.md,"Cart projections report inactive, changed-price and out-of-stock warnings; price changes require explicit acknowledgement."
+FR-05,FR-05.C,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
 FR-05,FR-05.D,S12,ADR-04,T07,M3,integration,,planned,,
 FR-05,FR-05.D,S12,ADR-04,T08,M3,integration,,planned,,
 FR-05,FR-05.D,S12,ADR-04,T09,M3,integration,,planned,,
-FR-05,FR-05.D,S12,ADR-04,T48,M3,integration,,planned,,
+FR-05,FR-05.D,S12,ADR-04,T48,M3,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-06,FR-06.A,S12,ADR-04,T07,M3–4,integration,,planned,,
-FR-06,FR-06.A,S12,ADR-04,T49,M3–4,integration,,planned,,
+FR-06,FR-06.A,S12,ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 FR-06,FR-06.B,S12,ADR-04,T07,M3–4,integration,,planned,,
-FR-06,FR-06.B,S12,ADR-04,T48,M3–4,integration,,planned,,
-FR-06,FR-06.C,S12,ADR-04,T03,M3–4,integration,,planned,,
-FR-06,FR-06.C,S12,ADR-04,T49,M3–4,integration,,planned,,
-FR-06,FR-06.D,S12,ADR-04,T10,M3–4,integration,,planned,,
+FR-06,FR-06.B,S12,ADR-04,T48,M3–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
+FR-06,FR-06.C,S12,ADR-04,T03,M3–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m3.md,"Edited source SKU code, price, product name and address do not alter accepted order snapshots or operation lookup."
+FR-06,FR-06.C,S12,ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
+FR-06,FR-06.D,S12,ADR-04,T10,M3–4,integration,tests/integration/m3-live/cart-quote.mjs,pass,docs/evidence/m3.md,
 FR-06,FR-06.D,S12,ADR-04,T32,M3–4,integration,,planned,,
-FR-06,FR-06.D,S12,ADR-04,PG-24,M3–4,integration,,planned,,
-FR-06,FR-06.E,S12,ADR-04,T08,M3–4,integration,,planned,,
-FR-06,FR-06.E,S12,ADR-04,T09,M3–4,integration,,planned,,
-FR-06,FR-06.F,S12,ADR-04,T10,M3–4,integration,,planned,,
+FR-06,FR-06.D,S12,ADR-04,PG-24,M3–4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
+FR-06,FR-06.E,S12,ADR-04,T08,M3–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m3.md,"A multi-line shortage creates no order, stock or payment effects and preserves the cart."
+FR-06,FR-06.E,S12,ADR-04,T09,M3–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m3.md,"A multi-line shortage creates no order, stock or payment effects and preserves the cart."
+FR-06,FR-06.F,S12,ADR-04,T10,M3–4,integration,tests/e2e/m3/checkout.mjs,pass,docs/evidence/m3.md,
 FR-06,FR-06.F,S12,ADR-04,T32,M3–4,integration,,planned,,
-FR-06,FR-06.F,S12,ADR-04,T55,M3–4,integration,,planned,,
-FR-06,FR-06.G,S12,ADR-04,T49,M3–4,integration,,planned,,
-FR-06,FR-06.G,S12,ADR-04,PG-27,M3–4,integration,,planned,,
+FR-06,FR-06.F,S12,ADR-04,T55,M3–4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
+FR-06,FR-06.G,S12,ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
+FR-06,FR-06.G,S12,ADR-04,PG-27,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
 FR-07,FR-07.A,S12,ADR-04,T09,M2–4,integration,,planned,,
-FR-07,FR-07.A,S12,ADR-04,AX-01,M2–4,integration,,planned,,
+FR-07,FR-07.A,S12,ADR-04,AX-01,M2–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Real sorted SKU locks deadlocked against a fixture blocker. Database rollback and serialization retry kept one original key and exact stock audit and outbox effects.
 FR-07,FR-07.B,S12,ADR-04,T12,M2–4,integration,,planned,,
 FR-07,FR-07.B,S12,ADR-04,T17,M2–4,integration,,planned,,
 FR-07,FR-07.B,S12,ADR-04,T20,M2–4,integration,,planned,,
-FR-07,FR-07.B,S12,ADR-04,T52,M2–4,integration,,planned,,
+FR-07,FR-07.B,S12,ADR-04,T52,M2–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-07,FR-07.C,S12,ADR-04,T21,M2–4,integration,,planned,,
 FR-07,FR-07.D,S12,ADR-04,T12,M2–4,integration,,planned,,
 FR-07,FR-07.D,S12,ADR-04,T13,M2–4,integration,,planned,,
-FR-07,FR-07.D,S12,ADR-04,T50,M2–4,integration,,planned,,
-FR-07,FR-07.D,S12,ADR-04,PG-12,M2–4,integration,,planned,,
-FR-07,FR-07.D,S12,ADR-04,PG-13,M2–4,integration,,planned,,
+FR-07,FR-07.D,S12,ADR-04,T50,M2–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
+FR-07,FR-07.D,S12,ADR-04,PG-12,M2–4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
+FR-07,FR-07.D,S12,ADR-04,PG-13,M2–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 FR-07,FR-07.E,S12,ADR-04,T17,M2–4,integration,,planned,,
 FR-07,FR-07.E,S12,ADR-04,T20,M2–4,integration,,planned,,
-FR-07,FR-07.E,S12,ADR-04,T52,M2–4,integration,,planned,,
+FR-07,FR-07.E,S12,ADR-04,T52,M2–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-07,FR-07.F,S12,ADR-04,T21,M2–4,integration,,planned,,
-FR-07,FR-07.F,S12,ADR-04,T41,M2–4,integration,,planned,,
+FR-07,FR-07.F,S12,ADR-04,T41,M2–4,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
 FR-08,FR-08.A,S12,ADR-04,T02,M3–4,integration,,planned,,
 FR-08,FR-08.A,S12,ADR-04,T29,M3–4,integration,,planned,,
 FR-08,FR-08.A,S12,ADR-04,T57,M3–4,integration,,planned,,
 FR-08,FR-08.B,S12,ADR-04,T11,M3–4,integration,,planned,,
-FR-08,FR-08.B,S12,ADR-04,T51,M3–4,integration,,planned,,
+FR-08,FR-08.B,S12,ADR-04,T51,M3–4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,A pending request blocked handover. Rejection enabled a new request. Replayed approval kept one release one full refund obligation and zero consumption.
 FR-08,FR-08.C,S12,ADR-04,T11,M3–4,integration,,planned,,
 FR-08,FR-08.C,S12,ADR-04,T17,M3–4,integration,,planned,,
-FR-08,FR-08.C,S12,ADR-04,T52,M3–4,integration,,planned,,
+FR-08,FR-08.C,S12,ADR-04,T52,M3–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-08,FR-08.D,S12,ADR-04,T19,M3–4,integration,,planned,,
-FR-08,FR-08.D,S12,ADR-04,PG-28,M3–4,integration,,planned,,
-FR-08,FR-08.D,S12,ADR-04,E01,M3–4,e2e,,planned,,
+FR-08,FR-08.D,S12,ADR-04,PG-28,M3–4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
+FR-08,FR-08.D,S12,ADR-04,E01,M3–4,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 FR-08,FR-08.E,S12,ADR-04,T25,M3–4,integration,,planned,,
-FR-08,FR-08.E,S12,ADR-04,T51,M3–4,integration,,planned,,
+FR-08,FR-08.E,S12,ADR-04,T51,M3–4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,A pending request blocked handover. Rejection enabled a new request. Replayed approval kept one release one full refund obligation and zero consumption.
 FR-08,FR-08.E,S12,ADR-04,T59,M3–4,integration,,planned,,
 FR-08,FR-08.F,S12,ADR-04,T16,M3–4,integration,,planned,,
-FR-08,FR-08.F,S12,ADR-04,T54,M3–4,integration,,planned,,
-FR-08,FR-08.F,S12,ADR-04,PG-15,M3–4,integration,,planned,,
-FR-08,FR-08.F,S12,ADR-04,PG-17,M3–4,integration,,planned,,
+FR-08,FR-08.F,S12,ADR-04,T54,M3–4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Concurrent approval and retry kept one active attempt. Authenticated recovery and repeated confirmation produced one full refund and definitive failure alone permitted retry.
+FR-08,FR-08.F,S12,ADR-04,PG-15,M3–4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Packed prepaid order was cancelled before handover; one full refund obligation with one release and zero consumption.
+FR-08,FR-08.F,S12,ADR-04,PG-17,M3–4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,A real provider pending refund produced zero confirmations until verified query and then exactly one full ledger entry.
 FR-09,FR-09.A,S12,ADR-16,T19,M4,integration,,planned,,
-FR-09,FR-09.A,S12,ADR-16,T49,M4,integration,,planned,,
-FR-09,FR-09.A,S12,ADR-16,PG-27,M4,integration,,planned,,
-FR-09,FR-09.A,S12,ADR-16,PG-28,M4,integration,,planned,,
-FR-09,FR-09.B,S12,ADR-16,PG-01,M4,integration,,planned,,
-FR-09,FR-09.B,S12,ADR-16,PG-02,M4,integration,,planned,,
-FR-09,FR-09.B,S12,ADR-16,PG-10,M4,integration,,planned,,
-FR-09,FR-09.B,S12,ADR-16,PG-11,M4,integration,,planned,,
-FR-09,FR-09.B,S12,ADR-16,T53,M4,integration,,planned,,
+FR-09,FR-09.A,S12,ADR-16,T49,M4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
+FR-09,FR-09.A,S12,ADR-16,PG-27,M4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
+FR-09,FR-09.A,S12,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
+FR-09,FR-09.B,S12,ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
+FR-09,FR-09.B,S12,ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
+FR-09,FR-09.B,S12,ADR-16,PG-10,M4,integration,tests/e2e/m4/hosted.mjs,passed,docs/evidence/m6.md,Chromium ignored success-like URL fields. Invalid signature returned 403 and emitted a redacted audit without changing money or stock.
+FR-09,FR-09.B,S12,ADR-16,PG-11,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Wrong currency and known mismatched order or attempt references were quarantined; verified wrong amount produced a single full refund with no settlement.
+FR-09,FR-09.B,S12,ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-09,FR-09.C,S12,ADR-16,T14,M4,integration,,planned,,
-FR-09,FR-09.C,S12,ADR-16,PG-08,M4,integration,,planned,,
-FR-09,FR-09.C,S12,ADR-16,PG-09,M4,integration,,planned,,
-FR-09,FR-09.C,S12,ADR-16,PG-31,M4,integration,,planned,,
-FR-09,FR-09.D,S12,ADR-16,T55,M4,integration,,planned,,
-FR-09,FR-09.D,S12,ADR-16,PG-03,M4,integration,,planned,,
-FR-09,FR-09.D,S12,ADR-16,PG-04,M4,integration,,planned,,
-FR-09,FR-09.D,S12,ADR-16,PG-05,M4,integration,,planned,,
-FR-09,FR-09.D,S12,ADR-16,PG-06,M4,integration,,planned,,
-FR-09,FR-09.D,S12,ADR-16,PG-07,M4,integration,,planned,,
-FR-09,FR-09.D,S12,ADR-16,PG-29,M4,integration,,planned,,
+FR-09,FR-09.C,S12,ADR-16,PG-08,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Parallel signed callbacks both returned 204 with one ingress receipt settlement and SENT notification and exact stock and reservation.
+FR-09,FR-09.C,S12,ADR-16,PG-09,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Actual dispatcher signed and delivered the original stale failure again after verified capture. Confirmed payment stock and refund snapshots stayed identical.
+FR-09,FR-09.C,S12,ADR-16,PG-31,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Scoped lookup returned the same immutable provider receipt. A contradictory signed claim was quarantined with one audit and unchanged money and stock.
+FR-09,FR-09.D,S12,ADR-16,T55,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
+FR-09,FR-09.D,S12,ADR-16,PG-03,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted decline retained original deadline and hold with zero receipts and a new attempt before expiry.
+FR-09,FR-09.D,S12,ADR-16,PG-04,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted cancel affected the attempt only and successfully allowed a new attempt with original deadline.
+FR-09,FR-09.D,S12,ADR-16,PG-05,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Actual pending provider transaction prevented a fresh attempt. Decline enabled retry and unverified provider success held the merchant unpaid.
+FR-09,FR-09.D,S12,ADR-16,PG-06,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Real provider transaction persisted before simulated response loss and held identical ref/key across query and retry.
+FR-09,FR-09.D,S12,ADR-16,PG-07,M4,integration,tests/integration/m4-live-reconcile/run.mjs,passed,docs/evidence/m6.md,The live worker query settles exactly once while callbacks are blocked and the browser redirect is unfollowed.
+FR-09,FR-09.D,S12,ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
 FR-09,FR-09.E,S12,ADR-16,T13,M4,integration,,planned,,
-FR-09,FR-09.E,S12,ADR-16,T50,M4,integration,,planned,,
-FR-09,FR-09.E,S12,ADR-16,AX-02,M4,integration,,planned,,
-FR-09,FR-09.E,S12,ADR-16,PG-13,M4,integration,,planned,,
+FR-09,FR-09.E,S12,ADR-16,T50,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
+FR-09,FR-09.E,S12,ADR-16,AX-02,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual commit boundary and expiry race plus process restart and fail-closed handling of a missing timestamp.
+FR-09,FR-09.E,S12,ADR-16,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 FR-09,FR-09.F,S12,ADR-16,T16,M4,integration,,planned,,
-FR-09,FR-09.F,S12,ADR-16,T54,M4,integration,,planned,,
-FR-09,FR-09.F,S12,ADR-16,PG-17,M4,integration,,planned,,
-FR-09,FR-09.F,S12,ADR-16,PG-18,M4,integration,,planned,,
-FR-09,FR-09.F,S12,ADR-16,PG-19,M4,integration,,planned,,
-FR-09,FR-09.F,S12,ADR-16,PG-20,M4,integration,,planned,,
-FR-09,FR-09.F,S12,ADR-16,PG-30,M4,integration,,planned,,
+FR-09,FR-09.F,S12,ADR-16,T54,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Concurrent approval and retry kept one active attempt. Authenticated recovery and repeated confirmation produced one full refund and definitive failure alone permitted retry.
+FR-09,FR-09.F,S12,ADR-16,PG-17,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,A real provider pending refund produced zero confirmations until verified query and then exactly one full ledger entry.
+FR-09,FR-09.F,S12,ADR-16,PG-18,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Provider commit preceded response loss and authenticated recovery reused the same reference before two valid signed deliveries.
+FR-09,FR-09.F,S12,ADR-16,PG-19,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Definitive failure produced zero confirmations; retry confirmed only the full remaining amount and a later retry was denied.
+FR-09,FR-09.F,S12,ADR-16,PG-20,M4,integration,tests/integration/m4-provider-refunds/run.mjs,passed,docs/evidence/m6.md,Partial over and foreign receipt inputs were rejected with no durable provider or merchant movement.
+FR-09,FR-09.F,S12,ADR-16,PG-30,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Distinct approval and retry keys contended on real order locks with one obligation and one full confirmation.
 FR-09,FR-09.G,S12,ADR-16,T17,M4,integration,,planned,,
-FR-09,FR-09.G,S12,ADR-16,T52,M4,integration,,planned,,
-FR-09,FR-09.G,S12,ADR-16,PG-15,M4,integration,,planned,,
-FR-09,FR-09.G,S12,ADR-16,PG-16,M4,integration,,planned,,
-FR-09,FR-09.H,S12,ADR-16,T53,M4,integration,,planned,,
-FR-09,FR-09.H,S12,ADR-16,T54,M4,integration,,planned,,
-FR-09,FR-09.H,S12,ADR-16,T55,M4,integration,,planned,,
-FR-09,FR-09.H,S12,ADR-16,PG-31,M4,integration,,planned,,
-FR-09,FR-09.H,S12,ADR-16,PG-32,M4,integration,,planned,,
+FR-09,FR-09.G,S12,ADR-16,T52,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+FR-09,FR-09.G,S12,ADR-16,PG-15,M4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Packed prepaid order was cancelled before handover; one full refund obligation with one release and zero consumption.
+FR-09,FR-09.G,S12,ADR-16,PG-16,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+FR-09,FR-09.H,S12,ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
+FR-09,FR-09.H,S12,ADR-16,T54,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Concurrent approval and retry kept one active attempt. Authenticated recovery and repeated confirmation produced one full refund and definitive failure alone permitted retry.
+FR-09,FR-09.H,S12,ADR-16,T55,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
+FR-09,FR-09.H,S12,ADR-16,PG-31,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Scoped lookup returned the same immutable provider receipt. A contradictory signed claim was quarantined with one audit and unchanged money and stock.
+FR-09,FR-09.H,S12,ADR-16,PG-32,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Replay of mismatched capture produced one receipt and full refund while late capture after expiry/cancellation never occupied released stock again.
 FR-09,FR-09.I,S12,ADR-16,T15,M4,integration,,planned,,
-FR-09,FR-09.I,S12,ADR-16,T53,M4,integration,,planned,,
-FR-09,FR-09.I,S12,ADR-16,PG-14,M4,integration,,planned,,
+FR-09,FR-09.I,S12,ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
+FR-09,FR-09.I,S12,ADR-16,PG-14,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-10,FR-10.A,S12,ADR-16,T11,M4,integration,,planned,,
 FR-10,FR-10.A,S12,ADR-16,T19,M4,integration,,planned,,
-FR-10,FR-10.A,S12,ADR-16,T51,M4,integration,,planned,,
-FR-10,FR-10.A,S12,ADR-16,PG-28,M4,integration,,planned,,
+FR-10,FR-10.A,S12,ADR-16,T51,M4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,A pending request blocked handover. Rejection enabled a new request. Replayed approval kept one release one full refund obligation and zero consumption.
+FR-10,FR-10.A,S12,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-10,FR-10.B,S12,ADR-16,T17,M4,integration,,planned,,
-FR-10,FR-10.B,S12,ADR-16,T52,M4,integration,,planned,,
-FR-10,FR-10.C,S12,ADR-16,E01,M4,e2e,,planned,,
-FR-10,FR-10.C,S12,ADR-16,PG-28,M4,integration,,planned,,
+FR-10,FR-10.B,S12,ADR-16,T52,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+FR-10,FR-10.C,S12,ADR-16,E01,M4,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+FR-10,FR-10.C,S12,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-10,FR-10.D,S12,ADR-16,T17,M4,integration,,planned,,
-FR-10,FR-10.D,S12,ADR-16,T52,M4,integration,,planned,,
+FR-10,FR-10.D,S12,ADR-16,T52,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-10,FR-10.E,S12,ADR-16,T20,M4,integration,,planned,,
-FR-10,FR-10.E,S12,ADR-16,T52,M4,integration,,planned,,
-FR-10,FR-10.E,S12,ADR-16,PG-16,M4,integration,,planned,,
+FR-10,FR-10.E,S12,ADR-16,T52,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+FR-10,FR-10.E,S12,ADR-16,PG-16,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-11,FR-11.A,S12,ADR-09,T29,M1–5,integration,,planned,,
 FR-11,FR-11.A,S12,ADR-09,E01,M1–5,e2e,,planned,,
 FR-11,FR-11.B,S12,ADR-09,T22,M1–5,integration,,planned,,
 FR-11,FR-11.B,S12,ADR-09,T57,M1–5,integration,,planned,,
 FR-11,FR-11.C,S12,ADR-09,T27,M1–5,integration,,planned,,
 FR-11,FR-11.C,S12,ADR-09,T29,M1–5,integration,,planned,,
-FR-11,FR-11.C,S12,ADR-09,T53,M1–5,integration,,planned,,
+FR-11,FR-11.C,S12,ADR-09,T53,M1–5,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-11,FR-11.D,S12,ADR-09,T24,M1–5,integration,,planned,,
-FR-11,FR-11.D,S12,ADR-09,T48,M1–5,integration,,planned,,
+FR-11,FR-11.D,S12,ADR-09,T48,M1–5,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-12,FR-12.A,S12,ADR-09,T26,M1–4,integration,,planned,,
 FR-12,FR-12.A,S12,ADR-09,T59,M1–4,integration,,planned,,
-FR-12,FR-12.A,S12,ADR-09,AX-10,M1–4,integration,,planned,,
+FR-12,FR-12.A,S12,ADR-09,AX-10,M1–4,integration,tests/integration/m3-order-placement/notification.mjs,passed,docs/evidence/m6.md,Actual worker under restricted role records one UNKNOWN after lost SMTP acknowledgement and duplicate outbox delivery.
 FR-12,FR-12.B,S12,ADR-09,T26,M1–4,integration,,planned,,
 FR-12,FR-12.B,S12,ADR-09,T59,M1–4,integration,,planned,,
 FR-12,FR-12.C,S12,ADR-09,T25,M1–4,integration,,planned,,
 FR-12,FR-12.C,S12,ADR-09,T59,M1–4,integration,,planned,,
-FR-12,FR-12.C,S12,ADR-09,AX-01,M1–4,integration,,planned,,
+FR-12,FR-12.C,S12,ADR-09,AX-01,M1–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Real sorted SKU locks deadlocked against a fixture blocker. Database rollback and serialization retry kept one original key and exact stock audit and outbox effects.
 FR-12,FR-12.D,S12,ADR-09,T33,M1–4,integration,,planned,,
 FR-12,FR-12.D,S12,ADR-09,T59,M1–4,integration,,planned,,
-FR-13,FR-13.A,S12,ADR-08,T34,M5,integration,,planned,,
-FR-13,FR-13.A,S12,ADR-08,T62,M5,integration,,planned,,
-FR-13,FR-13.B,S12,ADR-08,T35,M5,integration,,planned,,
-FR-13,FR-13.B,S12,ADR-08,T36,M5,integration,,planned,,
-FR-13,FR-13.B,S12,ADR-08,AX-05,M5,integration,,planned,,
-FR-13,FR-13.C,S12,ADR-08,T37,M5,integration,,planned,,
-FR-13,FR-13.C,S12,ADR-08,T40,M5,integration,,planned,,
-FR-13,FR-13.C,S12,ADR-08,T60,M5,integration,,planned,,
-FR-13,FR-13.D,S12,ADR-08,T38,M5,integration,,planned,,
-FR-13,FR-13.D,S12,ADR-08,T62,M5,integration,,planned,,
-FR-13,FR-13.D,S12,ADR-08,AX-06,M5,integration,,planned,,
-FR-13,FR-13.E,S12,ADR-08,T38,M5,integration,,planned,,
-FR-13,FR-13.E,S12,ADR-08,T62,M5,integration,,planned,,
-FR-13,FR-13.F,S12,ADR-08,T39,M5,integration,,planned,,
-FR-13,FR-13.F,S12,ADR-08,T62,M5,integration,,planned,,
-FR-13,FR-13.G,S12,ADR-08,T37,M5,integration,,planned,,
-FR-13,FR-13.G,S12,ADR-08,T40,M5,integration,,planned,,
-FR-13,FR-13.G,S12,ADR-08,T61,M5,integration,,planned,,
-FR-13,FR-13.H,S12,ADR-08,T46,M5,integration,,planned,,
-FR-13,FR-13.H,S12,ADR-08,AX-03,M5,integration,,planned,,
-FR-13,FR-13.I,S12,ADR-08,T41,M5,integration,,planned,,
-FR-13,FR-13.I,S12,ADR-08,T60,M5,integration,,planned,,
-FR-13,FR-13.I,S12,ADR-08,T62,M5,integration,,planned,,
-FR-14,FR-14.A,S12,ADR-08,T41,M5,integration,,planned,,
-FR-14,FR-14.A,S12,ADR-08,T60,M5,integration,,planned,,
-FR-14,FR-14.B,S12,ADR-08,T38,M5,integration,,planned,,
-FR-14,FR-14.B,S12,ADR-08,T61,M5,integration,,planned,,
-FR-14,FR-14.B,S12,ADR-08,AX-06,M5,integration,,planned,,
-FR-14,FR-14.C,S12,ADR-08,T43,M5,integration,,planned,,
-FR-14,FR-14.C,S12,ADR-08,T60,M5,integration,,planned,,
-FR-14,FR-14.D,S12,ADR-08,T42,M5,integration,,planned,,
-FR-14,FR-14.D,S12,ADR-08,T60,M5,integration,,planned,,
-FR-14,FR-14.E,S12,ADR-08,T44,M5,integration,,planned,,
-FR-14,FR-14.E,S12,ADR-08,T62,M5,integration,,planned,,
-FR-14,FR-14.F,S12,ADR-08,T23,M5,integration,,planned,,
-FR-14,FR-14.F,S12,ADR-08,T33,M5,integration,,planned,,
-FR-14,FR-14.F,S12,ADR-08,T61,M5,integration,,planned,,
-FR-14,FR-14.G,S12,ADR-08,T45,M5,integration,,planned,,
-FR-14,FR-14.G,S12,ADR-08,T60,M5,integration,,planned,,
+FR-13,FR-13.A,S12,ADR-08,T34,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,The initially empty analytics graph published its first consistent cutoff with two placed orders one delivered order and one verified receipt.
+FR-13,FR-13.A,S12,ADR-08,T62,M5,integration,tests/e2e/aspire-core.mjs,passed,docs/evidence/m6.md,"Persistent Full acceptance verified the initial source publication; independent candidate tests rejected malformed FK, amount, and duplicate receipt inputs."
+FR-13,FR-13.B,S12,ADR-08,T35,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+FR-13,FR-13.B,S12,ADR-08,T36,M5,integration,tests/spikes/oltp/sp02/journal.mjs,passed,docs/evidence/m6.md,"Pinned PostgreSQL journal fixture covered equal timestamps, commit ordering, late updates, tombstones, and repeatable rebuilds."
+FR-13,FR-13.B,S12,ADR-08,AX-05,M5,integration,tests/spikes/oltp/sp02/journal.mjs,passed,docs/evidence/m6.md,PostgreSQL ordered concurrent commits and retained changed old rows with equal timestamps. The persistent Full crash retained the served version.
+FR-13,FR-13.C,S12,ADR-08,T37,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,No-change replay preserves totals at the same revision. Crash candidate test verifies overlap is rejected.
+FR-13,FR-13.C,S12,ADR-08,T40,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+FR-13,FR-13.C,S12,ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
+FR-13,FR-13.D,S12,ADR-08,T38,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+FR-13,FR-13.D,S12,ADR-08,T62,M5,integration,tests/e2e/aspire-core.mjs,passed,docs/evidence/m6.md,"Persistent Full acceptance retained the prior publication on candidate failure, exposed stale state, and recovered without changing protected served values."
+FR-13,FR-13.D,S12,ADR-08,AX-06,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Real Dagster extraction could not reach the synthetic source and preserved the prior stale cutoff and amounts.
+FR-13,FR-13.E,S12,ADR-08,T38,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+FR-13,FR-13.E,S12,ADR-08,T62,M5,integration,tests/e2e/aspire-core.mjs,passed,docs/evidence/m6.md,"Run metadata and source cutoff were retained through candidate rejection and recovery in the persistent Full acceptance."
+FR-13,FR-13.F,S12,ADR-08,T39,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m6.md,"Pinned PostgreSQL/dbt candidates rejected missing foreign keys, invalid amounts, and duplicate receipts before publication."
+FR-13,FR-13.F,S12,ADR-08,T62,M5,integration,tests/e2e/aspire-core.mjs,passed,docs/evidence/m6.md,"Independent dbt candidates rejected invalid foreign keys, amounts, and duplicate receipts; rejected candidate left publication unchanged."
+FR-13,FR-13.G,S12,ADR-08,T37,M5,integration,tests/e2e/aspire-core.mjs,passed,docs/evidence/m6.md,"Persistent Full acceptance verified no-change replay and controlled backfill; candidate-process-loss fixture rejected overlapping backfill."
+FR-13,FR-13.G,S12,ADR-08,T40,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+FR-13,FR-13.G,S12,ADR-08,T61,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.
+FR-13,FR-13.H,S12,ADR-08,T46,M5,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
+FR-13,FR-13.H,S12,ADR-08,AX-03,M5,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Separate Redis and real BI outages preserved checkout and exact durable business state.
+FR-13,FR-13.I,S12,ADR-08,T41,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
+FR-13,FR-13.I,S12,ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
+FR-13,FR-13.I,S12,ADR-08,T62,M5,integration,tests/e2e/aspire-core.mjs,passed,docs/evidence/m6.md,"Persistent Full recovery and replay reconciled exact collected, refunded, and net cash; PG-26 independently reported zero differences."
+FR-14,FR-14.A,S12,ADR-08,T41,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
+FR-14,FR-14.A,S12,ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
+FR-14,FR-14.B,S12,ADR-08,T38,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+FR-14,FR-14.B,S12,ADR-08,T61,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.
+FR-14,FR-14.B,S12,ADR-08,AX-06,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Previous version and cutoff stayed visible after a source outage. Independent CSV observations each matched one version.
+FR-14,FR-14.C,S12,ADR-08,T43,M5,integration,tests/e2e/aspire-core.mjs,passed,docs/evidence/m6.md,"A real Admin moved and archived a delivered SKU; its original historical labels and delivered sales persisted through incremental publish, replay, and backfill."
+FR-14,FR-14.C,S12,ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
+FR-14,FR-14.D,S12,ADR-08,T42,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
+FR-14,FR-14.D,S12,ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
+FR-14,FR-14.E,S12,ADR-08,T44,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Carry the last known snapshot across an empty day without fabricating data before coverage.
+FR-14,FR-14.E,S12,ADR-08,T62,M5,integration,tests/e2e/aspire-core.mjs,passed,docs/evidence/m6.md,"Pre-first-cutoff inventory remained unavailable; the as-of report did not fabricate historical balances."
+FR-14,FR-14.F,S12,ADR-08,T23,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,M5 scope only: all five Analyst aggregate JSON bodies and CSV checked for private keys and fixture values; access and filter assertions verified.
+FR-14,FR-14.F,S12,ADR-08,T33,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,M5 scope only: aggregate and export responses checked for private fields and values; access and filter assertions verified.
+FR-14,FR-14.F,S12,ADR-08,T61,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.
+FR-14,FR-14.G,S12,ADR-08,T45,M5,integration,tests/integration/m5-live/report-ui.mjs,passed,docs/evidence/m5.md,M5 scope only: fixture D and D+1 zero denominators render N/A and the report shows a Vietnamese demo-data label.
+FR-14,FR-14.G,S12,ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
 FR-01,,"S06/SPEC-01,10,29,30",ADR-02,T01,M1,integration,,planned,,
 FR-01,,"S06/SPEC-01,10,29,30",ADR-02,T02,M1,integration,,planned,,
 FR-01,,"S06/SPEC-01,10,29,30",ADR-02,T22,M1,integration,,planned,,
 FR-01,,"S06/SPEC-01,10,29,30",ADR-02,T28,M1,integration,,planned,,
 FR-01,,"S06/SPEC-01,10,29,30",ADR-02,T57,M1,integration,,planned,,
 FR-01,,"S06/SPEC-01,10,29,30",ADR-02,T59,M1,integration,,planned,,
-FR-01,,"S06/SPEC-01,10,29,30",ADR-02,AX-04,M1,integration,,planned,,
+FR-01,,"S06/SPEC-01,10,29,30",ADR-02,AX-04,M1,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Real refresh race produced one rotation and reuse revoked the family. Concurrent demotion retained one Admin and immediate lock and reset revoked access.
 FR-02,,"S06/SPEC-01,14,29",ADR-02,T02,M1,integration,,planned,,
 FR-02,,"S06/SPEC-01,14,29",ADR-02,T03,M1,integration,,planned,,
-FR-02,,"S06/SPEC-01,14,29",ADR-02,T48,M1,integration,,planned,,
+FR-02,,"S06/SPEC-01,14,29",ADR-02,T48,M1,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-02,,"S06/SPEC-01,14,29",ADR-02,T56,M1,integration,,planned,,
 FR-02,,"S06/SPEC-01,14,29",ADR-02,T57,M1,integration,,planned,,
 FR-03,,"S06/SPEC-02,14,29",ADR-03,T03,M2,integration,,planned,,
 FR-03,,"S06/SPEC-02,14,29",ADR-03,T04,M2,integration,,planned,,
 FR-03,,"S06/SPEC-02,14,29",ADR-03,T30,M2,integration,,planned,,
 FR-03,,"S06/SPEC-02,14,29",ADR-03,T56,M2,integration,,planned,,
-FR-03,,"S06/SPEC-02,14,29",ADR-03,T58,M2,integration,,planned,,
+FR-03,,"S06/SPEC-02,14,29",ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-04,,"S06/SPEC-02,05,29",ADR-03,T04,M2,integration,,planned,,
 FR-04,,"S06/SPEC-02,05,29",ADR-03,T05,M2,integration,,planned,,
 FR-04,,"S06/SPEC-02,05,29",ADR-03,T56,M2,integration,,planned,,
-FR-04,,"S06/SPEC-02,05,29",ADR-03,T58,M2,integration,,planned,,
+FR-04,,"S06/SPEC-02,05,29",ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 FR-05,,"S06/SPEC-03,29",ADR-04,T06,M3,integration,,planned,,
 FR-05,,"S06/SPEC-03,29",ADR-04,T07,M3,integration,,planned,,
-FR-05,,"S06/SPEC-03,29",ADR-04,T47,M3,integration,,planned,,
-FR-05,,"S06/SPEC-03,29",ADR-04,T48,M3,integration,,planned,,
+FR-05,,"S06/SPEC-03,29",ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
+FR-05,,"S06/SPEC-03,29",ADR-04,T48,M3,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T07,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T08,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T09,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T10,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T31,M3–4,integration,,planned,,
 FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T32,M3–4,integration,,planned,,
-FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T47,M3–4,integration,,planned,,
-FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T48,M3–4,integration,,planned,,
-FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T49,M3–4,integration,,planned,,
-FR-06,,"S06/SPEC-04,15,28,29",ADR-04,PG-24,M3–4,integration,,planned,,
-FR-06,,"S06/SPEC-04,15,28,29",ADR-04,PG-27,M3–4,integration,,planned,,
+FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T47,M3–4,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
+FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T48,M3–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
+FR-06,,"S06/SPEC-04,15,28,29",ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
+FR-06,,"S06/SPEC-04,15,28,29",ADR-04,PG-24,M3–4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
+FR-06,,"S06/SPEC-04,15,28,29",ADR-04,PG-27,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
 FR-07,,"S06/SPEC-07,28",ADR-04,T09,M2–4,integration,,planned,,
 FR-07,,"S06/SPEC-07,28",ADR-04,T12,M2–4,integration,,planned,,
 FR-07,,"S06/SPEC-07,28",ADR-04,T17,M2–4,integration,,planned,,
 FR-07,,"S06/SPEC-07,28",ADR-04,T20,M2–4,integration,,planned,,
 FR-07,,"S06/SPEC-07,28",ADR-04,T21,M2–4,integration,,planned,,
-FR-07,,"S06/SPEC-07,28",ADR-04,T50,M2–4,integration,,planned,,
-FR-07,,"S06/SPEC-07,28",ADR-04,T52,M2–4,integration,,planned,,
+FR-07,,"S06/SPEC-07,28",ADR-04,T50,M2–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
+FR-07,,"S06/SPEC-07,28",ADR-04,T52,M2–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 FR-08,,"S06/SPEC-06,28",ADR-04,T02,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T10,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T11,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T12,M3–4,integration,,planned,,
 FR-08,,"S06/SPEC-06,28",ADR-04,T19,M3–4,integration,,planned,,
-FR-08,,"S06/SPEC-06,28",ADR-04,T50,M3–4,integration,,planned,,
-FR-08,,"S06/SPEC-06,28",ADR-04,T51,M3–4,integration,,planned,,
-FR-08,,"S06/SPEC-06,28",ADR-04,T52,M3–4,integration,,planned,,
-FR-08,,"S06/SPEC-06,28",ADR-04,PG-12,M3–4,integration,,planned,,
-FR-08,,"S06/SPEC-06,28",ADR-04,PG-13,M3–4,integration,,planned,,
-FR-08,,"S06/SPEC-06,28",ADR-04,PG-15,M3–4,integration,,planned,,
-FR-08,,"S06/SPEC-06,28",ADR-04,PG-16,M3–4,integration,,planned,,
-FR-08,,"S06/SPEC-06,28",ADR-04,PG-28,M3–4,integration,,planned,,
+FR-08,,"S06/SPEC-06,28",ADR-04,T50,M3–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
+FR-08,,"S06/SPEC-06,28",ADR-04,T51,M3–4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,A pending request blocked handover. Rejection enabled a new request. Replayed approval kept one release one full refund obligation and zero consumption.
+FR-08,,"S06/SPEC-06,28",ADR-04,T52,M3–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+FR-08,,"S06/SPEC-06,28",ADR-04,PG-12,M3–4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
+FR-08,,"S06/SPEC-06,28",ADR-04,PG-13,M3–4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
+FR-08,,"S06/SPEC-06,28",ADR-04,PG-15,M3–4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Packed prepaid order was cancelled before handover; one full refund obligation with one release and zero consumption.
+FR-08,,"S06/SPEC-06,28",ADR-04,PG-16,M3–4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+FR-08,,"S06/SPEC-06,28",ADR-04,PG-28,M3–4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T13,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T14,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T15,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T16,M4,integration,,planned,,
 FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T19,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T50,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T53,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T54,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T55,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-01,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-02,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-03,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-04,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-05,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-06,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-07,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-08,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-09,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-10,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-11,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-12,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-13,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-14,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-15,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-16,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-17,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-18,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-19,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-20,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-23,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-24,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-25,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-27,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-28,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-29,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-30,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-31,M4,integration,,planned,,
-FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-32,M4,integration,,planned,,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T50,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T53,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T54,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Concurrent approval and retry kept one active attempt. Authenticated recovery and repeated confirmation produced one full refund and definitive failure alone permitted retry.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,T55,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-03,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted decline retained original deadline and hold with zero receipts and a new attempt before expiry.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-04,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted cancel affected the attempt only and successfully allowed a new attempt with original deadline.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-05,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Actual pending provider transaction prevented a fresh attempt. Decline enabled retry and unverified provider success held the merchant unpaid.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-06,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Real provider transaction persisted before simulated response loss and held identical ref/key across query and retry.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-07,M4,integration,tests/integration/m4-live-reconcile/run.mjs,passed,docs/evidence/m6.md,The live worker query settles exactly once while callbacks are blocked and the browser redirect is unfollowed.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-08,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Parallel signed callbacks both returned 204 with one ingress receipt settlement and SENT notification and exact stock and reservation.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-09,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Actual dispatcher signed and delivered the original stale failure again after verified capture. Confirmed payment stock and refund snapshots stayed identical.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-10,M4,integration,tests/e2e/m4/hosted.mjs,passed,docs/evidence/m6.md,Chromium ignored success-like URL fields. Invalid signature returned 403 and emitted a redacted audit without changing money or stock.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-11,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Wrong currency and known mismatched order or attempt references were quarantined; verified wrong amount produced a single full refund with no settlement.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-12,M4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-14,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-15,M4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Packed prepaid order was cancelled before handover; one full refund obligation with one release and zero consumption.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-16,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-17,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,A real provider pending refund produced zero confirmations until verified query and then exactly one full ledger entry.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-18,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Provider commit preceded response loss and authenticated recovery reused the same reference before two valid signed deliveries.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-19,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Definitive failure produced zero confirmations; retry confirmed only the full remaining amount and a later retry was denied.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-20,M4,integration,tests/integration/m4-provider-refunds/run.mjs,passed,docs/evidence/m6.md,Partial over and foreign receipt inputs were rejected with no durable provider or merchant movement.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-23,M4,integration,tests/e2e/m6-pg23/run.mjs,passed,docs/evidence/m6.md,Webhook-only 503 preserved independent commerce. Native shared API restart kept the persisted event and ordinary retry settled once.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-24,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-25,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m6.md,Foreign Customer payment requests and ordinary hosted capability tester access were denied with no payment or stock change.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-27,M4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-30,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Distinct approval and retry keys contended on real order locks with one obligation and one full confirmation.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-31,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Scoped lookup returned the same immutable provider receipt. A contradictory signed claim was quarantined with one audit and unchanged money and stock.
+FR-09,,"S06/SPEC-08,22–27,28",ADR-16,PG-32,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Replay of mismatched capture produced one receipt and full refund while late capture after expiry/cancellation never occupied released stock again.
 FR-10,,"S06/SPEC-09,28",ADR-16,T11,M4,integration,,planned,,
 FR-10,,"S06/SPEC-09,28",ADR-16,T17,M4,integration,,planned,,
 FR-10,,"S06/SPEC-09,28",ADR-16,T19,M4,integration,,planned,,
 FR-10,,"S06/SPEC-09,28",ADR-16,T20,M4,integration,,planned,,
-FR-10,,"S06/SPEC-09,28",ADR-16,T51,M4,integration,,planned,,
-FR-10,,"S06/SPEC-09,28",ADR-16,T52,M4,integration,,planned,,
-FR-10,,"S06/SPEC-09,28",ADR-16,PG-28,M4,integration,,planned,,
+FR-10,,"S06/SPEC-09,28",ADR-16,T51,M4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,A pending request blocked handover. Rejection enabled a new request. Replayed approval kept one release one full refund obligation and zero consumption.
+FR-10,,"S06/SPEC-09,28",ADR-16,T52,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+FR-10,,"S06/SPEC-09,28",ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
 FR-11,,"S06/SPEC-11,30",ADR-09,T22,M1–5,integration,,planned,,
 FR-11,,"S06/SPEC-11,30",ADR-09,T24,M1–5,integration,,planned,,
 FR-11,,"S06/SPEC-11,30",ADR-09,T27,M1–5,integration,,planned,,
 FR-11,,"S06/SPEC-11,30",ADR-09,T29,M1–5,integration,,planned,,
-FR-11,,"S06/SPEC-11,30",ADR-09,T48,M1–5,integration,,planned,,
-FR-11,,"S06/SPEC-11,30",ADR-09,T53,M1–5,integration,,planned,,
+FR-11,,"S06/SPEC-11,30",ADR-09,T48,M1–5,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
+FR-11,,"S06/SPEC-11,30",ADR-09,T53,M1–5,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
 FR-11,,"S06/SPEC-11,30",ADR-09,T57,M1–5,integration,,planned,,
 FR-12,,"S06/SPEC-12,13,30",ADR-09,T25,M1–4,integration,,planned,,
 FR-12,,"S06/SPEC-12,13,30",ADR-09,T26,M1–4,integration,,planned,,
 FR-12,,"S06/SPEC-12,13,30",ADR-09,T59,M1–4,integration,,planned,,
-FR-12,,"S06/SPEC-12,13,30",ADR-09,AX-10,M1–4,integration,,planned,,
-FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T34,M5,integration,,planned,,
-FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T35,M5,integration,,planned,,
+FR-12,,"S06/SPEC-12,13,30",ADR-09,AX-10,M1–4,integration,tests/integration/m3-order-placement/notification.mjs,passed,docs/evidence/m6.md,Actual worker under restricted role records one UNKNOWN after lost SMTP acknowledgement and duplicate outbox delivery.
+FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T34,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,The initially empty analytics graph published its first consistent cutoff with two placed orders one delivered order and one verified receipt.
+FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T35,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T36,M5,integration,,planned,,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T37,M5,integration,,planned,,
-FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T38,M5,integration,,planned,,
+FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T38,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T39,M5,integration,,planned,,
-FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T40,M5,integration,,planned,,
-FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T46,M5,integration,,planned,,
-FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T60,M5,integration,,planned,,
-FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T61,M5,integration,,planned,,
+FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T40,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T46,M5,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
+FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
+FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T61,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.
 FR-13,,"S06/SPEC-17,18,26,31",ADR-08,T62,M5,integration,,planned,,
-FR-13,,"S06/SPEC-17,18,26,31",ADR-08,PG-26,M5,integration,,planned,,
-FR-14,,"S06/SPEC-19,20,31",ADR-08,T23,M5,integration,,planned,,
-FR-14,,"S06/SPEC-19,20,31",ADR-08,T33,M5,integration,,planned,,
-FR-14,,"S06/SPEC-19,20,31",ADR-08,T41,M5,integration,,planned,,
-FR-14,,"S06/SPEC-19,20,31",ADR-08,T42,M5,integration,,planned,,
+FR-13,,"S06/SPEC-17,18,26,31",ADR-08,PG-26,M5,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
+FR-14,,"S06/SPEC-19,20,31",ADR-08,T23,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,M5 scope only: all five Analyst aggregate JSON bodies and CSV checked for private keys and fixture values; access and filter assertions verified.
+FR-14,,"S06/SPEC-19,20,31",ADR-08,T33,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,M5 scope only: aggregate and export responses checked for private fields and values; access and filter assertions verified.
+FR-14,,"S06/SPEC-19,20,31",ADR-08,T41,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
+FR-14,,"S06/SPEC-19,20,31",ADR-08,T42,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T43,M5,integration,,planned,,
-FR-14,,"S06/SPEC-19,20,31",ADR-08,T44,M5,integration,,planned,,
-FR-14,,"S06/SPEC-19,20,31",ADR-08,T45,M5,integration,,planned,,
-FR-14,,"S06/SPEC-19,20,31",ADR-08,T60,M5,integration,,planned,,
-FR-14,,"S06/SPEC-19,20,31",ADR-08,T61,M5,integration,,planned,,
+FR-14,,"S06/SPEC-19,20,31",ADR-08,T44,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Persistent Full API and independent PostgreSQL S05 history fixture.
+FR-14,,"S06/SPEC-19,20,31",ADR-08,T45,M5,integration,tests/integration/m5-live/report-ui.mjs,passed,docs/evidence/m5.md,M5 scope only: fixture D and D+1 zero denominators render N/A and the report shows a Vietnamese demo-data label.
+FR-14,,"S06/SPEC-19,20,31",ADR-08,T60,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
+FR-14,,"S06/SPEC-19,20,31",ADR-08,T61,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.
 FR-14,,"S06/SPEC-19,20,31",ADR-08,T62,M5,integration,,planned,,
-FR-14,,"S06/SPEC-19,20,31",ADR-08,PG-26,M5,integration,,planned,,
-AT-01,,S06,,E01,M1–6,e2e,,planned,,
+FR-14,,"S06/SPEC-19,20,31",ADR-08,PG-26,M5,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
+AT-01,,S06,,E01,M1–6,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 AT-01,,S06,,T19,M1–6,integration,,planned,,
 AT-01,,S06,,T29,M1–6,integration,,planned,,
-AT-01,,S06,,T41,M1–6,integration,,planned,,
-AT-01,,S06,,PG-28,M1–6,integration,,planned,,
-AT-02,,S06,,E02,M4/M6,e2e,,planned,,
+AT-01,,S06,,T41,M1–6,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
+AT-01,,S06,,PG-28,M1–6,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
+AT-02,,S06,,E02,M4/M6,e2e,tests/integration/m4-commerce/run.mjs,passed,docs/evidence/m4.md,
 AT-02,,S06,,T14,M4/M6,integration,,planned,,
 AT-02,,S06,,T15,M4/M6,integration,,planned,,
-AT-02,,S06,,PG-01,M4/M6,integration,,planned,,
-AT-02,,S06,,PG-08,M4/M6,integration,,planned,,
-AT-02,,S06,,PG-09,M4/M6,integration,,planned,,
-AT-02,,S06,,PG-14,M4/M6,integration,,planned,,
-AT-02,,S06,,PG-17,M4/M6,integration,,planned,,
-AT-02,,S06,,PG-18,M4/M6,integration,,planned,,
-AT-02,,S06,,PG-19,M4/M6,integration,,planned,,
-AT-02,,S06,,PG-20,M4/M6,integration,,planned,,
-AT-03,,S06,,E03,M3,e2e,,planned,,
+AT-02,,S06,,PG-01,M4/M6,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
+AT-02,,S06,,PG-08,M4/M6,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Parallel signed callbacks both returned 204 with one ingress receipt settlement and SENT notification and exact stock and reservation.
+AT-02,,S06,,PG-09,M4/M6,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Actual dispatcher signed and delivered the original stale failure again after verified capture. Confirmed payment stock and refund snapshots stayed identical.
+AT-02,,S06,,PG-14,M4/M6,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+AT-02,,S06,,PG-17,M4/M6,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,A real provider pending refund produced zero confirmations until verified query and then exactly one full ledger entry.
+AT-02,,S06,,PG-18,M4/M6,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Provider commit preceded response loss and authenticated recovery reused the same reference before two valid signed deliveries.
+AT-02,,S06,,PG-19,M4/M6,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Definitive failure produced zero confirmations; retry confirmed only the full remaining amount and a later retry was denied.
+AT-02,,S06,,PG-20,M4/M6,integration,tests/integration/m4-provider-refunds/run.mjs,passed,docs/evidence/m6.md,Partial over and foreign receipt inputs were rejected with no durable provider or merchant movement.
+AT-03,,S06,,E03,M3,e2e,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m3.md,
 AT-03,,S06,,T08,M3,integration,,planned,,
 AT-03,,S06,,T09,M3,integration,,planned,,
-AT-04,,S06,,E03,M3/M4,e2e,,planned,,
+AT-04,,S06,,E03,M3/M4,e2e,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m3.md,
 AT-04,,S06,,T08,M3/M4,integration,,planned,,
 AT-04,,S06,,T10,M3/M4,integration,,planned,,
 AT-04,,S06,,T32,M3/M4,integration,,planned,,
-AT-04,,S06,,PG-24,M3/M4,integration,,planned,,
-AT-05,,S06,,E04,M4,e2e,,planned,,
+AT-04,,S06,,PG-24,M3/M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
+AT-05,,S06,,E04,M4,e2e,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m4.md,
 AT-05,,S06,,T12,M4,integration,,planned,,
 AT-05,,S06,,T13,M4,integration,,planned,,
-AT-05,,S06,,PG-12,M4,integration,,planned,,
-AT-05,,S06,,PG-13,M4,integration,,planned,,
+AT-05,,S06,,PG-12,M4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
+AT-05,,S06,,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
 AT-06,,S06,,T11,M4,integration,,planned,,
 AT-06,,S06,,T16,M4,integration,,planned,,
-AT-06,,S06,,PG-15,M4,integration,,planned,,
-AT-06,,S06,,PG-17,M4,integration,,planned,,
-AT-06,,S06,,PG-18,M4,integration,,planned,,
-AT-06,,S06,,PG-19,M4,integration,,planned,,
-AT-06,,S06,,PG-20,M4,integration,,planned,,
-AT-07,,S06,,E05,M4,e2e,,planned,,
+AT-06,,S06,,PG-15,M4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Packed prepaid order was cancelled before handover; one full refund obligation with one release and zero consumption.
+AT-06,,S06,,PG-17,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,A real provider pending refund produced zero confirmations until verified query and then exactly one full ledger entry.
+AT-06,,S06,,PG-18,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Provider commit preceded response loss and authenticated recovery reused the same reference before two valid signed deliveries.
+AT-06,,S06,,PG-19,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Definitive failure produced zero confirmations; retry confirmed only the full remaining amount and a later retry was denied.
+AT-06,,S06,,PG-20,M4,integration,tests/integration/m4-provider-refunds/run.mjs,passed,docs/evidence/m6.md,Partial over and foreign receipt inputs were rejected with no durable provider or merchant movement.
+AT-07,,S06,,E05,M4,e2e,tests/e2e/m4/returns.mjs,passed,docs/evidence/m6.md,Desktop Admin exercised failed delivery retry inspected split return and one verified full refund.
 AT-07,,S06,,T17,M4,integration,,planned,,
 AT-07,,S06,,T20,M4,integration,,planned,,
-AT-07,,S06,,PG-16,M4,integration,,planned,,
+AT-07,,S06,,PG-16,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
 AT-08,,S06,,T01,M1–5,integration,,planned,,
 AT-08,,S06,,T02,M1–5,integration,,planned,,
 AT-08,,S06,,T22,M1–5,integration,,planned,,
 AT-08,,S06,,T23,M1–5,integration,,planned,,
 AT-08,,S06,,T28,M1–5,integration,,planned,,
 AT-08,,S06,,T33,M1–5,integration,,planned,,
-AT-08,,S06,,PG-25,M1–5,integration,,planned,,
+AT-08,,S06,,PG-25,M1–5,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m6.md,Foreign Customer payment requests and ordinary hosted capability tester access were denied with no payment or stock change.
 AT-09,,S06,,T03,M2–5,integration,,planned,,
 AT-09,,S06,,T07,M2–5,integration,,planned,,
 AT-09,,S06,,T24,M2–5,integration,,planned,,
 AT-09,,S06,,T43,M2–5,integration,,planned,,
-AT-10,,S06,,T41,M5,integration,,planned,,
-AT-10,,S06,,T42,M5,integration,,planned,,
-AT-10,,S06,,PG-26,M5,integration,,planned,,
-AT-11,,S06,,E06,M5,e2e,,planned,,
-AT-11,,S06,,T34,M5,integration,,planned,,
-AT-11,,S06,,T35,M5,integration,,planned,,
+AT-10,,S06,,T41,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
+AT-10,,S06,,T42,M5,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
+AT-10,,S06,,PG-26,M5,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
+AT-11,,S06,,E06,M5,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+AT-11,,S06,,T34,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,The initially empty analytics graph published its first consistent cutoff with two placed orders one delivered order and one verified receipt.
+AT-11,,S06,,T35,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 AT-11,,S06,,T36,M5,integration,,planned,,
-AT-11,,S06,,T37,M5,integration,,planned,,
-AT-11,,S06,,T38,M5,integration,,planned,,
+AT-11,,S06,,T37,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Exact duplicate-free replay and overlapping backfill exclusion.
+AT-11,,S06,,T38,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 AT-11,,S06,,T39,M5,integration,,planned,,
-AT-11,,S06,,T40,M5,integration,,planned,,
-AT-11,,S06,,T46,M5,integration,,planned,,
-AT-11,,S06,,PG-26,M5,integration,,planned,,
+AT-11,,S06,,T40,M5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+AT-11,,S06,,T46,M5,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
+AT-11,,S06,,PG-26,M5,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
 AT-12,,S06,,T26,M4–5,integration,,planned,,
-AT-12,,S06,,T38,M4–5,integration,,planned,,
-AT-12,,S06,,T46,M4–5,integration,,planned,,
-AT-12,,S06,,PG-23,M4–5,integration,,planned,,
-AT-13,,S06,,NFR-04,M6,manual,,planned,,
+AT-12,,S06,,T38,M4–5,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+AT-12,,S06,,T46,M4–5,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
+AT-12,,S06,,PG-23,M4–5,integration,tests/e2e/m6-pg23/run.mjs,passed,docs/evidence/m6.md,Webhook-only 503 preserved independent commerce. Native shared API restart kept the persisted event and ordinary retry settled once.
+AT-13,,S06,,NFR-04,M6,integration,tests/integration/aspire-recovery/run.mjs,planned,docs/evidence/m6.md,Coordinated physical fixture recovery and independent rollback passed; pilot scheduled backup and retention and pilot RPO/RTO acceptance remain open. See docs/evidence/m6-retention.md.
 AT-13,,S06,,NFR-08,M6,manual,,planned,,
 AT-13,,S06,,NFR-10,M6,manual,,planned,,
-AT-14,,S06,,NFR-05,M6,manual,,planned,,
+AT-14,,S06,,NFR-05,M6,e2e,tests/e2e/m3/cart.mjs,passed,docs/tasks/m6-accessibility.md,
 AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06/S12,,T01,M1–6,integration,,planned,,
 ,,S06/S12,,T02,M1–6,integration,,planned,,
@@ -456,88 +456,88 @@ AT-14,,S06,,NFR-09,M6,manual,,planned,,
 ,,S06/S12,,T31,M1–6,integration,,planned,,
 ,,S06/S12,,T32,M1–6,integration,,planned,,
 ,,S06/S12,,T33,M1–6,integration,,planned,,
-,,S06/S12,,T34,M1–6,integration,,planned,,
-,,S06/S12,,T35,M1–6,integration,,planned,,
+,,S06/S12,,T34,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,The initially empty analytics graph published its first consistent cutoff with two placed orders one delivered order and one verified receipt.
+,,S06/S12,,T35,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 ,,S06/S12,,T36,M1–6,integration,,planned,,
-,,S06/S12,,T37,M1–6,integration,,planned,,
-,,S06/S12,,T38,M1–6,integration,,planned,,
+,,S06/S12,,T37,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Same-revision replay preserved all aggregates. A second actual pipeline was refused while the first held its publication lease.
+,,S06/S12,,T38,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
 ,,S06/S12,,T39,M1–6,integration,,planned,,
-,,S06/S12,,T40,M1–6,integration,,planned,,
-,,S06/S12,,T41,M1–6,integration,,planned,,
-,,S06/S12,,T42,M1–6,integration,,planned,,
+,,S06/S12,,T40,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+,,S06/S12,,T41,M1–6,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
+,,S06/S12,,T42,M1–6,integration,data/dbt/tests/integration/s05_fixture.py,passed,docs/evidence/m5.md,
 ,,S06/S12,,T43,M1–6,integration,,planned,,
-,,S06/S12,,T44,M1–6,integration,,planned,,
+,,S06/S12,,T44,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Pre-cutoff no-data and unchanged snapshot selection on persistent Full. Different later balances and same-revision recapture preserved the old balances in S05.
 ,,S06/S12,,T45,M1–6,integration,,planned,,
-,,S06/S12,,T46,M1–6,integration,,planned,,
-,,S06/S12,,T47,M1–6,integration,,planned,,
-,,S06/S12,,T48,M1–6,integration,,planned,,
-,,S06/S12,,T49,M1–6,integration,,planned,,
-,,S06/S12,,T50,M1–6,integration,,planned,,
-,,S06/S12,,T51,M1–6,integration,,planned,,
-,,S06/S12,,T52,M1–6,integration,,planned,,
-,,S06/S12,,T53,M1–6,integration,,planned,,
-,,S06/S12,,T54,M1–6,integration,,planned,,
-,,S06/S12,,T55,M1–6,integration,,planned,,
-,,S06/S12,,T56,M1–6,integration,,planned,,
-,,S06/S12,,T57,M1–6,integration,,planned,,
-,,S06/S12,,T58,M1–6,integration,,planned,,
+,,S06/S12,,T46,M1–6,integration,tests/integration/m5-live/outage.mjs,passed,docs/evidence/m6.md,Catalog order signed capture and paid fulfillment completed while the owned BI database was paused. Dagster published successfully on resume.
+,,S06/S12,,T47,M1–6,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
+,,S06/S12,,T48,M1–6,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
+,,S06/S12,,T49,M1–6,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
+,,S06/S12,,T50,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual expiry and cancellation lock races with durable ingress and terminal stock/refund invariants.
+,,S06/S12,,T51,M1–6,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,A pending request blocked handover. Rejection enabled a new request. Replayed approval kept one release one full refund obligation and zero consumption.
+,,S06/S12,,T52,M1–6,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+,,S06/S12,,T53,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Invalid evidence was quarantined. Duplicate or contradictory receipt added no money and distinct verified mismatch produced exactly one full refund obligation.
+,,S06/S12,,T54,M1–6,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Concurrent approval and retry kept one active attempt. Authenticated recovery and repeated confirmation produced one full refund and definitive failure alone permitted retry.
+,,S06/S12,,T55,M1–6,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.
+,,S06/S12,,T56,M1–6,integration,tests/integration/m2-skus/run.mjs,planned,docs/evidence/m6.md,All three catalog boundary runners and positive-fee checkout passed. Other S10 field groups remain separately scoped.
+,,S06/S12,,T57,M1–6,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Pinned PostgreSQL role union expiry and inaccessible cancellation with separate foreign address and cart reset revoked sessions last Admin and scenario token cases.
+,,S06/S12,,T58,M1–6,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
 ,,S06/S12,,T59,M1–6,integration,,planned,,
-,,S06/S12,,T60,M1–6,integration,,planned,,
-,,S06/S12,,T61,M1–6,integration,,planned,,
-,,S06/S12,,T62,M1–6,integration,,planned,,
-,,S06,,E01,M6,e2e,,planned,,
-,,S06,,E02,M6,e2e,,planned,,
-,,S06,,E03,M6,e2e,,planned,,
-,,S06,,E04,M6,e2e,,planned,,
-,,S06,,E05,M6,e2e,,planned,,
-,,S06,,E06,M6,e2e,,planned,,
-,,S08,ADR-16,PG-01,M4,integration,,planned,,
-,,S08,ADR-16,PG-02,M4,integration,,planned,,
-,,S08,ADR-16,PG-03,M4,integration,,planned,,
-,,S08,ADR-16,PG-04,M4,integration,,planned,,
-,,S08,ADR-16,PG-05,M4,integration,,planned,,
-,,S08,ADR-16,PG-06,M4,integration,,planned,,
-,,S08,ADR-16,PG-07,M4,integration,,planned,,
-,,S08,ADR-16,PG-08,M4,integration,,planned,,
-,,S08,ADR-16,PG-09,M4,integration,,planned,,
-,,S08,ADR-16,PG-10,M4,integration,,planned,,
-,,S08,ADR-16,PG-11,M4,integration,,planned,,
-,,S08,ADR-16,PG-12,M4,integration,,planned,,
-,,S08,ADR-16,PG-13,M4,integration,,planned,,
-,,S08,ADR-16,PG-14,M4,integration,,planned,,
-,,S08,ADR-16,PG-15,M4,integration,,planned,,
-,,S08,ADR-16,PG-16,M4,integration,,planned,,
-,,S08,ADR-16,PG-17,M4,integration,,planned,,
-,,S08,ADR-16,PG-18,M4,integration,,planned,,
-,,S08,ADR-16,PG-19,M4,integration,,planned,,
-,,S08,ADR-16,PG-20,M4,integration,,planned,,
+,,S06/S12,,T60,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,A real moved and archived SKU retained original attribution across publish replay and backfill. The independent Vietnam date money and timestamp tie fixtures matched.
+,,S06/S12,,T61,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Analyst and Admin shared exact CSV. Customer DataOperator and revoked sessions were denied. CSV remained pinned to one publication during recovery.
+,,S06/S12,,T62,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Isolated dbt also rejected malformed FK and amount. Persistent Full rejected a duplicate candidate and overlap and retained the previous stale publication. Recovery replay backfill and historical snapshots reconciled exactly.
+,,S06,,E01,M6,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+,,S06,,E02,M6,e2e,tests/integration/m4-commerce/run.mjs,passed,docs/evidence/m4.md,
+,,S06,,E03,M6,e2e,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m3.md,
+,,S06,,E04,M6,e2e,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m4.md,
+,,S06,,E05,M6,e2e,tests/e2e/m4/returns.mjs,passed,docs/evidence/m6.md,Desktop Admin exercised failed delivery retry inspected split return and one verified full refund.
+,,S06,,E06,M6,e2e,tests/integration/m5-live/run.mjs,passed,docs/evidence/m5.md,
+,,S08,ADR-16,PG-01,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Signed webhook settled once before the Chromium Storefront followed hosted return and both histories matched.
+,,S08,ADR-16,PG-02,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Chromium followed hosted return while unpaid and verifying then signed webhook settled once with identical provider refs.
+,,S08,ADR-16,PG-03,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted decline retained original deadline and hold with zero receipts and a new attempt before expiry.
+,,S08,ADR-16,PG-04,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Hosted cancel affected the attempt only and successfully allowed a new attempt with original deadline.
+,,S08,ADR-16,PG-05,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Actual pending provider transaction prevented a fresh attempt. Decline enabled retry and unverified provider success held the merchant unpaid.
+,,S08,ADR-16,PG-06,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Real provider transaction persisted before simulated response loss and held identical ref/key across query and retry.
+,,S08,ADR-16,PG-07,M4,integration,tests/integration/m4-live-reconcile/run.mjs,passed,docs/evidence/m6.md,The live worker query settles exactly once while callbacks are blocked and the browser redirect is unfollowed.
+,,S08,ADR-16,PG-08,M4,integration,tests/e2e/m4/ordering.mjs,passed,docs/evidence/m6.md,Parallel signed callbacks both returned 204 with one ingress receipt settlement and SENT notification and exact stock and reservation.
+,,S08,ADR-16,PG-09,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Actual dispatcher signed and delivered the original stale failure again after verified capture. Confirmed payment stock and refund snapshots stayed identical.
+,,S08,ADR-16,PG-10,M4,integration,tests/e2e/m4/hosted.mjs,passed,docs/evidence/m6.md,Chromium ignored success-like URL fields. Invalid signature returned 403 and emitted a redacted audit without changing money or stock.
+,,S08,ADR-16,PG-11,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Wrong currency and known mismatched order or attempt references were quarantined; verified wrong amount produced a single full refund with no settlement.
+,,S08,ADR-16,PG-12,M4,integration,tests/integration/m4-live-expiry/run.mjs,passed,docs/evidence/m6.md,Actual 15-minute expiry with one stock release and explicit denial of handover without consumption.
+,,S08,ADR-16,PG-13,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Live expiry and cancellation plus actual commit across the deadline and exact equality classification.
+,,S08,ADR-16,PG-14,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+,,S08,ADR-16,PG-15,M4,integration,tests/integration/m4-paid-cancellation/run.mjs,passed,docs/evidence/m6.md,Packed prepaid order was cancelled before handover; one full refund obligation with one release and zero consumption.
+,,S08,ADR-16,PG-16,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m4.md,
+,,S08,ADR-16,PG-17,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,A real provider pending refund produced zero confirmations until verified query and then exactly one full ledger entry.
+,,S08,ADR-16,PG-18,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Provider commit preceded response loss and authenticated recovery reused the same reference before two valid signed deliveries.
+,,S08,ADR-16,PG-19,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Definitive failure produced zero confirmations; retry confirmed only the full remaining amount and a later retry was denied.
+,,S08,ADR-16,PG-20,M4,integration,tests/integration/m4-provider-refunds/run.mjs,passed,docs/evidence/m6.md,Partial over and foreign receipt inputs were rejected with no durable provider or merchant movement.
 ,,S08,ADR-16,PG-21,M4,integration,,retired,,Superseded by CR-001
 ,,S08,ADR-16,PG-22,M4,integration,,retired,,Superseded by CR-001
-,,S08,ADR-16,PG-23,M4,integration,,planned,,
-,,S08,ADR-16,PG-24,M4,integration,,planned,,
-,,S08,ADR-16,PG-25,M4,integration,,planned,,
-,,S08,ADR-16,PG-26,M4,integration,,planned,,
-,,S08,ADR-16,PG-27,M4,integration,,planned,,
-,,S08,ADR-16,PG-28,M4,integration,,planned,,
-,,S08,ADR-16,PG-29,M4,integration,,planned,,
-,,S08,ADR-16,PG-30,M4,integration,,planned,,
-,,S08,ADR-16,PG-31,M4,integration,,planned,,
-,,S08,ADR-16,PG-32,M4,integration,,planned,,
-,,A07,,AX-01,M1–6,integration,,planned,,
-,,A07,,AX-02,M1–6,integration,,planned,,
-,,A07,,AX-03,M1–6,integration,,planned,,
-,,A07,,AX-04,M1–6,integration,,planned,,
-,,A07,,AX-05,M1–6,integration,,planned,,
-,,A07,,AX-06,M1–6,integration,,planned,,
-,,A07,,AX-07,M1–6,integration,,planned,,
-,,A07,,AX-08,M1–6,integration,,planned,,
-,,A07,,AX-09,M1–6,integration,,planned,,
-,,A07,,AX-10,M1–6,integration,,planned,,
+,,S08,ADR-16,PG-23,M4,integration,tests/e2e/m6-pg23/run.mjs,passed,docs/evidence/m6.md,Webhook-only 503 preserved independent commerce. Native shared API restart kept the persisted event and ordinary retry settled once.
+,,S08,ADR-16,PG-24,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
+,,S08,ADR-16,PG-25,M4,integration,tests/integration/m4-live-exceptions/run.mjs,passed,docs/evidence/m6.md,Foreign Customer payment requests and ordinary hosted capability tester access were denied with no payment or stock change.
+,,S08,ADR-16,PG-26,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Distinct confirmed receipts and one full excess refund reconciled exactly across two actual Dagster dbt runs at the same source revision.
+,,S08,ADR-16,PG-27,M4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total and COD were rejected before creating an order reservation stock movement attempt receipt or provider transaction.
+,,S08,ADR-16,PG-28,M4,integration,tests/integration/m4-fulfillment/run.mjs,passed,docs/evidence/m6.md,All unpaid transitions returned 409 with no ledger or stock effects and verified prepayment completed normal delivery.
+,,S08,ADR-16,PG-29,M4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m4.md,
+,,S08,ADR-16,PG-30,M4,integration,tests/integration/m4-refunds/run.mjs,passed,docs/evidence/m6.md,Distinct approval and retry keys contended on real order locks with one obligation and one full confirmation.
+,,S08,ADR-16,PG-31,M4,integration,tests/e2e/m6-pg26/run.mjs,passed,docs/evidence/m6.md,Scoped lookup returned the same immutable provider receipt. A contradictory signed claim was quarantined with one audit and unchanged money and stock.
+,,S08,ADR-16,PG-32,M4,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Replay of mismatched capture produced one receipt and full refund while late capture after expiry/cancellation never occupied released stock again.
+,,A07,,AX-01,M1–6,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Real sorted SKU locks deadlocked against a fixture blocker. Database rollback and serialization retry kept one original key and exact stock audit and outbox effects.
+,,A07,,AX-02,M1–6,integration,tests/integration/m4-capture/run.mjs,passed,docs/evidence/m6.md,Actual commit boundary and expiry race plus process restart and fail-closed handling of a missing timestamp.
+,,A07,,AX-03,M1–6,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,An order committed while Redis was down. PostgreSQL fallback and real BullMQ recovery shared one notification and left order audit and stock unchanged.
+,,A07,,AX-04,M1–6,integration,tests/integration/m1-identity/run.mjs,passed,docs/evidence/m6.md,Real refresh race produced one rotation and reuse revoked the family. Concurrent demotion retained one Admin and immediate lock and reset revoked access.
+,,A07,,AX-05,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Actual source revision committed in a candidate before process exit and did not advance the served BI. Overlap blocked. SP-02 verified equal timestamps and concurrent revision order.
+,,A07,,AX-06,M1–6,integration,tests/integration/m5-live/run.mjs,passed,docs/evidence/m6.md,Atomic PostgreSQL multi-view switch and exact CSV pin. Persistent Full retained stale version during unavailable source and rejected SKU filters for Orders JSON and CSV.
+,,A07,,AX-07,M1–6,integration,tests/integration/m4-provider-dispatch/run.mjs,passed,docs/evidence/m6.md,Verifier covered key rotation and skew. Mounted callback and live jobs covered lost response scoped identities and outage without a separate gateway.
+,,A07,,AX-08,M1–6,integration,tests/integration/aspire-recovery/run.mjs,planned,docs/evidence/m6.md,Standard persistent fixture restored the signed pending event and image and reconciled exact cash with independent rollback. Scheduled pilot archive and timed pilot acceptance remain open; see docs/evidence/m6-retention.md.
+,,A07,,AX-09,M1–6,integration,tests/integration/merchant-db/run.mjs,planned,docs/evidence/m6-retention.md,Migration and virtual retention fixtures and an isolated one-shot pilot archive and independent restore are documented. Seven-day live operation across restarts and 30-day diagnostic purge remain open.
+,,A07,,AX-10,M1–6,integration,tests/integration/m3-order-placement/notification.mjs,passed,docs/evidence/m6.md,Actual worker under restricted role records one UNKNOWN after lost SMTP acknowledgement and duplicate outbox delivery.
 NFR-01,,S06,,NFR-01,M6,manual,,planned,,
 NFR-02,,S06,,NFR-02,M6,manual,,planned,,
-NFR-03,,S06,,NFR-03,M6,manual,,planned,,
-NFR-04,,S06,,NFR-04,M6,manual,,planned,,
-NFR-05,,S06,,NFR-05,M6,manual,,planned,,
+NFR-03,,S06,,NFR-03,M6,integration,tests/integration/m6-load/full.mjs,passed,docs/evidence/m6-load-persistent.json,"Standard persistent Full met load thresholds: 10k SKUs/Customers and 100k starting orders; 30 users for 900s; 185777 selected/185727 completed, 20 HTTP 5xx and 30 deadline cancellations, 0.010767% internal error rate, zero correctness/reconciliation errors, 154.0133 ms server read p95, 203.1268 ms order-creation p95, overlapping Dagster and matching 118564-order publication. Does not establish clean-checkout setup."
+NFR-04,,S06,,NFR-04,M6,integration,tests/integration/aspire-recovery/run.mjs,planned,docs/evidence/m6.md,Standard persistent fixture RTO 167.866 seconds and RPO upper bound 69.744 seconds with independent rollback. Pilot scheduled backup and retention and measured pilot RPO/RTO remain open; see docs/evidence/m6-retention.md.
+NFR-05,,S06,,NFR-05,M6,e2e,tests/e2e/m3/cart.mjs,passed,docs/tasks/m6-accessibility.md,
 NFR-06,,S06,,NFR-06,M6,manual,,planned,,
 NFR-07,,S06,,NFR-07,M6,manual,,planned,,
 NFR-08,,S06,,NFR-08,M6,manual,,planned,,

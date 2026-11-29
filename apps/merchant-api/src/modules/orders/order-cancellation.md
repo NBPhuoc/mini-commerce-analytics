@@ -1,0 +1,9 @@
+# Paid cancellation integration (#15)
+
+`OrderLifecycleModule` extends the existing owned and Admin cancellation routes to settled orders awaiting confirmation. It retains the unpaid deadline and unclassified-ingress guard. Paid cancellation leaves the payment obligation SETTLED, freezes any pre-handover shipment, releases active reservations and creates a REQUIRED full refund obligation; it does not approve or execute refunds.
+
+Customer `POST /api/v1/orders/:orderId/cancellation-requests` and Admin `POST /api/v1/admin/orders/:orderId/cancellation-requests/:requestId/approve|reject` accept an `Idempotency-Key` UUID and `{ "expectedVersion": "<order version>", "reason": "..." }`. Responses contain the request `id`, `orderId`, decision `status`, and resulting `orderVersion`. The order version advances on request and rejection so request events have distinct aggregate versions. The existing fulfillment order lock and pending-request guard serialize handover. Decisions and releases are audited and outboxed in the transaction; only confirmed refunds enter the refund journal projection.
+
+Admin `GET /api/v1/admin/orders/cancellation-requests/pending` lists pending request IDs, order versions and restricted reasons for the decision queue.
+
+These request routes and response shapes need integration-owner review and shared contract, proxy, UI and notification-consumer composition. Free-text reasons are retained in the restricted request and audit tables, not events. Cancellation requests use the same order lifecycle module; no AppModule change is required here. The existing outbox schema permits no cancellation-request ID payload, so consumers must resolve requests through authorized operational reads. The public contract does not yet specify cancellation request routes; integration must add those interfaces without weakening ownership or role checks.

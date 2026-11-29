@@ -1,4 +1,0 @@
-# Historical false positive on an environment-property reference, with no literal credential.
-8864fca74a227d7e434cbe8a483b9b678e82aa6a:infra/object-storage/s3.mjs:generic-api-key:18
-# Historical false positive on the publisher password variable reference, generated at runtime.
-a2f4acd8c1f363587590c90a8528a39271573faa:tests/spikes/analytics/sp05/run.mjs:generic-api-key:231

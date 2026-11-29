@@ -8,6 +8,27 @@
       "when": 1764115200000,
       "tag": "0000_g3_04b_marker",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1764201600000,
+      "tag": "0001_m4_provider",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795753105007,
+      "tag": "0002_provider_traceparent",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795753105008,
+      "tag": "0003_session_traceparent",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,7 @@
+# M3 cart writer handoff
+
+`CartModule` owns guest and Customer cart reads and line writes. A storefront GET without a bearer acquires a guest cart, and the HttpOnly cookie stays on `/api/v1/cart`. Its 30-day absolute expiry matches the stored lease. An unknown or consumed digest on a subsequent guest GET gives the browser a new empty cart. A mutation never silently creates a cart or replaces a cookie. An expired or invalid bearer never falls back to guest access.
+
+`CartService.customer` authenticates a Customer for merge. Within `transact` serialize the operation key first, call `lockCustomer`, lock catalog parents/SKUs in sorted order, then lock cart rows in UUID order. Lock the owned cart before resolving or writing lines. `freeSlot` uses the holes left by deletions. `updateProjection` bumps the already-locked cart version. `project` reads the safe cart given an authorized and locked `CartRow`. It includes `unresolvedMerges` for conflict recovery after reload. A stale cart returns `currentCart` in the 409 envelope.
+
+Merge owns consuming the guest and its original version under lock. Keep the existing guest cookie through any ambiguous merge response so the same proof and operation key can replay. The next unauthenticated GET can replace it. Explicit resolutions validate stock and price with the same catalog lock order. Checkout reads authoritative catalog and inventory again. Cart access and mutation never reserve stock.

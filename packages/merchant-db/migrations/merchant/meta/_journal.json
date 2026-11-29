@@ -15,6 +15,132 @@
       "when": 1764115201000,
       "tag": "0001_g3_04b_index",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795707409570,
+      "tag": "0002_m1_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795707872877,
+      "tag": "0003_m1_journal",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795707873877,
+      "tag": "0004_m2_catalog_inventory",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795710849798,
+      "tag": "0005_m2_operation_results",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795712753285,
+      "tag": "0006_m3_cart",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795713127402,
+      "tag": "0007_m3_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795713842153,
+      "tag": "0008_m3_merchant_outbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795714128549,
+      "tag": "0009_m4_settlement",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795714129550,
+      "tag": "0010_m4_refund_fulfillment",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795715453975,
+      "tag": "0011_m5_projection_labels",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795715942252,
+      "tag": "0012_m5_receipt_order_projection",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795724353000,
+      "tag": "0013_m6_order_list_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795724354000,
+      "tag": "0014_m6_order_traceparent",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795724355000,
+      "tag": "0015_m6_elt_trace_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795724356000,
+      "tag": "0016_pilot_diagnostics",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795724357000,
+      "tag": "0017_pilot_diagnostic_event_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795724358000,
+      "tag": "0018_pilot_diagnostics_backlog",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795881810672,
+      "tag": "0019_m1_password_reset_delivery",
+      "breakpoints": true
     }
   ]
 }

@@ -11,11 +11,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY --from=uv /uv /uvx /usr/local/bin/
 WORKDIR /workspace/data
 COPY data/pyproject.toml data/uv.lock ./
-COPY data/elt/ ./elt/
-COPY infra/full/dagster-start.py /workspace/infra/full/dagster-start.py
-RUN uv sync --locked --no-dev --no-cache --package mec-elt \
+COPY data/elt/pyproject.toml ./elt/pyproject.toml
+RUN uv sync --locked --no-dev --no-cache --package mec-elt --no-install-workspace \
     && useradd --uid 10001 --create-home dagster
 
+COPY data/elt/src/ ./elt/src/
+COPY data/dbt/dbt_project.yml ./dbt/dbt_project.yml
+COPY data/dbt/models/ ./dbt/models/
+COPY data/dbt/tests/*.sql ./dbt/tests/
+COPY infra/full/dagster-start.py /workspace/infra/full/dagster-start.py
 USER dagster
 EXPOSE 4000 3000
 ENTRYPOINT ["python", "/workspace/infra/full/dagster-start.py"]

@@ -40,8 +40,15 @@ for (let index = 1; index <= 14; index++) {
 }
 for (const row of rows) {
   assert.equal(row.length, 11);
-  assert.equal(row[8] === 'retired', retired.has(row[4]), row[4]);
-  if (row[8] === 'pass')
-    assert(row[9] && read(row[9]).length, `Missing evidence for ${row[4]}`);
+  const [, , , , testId, , , path, status, evidence] = row;
+  assert(
+    ['planned', 'retired', 'pass', 'passed', 'failed'].includes(status),
+    `Unknown status for ${testId}`,
+  );
+  assert.equal(status === 'retired', retired.has(testId), testId);
+  if (status === 'pass' || status === 'passed' || status === 'failed') {
+    assert(path && read(path).length, `Missing test path for ${testId}`);
+    assert(evidence && read(evidence).length, `Missing evidence for ${testId}`);
+  }
 }
 console.log(`Verified ${rows.length} traceability mappings.`);

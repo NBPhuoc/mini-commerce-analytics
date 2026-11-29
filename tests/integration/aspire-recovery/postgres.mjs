@@ -79,6 +79,24 @@ export async function seedPostgres(ctx, marker) {
   );
 }
 
+export async function seedPilotMetadataPostgres(ctx, marker) {
+  const name = table(marker);
+  const db = await databases(ctx);
+  for (const key of ['dagster', 'metabase']) {
+    await sql(
+      ctx,
+      ...db[key],
+      `
+      BEGIN;
+      CREATE TABLE public.${name} (marker text PRIMARY KEY);
+      INSERT INTO public.${name} VALUES ('${marker}');
+      REVOKE ALL ON public.${name} FROM PUBLIC;
+      COMMIT;
+    `,
+    );
+  }
+}
+
 export async function backupPostgres(ctx) {
   const db = await databases(ctx);
   const files = {};
@@ -93,6 +111,9 @@ export async function backupPostgres(ctx) {
         '-Fc',
         '-d',
         database,
+        ...(key === 'oltp'
+          ? ['--exclude-table-data=merchant.pilot_diagnostics']
+          : []),
         ...(key === 'metabase'
           ? [
               // Login history references the session rows that are not portable.

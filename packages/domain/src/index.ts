@@ -1,2 +1,6 @@
-// Domain policies will be exported here as their owning milestones are implemented.
-export {};
+export {
+  canonicalSkuAttributes,
+  normalizeSkuCode,
+  parseUnitPriceVnd,
+} from './catalog/sku.js';
+export { adjustInventory } from './inventory/adjustment.js';

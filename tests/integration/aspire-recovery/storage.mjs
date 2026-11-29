@@ -1,7 +1,12 @@
-import { expect, request } from '../../../infra/object-storage/s3.mjs';
+import {
+  expect,
+  request,
+  signedUrl,
+} from '../../../infra/object-storage/s3.mjs';
 
 const bucket = 'mec-media';
 const markerPattern = /^[a-f0-9]{32}$/u;
+const MAX_PRODUCT_MEDIA_BYTES = 5 * 1024 * 1024;
 
 function objectPath(ctx, marker) {
   if (!markerPattern.test(marker))
@@ -106,6 +111,110 @@ export async function verifyStorage(ctx, marker, buffer) {
   if (!actual.equals(buffer))
     throw new Error('restored storage bytes differ from backup');
   await assertAnonymousDenied(ctx, path, 'restored storage');
+}
+function productMediaPath(ctx, media) {
+  if (
+    !media ||
+    typeof media.objectKey !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
+      media.productId,
+    ) ||
+    !media.objectKey.startsWith(media.productId + '/') ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
+      media.objectKey.slice(media.productId.length + 1),
+    ) ||
+    !['image/jpeg', 'image/png', 'image/webp'].includes(media.contentType) ||
+    !Number.isSafeInteger(media.sizeBytes) ||
+    media.sizeBytes <= 0 ||
+    media.sizeBytes > 5 * 1024 * 1024
+  )
+    throw new Error('invalid fixture product media metadata');
+  objectPath(ctx, '0'.repeat(32));
+  return `/${bucket}/${media.objectKey}`;
+}
+async function readProductMedia(response) {
+  const declared = response.headers.get('content-length');
+  if (
+    declared !== null &&
+    (!/^\d+$/u.test(declared) || Number(declared) > MAX_PRODUCT_MEDIA_BYTES)
+  ) {
+    await response.body?.cancel();
+    throw new Error('product media exceeds the fixture size limit');
+  }
+  if (!response.body) throw new Error('product media response has no body');
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_PRODUCT_MEDIA_BYTES) {
+        await reader.cancel();
+        throw new Error('product media exceeds the fixture size limit');
+      }
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks, size);
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  }
+}
+
+export async function backupProductMedia(ctx, media) {
+  const path = productMediaPath(ctx, media);
+  const response = await expect(
+    await request(ctx.s3, 'GET', path),
+    [200],
+    'product media backup get',
+  );
+  const bytes = await readProductMedia(response);
+  if (bytes.length !== media.sizeBytes)
+    throw new Error('product media source size differs from catalog metadata');
+  return { ...media, bytes };
+}
+
+export async function verifyFreshProductMedia(ctx, media) {
+  const path = productMediaPath(ctx, media);
+  await expect(
+    await request(ctx.s3, 'HEAD', path),
+    [404],
+    'product media absent after reset',
+  );
+  await assertAnonymousDenied(ctx, path, 'fresh product media');
+}
+
+export async function restoreProductMedia(ctx, media) {
+  const path = productMediaPath(ctx, media);
+  if (
+    !Buffer.isBuffer(media.bytes) ||
+    media.bytes.length !== media.sizeBytes ||
+    media.bytes.length > 5 * 1024 * 1024
+  )
+    throw new Error('product media archive bytes do not match metadata');
+  const signed = signedUrl(ctx.s3, 'PUT', path, {}, media.bytes);
+  const response = await fetch(signed.url, {
+    method: 'PUT',
+    headers: { ...signed.headers, 'content-type': media.contentType },
+    body: media.bytes,
+    redirect: 'error',
+  });
+  await expect(response, [200], 'product media restore put');
+}
+
+export async function verifyProductMediaStorage(ctx, media) {
+  const path = productMediaPath(ctx, media);
+  const response = await expect(
+    await request(ctx.s3, 'GET', path),
+    [200],
+    'restored product media get',
+  );
+  const bytes = await readProductMedia(response);
+  if (!bytes.equals(media.bytes))
+    throw new Error('restored product media bytes differ from archive');
+  await assertAnonymousDenied(ctx, path, 'restored product media');
 }
 
 export async function verifyOldStorageSecretDenied(ctx, marker, secret) {

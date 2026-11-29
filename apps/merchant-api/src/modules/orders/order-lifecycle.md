@@ -1,0 +1,11 @@
+# Order lifecycle integration (#14)
+
+Import `OrderLifecycleModule` alongside `OrderPlacementModule`; application composition remains with the integration owner. The module exposes owned and operational reads and unpaid cancellation. It requires merchant migrations 0007–0009. Its `OrderLifecycleService.expire(orderId, serviceAccountId)` is a trusted worker seam, not an HTTP endpoint; the caller must authenticate as the expiry service and supply a dedicated existing service account UUID for the mandatory stock movement actor. The audit and event identify `order-expiry` as the service. An inline deadline expiry initiated by cancellation records the authenticated initiating account on the stock movement and `order-expiry` in the audit/event. Both paths use the database clock and the same order lock as ingress writers.
+
+Cancellation and expiry refuse unclassified verified ingress with `PAYMENT_PENDING`; no key is persisted for this retryable condition. M4 must classify ingress under the order lock before retry. No pending or unknown payment attempt is treated as proof that no capture exists; a later capture must be recorded and classified by M4. This module does not implement payment classification, refund, fulfillment, scheduling or root composition.
+
+## Contract conflict for integration
+
+The public `Order` schema requires complete address and line snapshots on every list item but also declares `additionalProperties: false` and has no timeline. S03 requests minimized operational PII and S11 requires a safe timeline. This module preserves the required order fields and adds `timeline` containing only event type, occurrence time and aggregate version; no actor, correlation, event payload or recipient is included. Consequently the current public schema rejects the timeline field and list responses include the contract-required address. The integration owner must resolve the public contract and list/detail PII policy before integration, rather than silently omit the requested timeline or change shared contracts in this worktree.
+
+Acceptance: build the API and dependencies, then run `node tests/integration/m3-order-lifecycle/run.mjs` with Docker available. It creates a disposable PostgreSQL container and synthetic data.

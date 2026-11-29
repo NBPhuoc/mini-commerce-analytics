@@ -3,4 +3,7 @@
 !data/uv.lock
 !data/elt/pyproject.toml
 !data/elt/src/**
+!data/dbt/dbt_project.yml
+!data/dbt/models/**
+!data/dbt/tests/*.sql
 !infra/full/dagster-start.py

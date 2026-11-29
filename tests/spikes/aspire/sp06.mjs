@@ -16,6 +16,7 @@ const env = {
   APP_PROFILE: profile,
   MEC_S3_VOLUME: volume,
   MEC_S3_APP_SECRET: token(),
+  MEC_RESET_DELIVERY_KEY: randomBytes(32).toString('hex'),
 };
 function run(bin, args, environment = env) {
   const result = spawnSync(bin, args, {

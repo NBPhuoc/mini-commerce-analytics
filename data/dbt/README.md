@@ -1,0 +1,21 @@
+# M5 candidate warehouse
+
+The operational pipeline builds each complete candidate from safe merchant projections at one repeatable-read cutoff, validates dbt models, and compares independent same-cutoff source controls before atomic publication. Candidate schemas are immutable and retained; BI must read only published aggregates.
+
+## Raw contract
+
+The candidate raw schema contains complete selected-run rows without tombstones. IDs and text are `text`, timestamps `timestamptz`, quantities and VND `bigint`. IDs are stable within an entity; `run_id` identifies the complete candidate. No contact details, provider payloads or other PII. Merchant-confirmed receipts and refunds include late, excess and mismatch receipts.
+
+- `orders(run_id, order_id, customer_id, placed_at, delivered_at nullable, state, payment_method, total_vnd)` — customer ID is a stable HMAC pseudonym; one accepted order. `payment_method` is ONLINE_MOCK; `total_vnd` > 0. `delivered_at` is the immutable completion time.
+- `order_lines(run_id, line_id, order_id, sku_id, sku_name, category_id, category_name, quantity, line_subtotal_vnd)` — one immutable order line, nonnegative merchandise subtotal excluding shipping and positive quantity. SKU/category identity and names are **order-time snapshots**, not current catalog joins.
+- `receipts(run_id, receipt_id, order_id, confirmed_at, amount_vnd, disposition)` — distinct merchant-durably-confirmed receipt, strictly positive actual VND, including shipping and overpayments; disposition is the merchant classification (e.g. ELIGIBLE, EXCESS, LATE, AMOUNT_MISMATCH).
+- `refunds(run_id, refund_id, receipt_id, confirmed_at, amount_vnd)` — distinct confirmed refund, positive actual VND.
+- `customers(run_id, customer_id, registered_at, status)` — currently registered Customer-role accounts, including disabled accounts while still in the projection.
+- `shipments(run_id, shipment_id, order_id, state, created_at, delivered_at)` — current safe shipment state.
+- `inventory_cutoffs(run_id, cutoff_revision, cutoff_at)` and `inventory_snapshots(run_id, cutoff_revision, cutoff_at, sku_id, physical, reserved, available, low_stock_threshold)` — successful retained cutoffs and their balances. A cutoff is retained even when no SKU exists.
+
+Set `--vars '{candidate_run_id: RUN, candidate_raw_schema: SCHEMA}'` consistently for `dbt build`. Missing run ID defaults to `__unset__` and is not an authorization or completeness check. The caller must validate the run exists and check source counts before publication. Money sums use PostgreSQL exact numeric accumulation cast to bigint (overflow fails); AOV and cancellation ratios use exact numeric division, NULL for zero denominator. Date is `Asia/Ho_Chi_Minh` local event date. `mart_daily_orders_cash` combines only independently aggregated facts. `mart_daily_cancellation_cohort` uses current as-of-cutoff order state by placed date. `mart_daily_delivered_sku` exposes historical line attribution; never apply SKU/category filters to cash, order totals or shipping. Missing business dates have no row; consumers must distinguish missing coverage from zero.
+
+`mart_customers_daily` counts registrations and distinct repeat customers per Vietnam business day; a delivery qualifies only when its customer has a strictly earlier delivery, not an equal timestamp. Repeat coverage is limited to retained order history. `mart_inventory` contains one row per SKU per retained successful cutoff, `valid_until` as the next global cutoff (exclusive), low-stock as available <= threshold, and age in seconds relative to the current publication cutoff. For a selected time choose the latest cutoff at or before it, and require the time to be before `valid_until`; no row before the first cutoff means unavailable, not zero. Empty snapshots and old publications without this dataset do not fabricate inventory.
+
+Independent source SQL captures per-business-day counts and exact sums for placed and delivered orders, their order lines, receipts, refunds, and created/delivered shipments in the same source transaction. Candidate fact comparisons are critical publication controls. Global entity controls additionally validate merged stock and other projections. These controls do not replace integrated application acceptance or historical replay.

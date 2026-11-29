@@ -1,0 +1,658 @@
+{
+  "id": "34bf2d30-391a-4cbf-bc66-dbe4eaee5fea",
+  "prevId": "3c5c7694-25e7-4c1d-88f4-cf532017dbf5",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "mock_payment.deliveries": {
+      "name": "deliveries",
+      "schema": "mock_payment",
+      "columns": {
+        "event_id": {
+          "name": "event_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PENDING'"
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "lease_token": {
+          "name": "lease_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_until": {
+          "name": "lease_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_status": {
+          "name": "last_status",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "deliveries_due_idx": {
+          "name": "deliveries_due_idx",
+          "columns": [
+            {
+              "expression": "next_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"mock_payment\".\"deliveries\".\"state\" = 'PENDING'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "deliveries_event_id_events_id_fk": {
+          "name": "deliveries_event_id_events_id_fk",
+          "tableFrom": "deliveries",
+          "tableTo": "events",
+          "schemaTo": "mock_payment",
+          "columnsFrom": ["event_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "deliveries_state_check": {
+          "name": "deliveries_state_check",
+          "value": "\"mock_payment\".\"deliveries\".\"state\" IN ('PENDING', 'DELIVERED', 'FAILED') AND \"mock_payment\".\"deliveries\".\"attempts\" >= 0"
+        },
+        "deliveries_lease_check": {
+          "name": "deliveries_lease_check",
+          "value": "(\"mock_payment\".\"deliveries\".\"lease_token\" IS NULL) = (\"mock_payment\".\"deliveries\".\"lease_until\" IS NULL) AND (\"mock_payment\".\"deliveries\".\"state\" = 'PENDING' OR \"mock_payment\".\"deliveries\".\"lease_token\" IS NULL)"
+        },
+        "deliveries_status_check": {
+          "name": "deliveries_status_check",
+          "value": "\"mock_payment\".\"deliveries\".\"last_status\" IS NULL OR \"mock_payment\".\"deliveries\".\"last_status\" BETWEEN 100 AND 599"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "mock_payment.events": {
+      "name": "events",
+      "schema": "mock_payment",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "transaction_id": {
+          "name": "transaction_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payload": {
+          "name": "payload",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "traceparent": {
+          "name": "traceparent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "events_transaction_idx": {
+          "name": "events_transaction_idx",
+          "columns": [
+            {
+              "expression": "transaction_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "events_transaction_id_transactions_id_fk": {
+          "name": "events_transaction_id_transactions_id_fk",
+          "tableFrom": "events",
+          "tableTo": "transactions",
+          "schemaTo": "mock_payment",
+          "columnsFrom": ["transaction_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "events_id_check": {
+          "name": "events_id_check",
+          "value": "\"mock_payment\".\"events\".\"id\" ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'"
+        },
+        "events_payload_size_check": {
+          "name": "events_payload_size_check",
+          "value": "octet_length(\"mock_payment\".\"events\".\"payload\") BETWEEN 2 AND 65536"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "mock_payment.receipts": {
+      "name": "receipts",
+      "schema": "mock_payment",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "transaction_id": {
+          "name": "transaction_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_vnd": {
+          "name": "amount_vnd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'VND'"
+        },
+        "provider_event_at": {
+          "name": "provider_event_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "receipts_transaction_idx": {
+          "name": "receipts_transaction_idx",
+          "columns": [
+            {
+              "expression": "transaction_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "receipts_transaction_id_transactions_id_fk": {
+          "name": "receipts_transaction_id_transactions_id_fk",
+          "tableFrom": "receipts",
+          "tableTo": "transactions",
+          "schemaTo": "mock_payment",
+          "columnsFrom": ["transaction_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "receipts_full_amount_unique": {
+          "name": "receipts_full_amount_unique",
+          "nullsNotDistinct": false,
+          "columns": ["id", "amount_vnd", "currency"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "receipts_values_check": {
+          "name": "receipts_values_check",
+          "value": "\"mock_payment\".\"receipts\".\"id\" ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$' AND \"mock_payment\".\"receipts\".\"amount_vnd\" > 0 AND \"mock_payment\".\"receipts\".\"currency\" = 'VND'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "mock_payment.refunds": {
+      "name": "refunds",
+      "schema": "mock_payment",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "merchant_refund_ref": {
+          "name": "merchant_refund_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "receipt_id": {
+          "name": "receipt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_hash": {
+          "name": "request_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_vnd": {
+          "name": "amount_vnd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'VND'"
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PENDING'"
+        },
+        "provider_event_at": {
+          "name": "provider_event_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "refunds_one_live_per_receipt": {
+          "name": "refunds_one_live_per_receipt",
+          "columns": [
+            {
+              "expression": "receipt_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"mock_payment\".\"refunds\".\"state\" IN ('PENDING', 'SUCCEEDED')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "refunds_full_receipt_fk": {
+          "name": "refunds_full_receipt_fk",
+          "tableFrom": "refunds",
+          "tableTo": "receipts",
+          "schemaTo": "mock_payment",
+          "columnsFrom": ["receipt_id", "amount_vnd", "currency"],
+          "columnsTo": ["id", "amount_vnd", "currency"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "refunds_merchant_refund_ref_unique": {
+          "name": "refunds_merchant_refund_ref_unique",
+          "nullsNotDistinct": false,
+          "columns": ["merchant_refund_ref"]
+        },
+        "refunds_idempotency_key_unique": {
+          "name": "refunds_idempotency_key_unique",
+          "nullsNotDistinct": false,
+          "columns": ["idempotency_key"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "refunds_identity_check": {
+          "name": "refunds_identity_check",
+          "value": "\"mock_payment\".\"refunds\".\"id\" ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$' AND \"mock_payment\".\"refunds\".\"merchant_refund_ref\" ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$' AND length(\"mock_payment\".\"refunds\".\"idempotency_key\") BETWEEN 16 AND 128 AND \"mock_payment\".\"refunds\".\"request_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "refunds_values_check": {
+          "name": "refunds_values_check",
+          "value": "\"mock_payment\".\"refunds\".\"amount_vnd\" > 0 AND \"mock_payment\".\"refunds\".\"currency\" = 'VND' AND \"mock_payment\".\"refunds\".\"state\" IN ('PENDING', 'SUCCEEDED', 'FAILED')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "mock_payment.schema_marker": {
+      "name": "schema_marker",
+      "schema": "mock_payment",
+      "columns": {
+        "version": {
+          "name": "version",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "mock_payment.sessions": {
+      "name": "sessions",
+      "schema": "mock_payment",
+      "columns": {
+        "transaction_id": {
+          "name": "transaction_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "sessions_transaction_id_transactions_id_fk": {
+          "name": "sessions_transaction_id_transactions_id_fk",
+          "tableFrom": "sessions",
+          "tableTo": "transactions",
+          "schemaTo": "mock_payment",
+          "columnsFrom": ["transaction_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sessions_token_hash_unique": {
+          "name": "sessions_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": ["token_hash"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sessions_hash_check": {
+          "name": "sessions_hash_check",
+          "value": "\"mock_payment\".\"sessions\".\"token_hash\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "mock_payment.transactions": {
+      "name": "transactions",
+      "schema": "mock_payment",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "merchant_id": {
+          "name": "merchant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_ref": {
+          "name": "order_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt_ref": {
+          "name": "attempt_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_hash": {
+          "name": "request_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_vnd": {
+          "name": "amount_vnd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'VND'"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "return_destination": {
+          "name": "return_destination",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'CREATED'"
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "1"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "transactions_order_idx": {
+          "name": "transactions_order_idx",
+          "columns": [
+            {
+              "expression": "merchant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "order_ref",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "transactions_attempt_ref_unique": {
+          "name": "transactions_attempt_ref_unique",
+          "nullsNotDistinct": false,
+          "columns": ["attempt_ref"]
+        },
+        "transactions_idempotency_key_unique": {
+          "name": "transactions_idempotency_key_unique",
+          "nullsNotDistinct": false,
+          "columns": ["idempotency_key"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "transactions_identity_check": {
+          "name": "transactions_identity_check",
+          "value": "\"mock_payment\".\"transactions\".\"id\" ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$' AND \"mock_payment\".\"transactions\".\"merchant_id\" ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$' AND \"mock_payment\".\"transactions\".\"order_ref\" ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$' AND \"mock_payment\".\"transactions\".\"attempt_ref\" ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'"
+        },
+        "transactions_key_check": {
+          "name": "transactions_key_check",
+          "value": "length(\"mock_payment\".\"transactions\".\"idempotency_key\") BETWEEN 16 AND 128 AND \"mock_payment\".\"transactions\".\"request_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "transactions_values_check": {
+          "name": "transactions_values_check",
+          "value": "\"mock_payment\".\"transactions\".\"amount_vnd\" > 0 AND \"mock_payment\".\"transactions\".\"currency\" = 'VND' AND \"mock_payment\".\"transactions\".\"return_destination\" = 'PAYMENT_RESULT' AND \"mock_payment\".\"transactions\".\"version\" > 0"
+        },
+        "transactions_state_check": {
+          "name": "transactions_state_check",
+          "value": "\"mock_payment\".\"transactions\".\"state\" IN ('CREATED', 'PENDING', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'EXPIRED')"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "mock_payment": "mock_payment"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

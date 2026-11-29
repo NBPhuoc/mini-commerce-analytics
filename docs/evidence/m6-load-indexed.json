@@ -1,0 +1,190 @@
+{
+  "format": "m6-full-load-v1",
+  "run": {
+    "fixtureId": "m6-fixture-65e23b6a2c3ba638f5fef394",
+    "runId": "65e23b6a2c3ba638f5fef394",
+    "seed": "m6-scale-v1",
+    "startedAt": "2026-11-26T20:31:33.645Z",
+    "endedAt": "2026-11-26T20:46:33.672Z",
+    "durationSeconds": 900,
+    "smoke": false,
+    "workers": 30
+  },
+  "device": {
+    "os": "linux",
+    "engine": "29.8.2",
+    "cpu": 8,
+    "memoryBytes": 8388542464
+  },
+  "images": {
+    "postgresImage": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+    "dagsterImage": "sha256:a459828ee0ab985306256e0fbb2c274b6869daf804788472b2f1cffe000bbe29"
+  },
+  "memoryStorage": true,
+  "warmupIterations": 3,
+  "before": {
+    "skus": 10000,
+    "customers": 10000,
+    "orders": 100000,
+    "reserved": 0,
+    "collectedVnd": 0,
+    "refundedVnd": 0,
+    "reconciliationErrors": 0
+  },
+  "after": {
+    "skus": 10000,
+    "customers": 10000,
+    "orders": 105829,
+    "reserved": 5829,
+    "collectedVnd": 0,
+    "refundedVnd": 0,
+    "reconciliationErrors": 0
+  },
+  "workload": {
+    "plannedMixPercent": {
+      "catalog": 60,
+      "orders": 20,
+      "cart": 10,
+      "checkout": 10
+    },
+    "selectedOperations": {
+      "catalog": 35017,
+      "orders": 11672,
+      "cart": 5836,
+      "checkout": 5836
+    },
+    "completedOperations": {
+      "catalog": 35004,
+      "orders": 11668,
+      "cart": 5832,
+      "checkout": 5827
+    }
+  },
+  "clientRoundTrip": {
+    "catalog": {
+      "boundsMs": [10, 25, 50, 100, 200, 500, 1000, 1500, 3000, 5000, 10000],
+      "buckets": [0, 0, 1, 3, 37, 32664, 2254, 57, 1, 0, 0, 0],
+      "count": 35017,
+      "maxMs": 1512.6722999999765,
+      "sumMs": 11849125.164999915,
+      "p95Bucket": "<=1000ms"
+    },
+    "orders": {
+      "boundsMs": [10, 25, 50, 100, 200, 500, 1000, 1500, 3000, 5000, 10000],
+      "buckets": [0, 0, 1, 4, 5, 11122, 512, 16, 12, 0, 0, 0],
+      "count": 11672,
+      "maxMs": 2265.7870999999577,
+      "sumMs": 3734283.1463999916,
+      "p95Bucket": "<=500ms"
+    },
+    "cart": {
+      "boundsMs": [10, 25, 50, 100, 200, 500, 1000, 1500, 3000, 5000, 10000],
+      "buckets": [0, 0, 3, 3, 3, 73, 5493, 218, 43, 0, 0, 0],
+      "count": 5836,
+      "maxMs": 1965.9094999999506,
+      "sumMs": 3699384.2873999765,
+      "p95Bucket": "<=1000ms"
+    },
+    "checkout": {
+      "boundsMs": [10, 25, 50, 100, 200, 500, 1000, 1500, 3000, 5000, 10000],
+      "buckets": [0, 0, 1, 0, 3, 6, 10, 4772, 1000, 44, 0, 0],
+      "count": 5836,
+      "maxMs": 3726.3739999999525,
+      "sumMs": 7717437.2499999795,
+      "p95Bucket": "<=3000ms"
+    },
+    "orderPlacement": {
+      "boundsMs": [10, 25, 50, 100, 200, 500, 1000, 1500, 3000, 5000, 10000],
+      "buckets": [0, 0, 0, 6, 6, 5328, 455, 32, 0, 0, 0, 0],
+      "count": 5827,
+      "maxMs": 1487.6503999999259,
+      "sumMs": 2086386.4003999957,
+      "p95Bucket": "<=1000ms"
+    }
+  },
+  "errors": {
+    "classifiedCounts": {
+      "run_deadline": 30
+    },
+    "correctnessErrors": 0,
+    "errorRate": 0,
+    "expired": 30
+  },
+  "serverTelemetry": {
+    "reads": {
+      "p95Ms": 516.4051,
+      "count": 46689,
+      "coverage": {
+        "registered": 46689,
+        "received": 46689
+      }
+    },
+    "orderCreation": {
+      "p95Ms": 556.1523,
+      "count": 5829,
+      "coverage": {
+        "registered": 5829,
+        "received": 5829
+      }
+    },
+    "categories": {
+      "catalog": {
+        "p95Ms": 525.9255,
+        "count": 35017,
+        "coverage": {
+          "registered": 35017,
+          "received": 35017
+        }
+      },
+      "orders": {
+        "p95Ms": 484.0061,
+        "count": 11672,
+        "coverage": {
+          "registered": 11672,
+          "received": 11672
+        }
+      },
+      "create": {
+        "p95Ms": null,
+        "count": 0,
+        "coverage": {
+          "registered": 0,
+          "received": 0
+        }
+      },
+      "orderPlacement": {
+        "p95Ms": 556.1523,
+        "count": 5829,
+        "coverage": {
+          "registered": 5829,
+          "received": 5829
+        }
+      }
+    }
+  },
+  "overlap": {
+    "startedAt": "2026-11-26T20:31:34.646Z",
+    "finishedAt": "2026-11-26T20:36:07.308Z",
+    "passed": true
+  },
+  "finalPipeline": {
+    "startedAt": "2026-11-26T20:46:36.329Z",
+    "finishedAt": "2026-11-26T20:47:10.778Z",
+    "passed": true
+  },
+  "warehouse": {
+    "state": "current",
+    "cutoffAt": "2026-11-26T20:46:45.884Z",
+    "warehouseOrders": 105829,
+    "warehouseCollectedVnd": 0,
+    "warehouseRefundedVnd": 0
+  },
+  "passed": {
+    "database": true,
+    "workload": true,
+    "telemetry": false,
+    "concurrentElt": true,
+    "published": true
+  },
+  "nfr03ThresholdsMet": false
+}

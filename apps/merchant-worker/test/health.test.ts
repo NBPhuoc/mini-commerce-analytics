@@ -1,16 +1,67 @@
 import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
+import { recordPilotDiagnostic } from '@mec/config';
 import { NestFactory } from '@nestjs/core';
 import { Queue, QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { WorkerModule } from '../dist/worker.module.js';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HealthController } from '../dist/health.controller.js';
 import { HealthService } from '../dist/health.service.js';
+import { JobsService } from '../dist/jobs.service.js';
+import { WorkerModule } from '../dist/worker.module.js';
 
 const databaseUrl = process.env.TEST_MERCHANT_DATABASE_URL;
 const redisUrl = process.env.TEST_REDIS_URL;
+
+it('uses emitted Nest constructor metadata for both health dependencies', () => {
+  expect(Reflect.getMetadata('design:paramtypes', HealthController)).toEqual([
+    HealthService,
+    JobsService,
+  ]);
+});
+
+it('keeps retention-only health separate from worker diagnostic loss', async () => {
+  vi.stubEnv('MERCHANT_DATABASE_URL', '');
+  vi.stubEnv('REDIS_URL', '');
+  vi.stubEnv('MERCHANT_API_INTERNAL_URL', '');
+  vi.stubEnv('MEC_PILOT_DIAGNOSTICS_PURGE', '');
+  vi.stubEnv('MEC_PILOT_DIAGNOSTICS_ENABLED', '1');
+  let app: INestApplication | undefined;
+  try {
+    app = await NestFactory.create(WorkerModule, {
+      logger: false,
+      abortOnError: false,
+    });
+    await app.init();
+    const jobs = app.get(JobsService);
+    const diagnosticHealth = jobs as unknown as {
+      diagnosticsRetentionHealthy: () => boolean;
+    };
+    vi.spyOn(diagnosticHealth, 'diagnosticsRetentionHealthy').mockReturnValue(
+      true,
+    );
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    recordPilotDiagnostic({
+      source: 'application',
+      event: 'payment.outcome_unknown',
+    });
+    await app.listen(0, '127.0.0.1');
+    const base = await app.getUrl();
+    const retentionResponse = await fetch(
+      `${base}/health/diagnostics-retention`,
+    );
+    expect(retentionResponse.status).toBe(200);
+    expect(await retentionResponse.json()).toEqual({ status: 'ok' });
+    const diagnosticsResponse = await fetch(`${base}/health/diagnostics`);
+    expect(diagnosticsResponse.status).toBe(503);
+    expect(await diagnosticsResponse.json()).toEqual({ status: 'unavailable' });
+  } finally {
+    await app?.close();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  }
+});
 
 describe.skipIf(!databaseUrl || !redisUrl)(
   'worker health with isolated PostgreSQL and Redis',
@@ -51,12 +102,6 @@ describe.skipIf(!databaseUrl || !redisUrl)(
         if (schemaCreated) await pool.query('DROP SCHEMA merchant CASCADE');
         await pool.end();
       }
-    });
-
-    it('uses emitted Nest constructor metadata', () => {
-      expect(
-        Reflect.getMetadata('design:paramtypes', HealthController),
-      ).toEqual([HealthService]);
     });
 
     it('processes a harmless Redis job and checks the schema', async () => {

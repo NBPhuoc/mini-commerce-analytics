@@ -6,6 +6,8 @@ import pins from '../../../infra/versions.lock.json' with { type: 'json' };
 import { startMerchantApi } from './health.mjs';
 import { verifyHealth } from '../../contracts/health-runtime.mjs';
 import pg from '../../../packages/merchant-db/node_modules/pg/lib/index.js';
+import merchantJournal from '../../../packages/merchant-db/migrations/merchant/meta/_journal.json' with { type: 'json' };
+import mockJournal from '../../../apps/merchant-api/src/modules/mock-payment-gateway/infrastructure/migrations/meta/_journal.json' with { type: 'json' };
 
 const secret = () => randomBytes(24).toString('hex');
 const suffix = randomBytes(8).toString('hex');
@@ -28,6 +30,15 @@ const docker = (...args) => {
     throw new Error(`docker ${args[0]} failed: ${result.stderr}`);
   return result.stdout.trim();
 };
+const dockerBinary = (args, input) => {
+  const result = spawnSync('docker', args, {
+    input,
+    env: { ...process.env, POSTGRES_PASSWORD: passwords.admin },
+  });
+  if (result.status !== 0)
+    throw new Error(`docker ${args[0]} failed: ${result.stderr?.toString()}`);
+  return result.stdout;
+};
 const run = (file, env, expected = 0) => {
   const result = spawnSync(process.execPath, [file], {
     encoding: 'utf8',
@@ -49,6 +60,8 @@ try {
     container,
     '-e',
     'POSTGRES_PASSWORD',
+    '--tmpfs',
+    '/var/lib/postgresql/data',
     '-p',
     '127.0.0.1::5432',
     `${pins.images.postgres.repository}:${pins.images.postgres.tag}@${pins.images.postgres.digest}`,
@@ -95,6 +108,14 @@ try {
   run('scripts/migrate.mjs', env);
   run('scripts/seed.mjs', env);
   run('scripts/seed.mjs', env);
+  const adminSeed = {
+    ...env,
+    MEC_DEMO_ADMIN_EMAIL: 'admin@example.test',
+    MEC_DEMO_ADMIN_PASSWORD: randomBytes(32).toString('hex'),
+  };
+  run('scripts/seed-admin.mjs', adminSeed);
+  run('scripts/seed-admin.mjs', adminSeed);
+  run('scripts/seed-admin.mjs', { ...adminSeed, APP_ENV: 'production' }, 1);
   await verifyHealth(CONTRACT_BASE_URL);
   console.log(
     'PASS: live OpenAPI health assertions before and after Drizzle migrations',
@@ -110,6 +131,22 @@ try {
   const mm = await clientFor('merchant_migrator');
   const gm = await clientFor('mock_migrator');
   try {
+    assert.equal(
+      (
+        await merchant.query(
+          "SELECT count(*) FROM merchant.account_roles WHERE role_code = 'ADMIN'",
+        )
+      ).rows[0].count,
+      '1',
+    );
+    assert.equal(
+      (
+        await merchant.query(
+          "SELECT count(*) FROM merchant.audit_events WHERE action = 'AdminBootstrapped'",
+        )
+      ).rows[0].count,
+      '1',
+    );
     // Another migrator cannot pass the shared session lock until it is released.
     await mm.query('SELECT pg_advisory_lock($1, $2)', [3304, 4]);
     const contender = spawn(process.execPath, ['scripts/migrate.mjs'], {
@@ -176,7 +213,7 @@ try {
           )
         ).rows[0].count,
       ),
-      2,
+      merchantJournal.entries.length,
     );
     assert.equal(
       Number(
@@ -186,7 +223,7 @@ try {
           )
         ).rows[0].count,
       ),
-      1,
+      mockJournal.entries.length,
     );
   } finally {
     await Promise.all([
@@ -203,7 +240,7 @@ try {
     1,
   );
 
-  // Prior fixture: merchant migration 0000 and its actual Drizzle ledger entry, with data.
+  // Both schemas start at their checked 0000 journals with retained business rows.
   await admin.query('CREATE DATABASE upgrade_fixture');
   const upgradeAdmin = new pg.Client({
     connectionString: url('admin', 'upgrade_fixture').replace(
@@ -217,25 +254,46 @@ try {
       await readFile('infra/postgres/oltp/bootstrap-schemas.sql', 'utf8'),
     );
     const previous = await clientFor('merchant_migrator', 'upgrade_fixture');
+    const mockPrevious = await clientFor('mock_migrator', 'upgrade_fixture');
     try {
-      const sql = await readFile(
+      const merchantSql = await readFile(
         'packages/merchant-db/migrations/merchant/0000_g3_04b_scaffold.sql',
         'utf8',
       );
-      await previous.query(sql);
-      await previous.query(
-        'CREATE TABLE merchant.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)',
+      const mockSql = await readFile(
+        'apps/merchant-api/src/modules/mock-payment-gateway/infrastructure/migrations/0000_g3_04b_marker.sql',
+        'utf8',
       );
+      await previous.query(merchantSql);
+      await mockPrevious.query(mockSql);
+      for (const [client, sql, when, schema] of [
+        [previous, merchantSql, merchantJournal.entries[0].when, 'merchant'],
+        [mockPrevious, mockSql, mockJournal.entries[0].when, 'mock_payment'],
+      ]) {
+        await client.query(
+          `CREATE TABLE ${schema}.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)`,
+        );
+        await client.query(
+          `INSERT INTO ${schema}.__drizzle_migrations (hash, created_at) VALUES ($1, $2)`,
+          [createHash('sha256').update(sql).digest('hex'), when],
+        );
+      }
       await previous.query(
-        'INSERT INTO merchant.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',
-        [createHash('sha256').update(sql).digest('hex'), 1764115200000],
-      );
-      await previous.query(
-        "INSERT INTO merchant.scaffold_items VALUES ('preserved', 'old fixture')",
+        "INSERT INTO merchant.scaffold_items VALUES ('preserved', 'before upgrade')",
       );
     } finally {
-      await previous.end();
+      await Promise.all([previous.end(), mockPrevious.end()]);
     }
+    const rollbackArchive = dockerBinary([
+      'exec',
+      container,
+      'pg_dump',
+      '-U',
+      'postgres',
+      '-Fc',
+      'upgrade_fixture',
+    ]);
+    assert.ok(rollbackArchive.length > 0, 'pre-upgrade pg_dump archive exists');
     const upgradeEnv = {
       ...env,
       MERCHANT_MIGRATOR_DATABASE_URL: url(
@@ -250,24 +308,45 @@ try {
       'ALTER SCHEMA mock_payment OWNER TO mock_migrator',
     );
     run('scripts/migrate.mjs', upgradeEnv);
+    assert.deepEqual(
+      (
+        await upgradeAdmin.query(
+          "SELECT id, label FROM merchant.scaffold_items WHERE id = 'preserved'",
+        )
+      ).rows,
+      [{ id: 'preserved', label: 'before upgrade' }],
+    );
     assert.equal(
       (
         await upgradeAdmin.query(
-          "SELECT label FROM merchant.scaffold_items WHERE id = 'preserved'",
+          "SELECT version FROM mock_payment.schema_marker WHERE version = 'g3-04b'",
         )
-      ).rows[0].label,
-      'old fixture',
+      ).rows.length,
+      1,
     );
-    assert.equal(
-      Number(
-        (
-          await upgradeAdmin.query(
-            'SELECT count(*) FROM merchant.__drizzle_migrations',
-          )
-        ).rows[0].count,
-      ),
-      2,
-    );
+    for (const [schema, journal, dir] of [
+      ['merchant', merchantJournal, 'packages/merchant-db/migrations/merchant'],
+      [
+        'mock_payment',
+        mockJournal,
+        'apps/merchant-api/src/modules/mock-payment-gateway/infrastructure/migrations',
+      ],
+    ]) {
+      const actual = (
+        await upgradeAdmin.query(
+          `SELECT hash, created_at FROM ${schema}.__drizzle_migrations ORDER BY created_at, id`,
+        )
+      ).rows;
+      const expected = await Promise.all(
+        journal.entries.map(async (entry) => ({
+          hash: createHash('sha256')
+            .update(await readFile(`${dir}/${entry.tag}.sql`))
+            .digest('hex'),
+          created_at: String(entry.when),
+        })),
+      );
+      assert.deepEqual(actual, expected, `${schema} upgraded checked history`);
+    }
     assert.equal(
       (
         await upgradeAdmin.query(
@@ -276,16 +355,135 @@ try {
       ).rows[0].name,
       'merchant.scaffold_items_label_idx',
     );
-    assert.equal(
-      Number(
-        (
-          await upgradeAdmin.query(
-            'SELECT count(*) FROM mock_payment.__drizzle_migrations',
-          )
-        ).rows[0].count,
-      ),
-      1,
+    const verifyRoleBoundaries = async (database) => {
+      const runtime = await clientFor('merchant_runtime', database);
+      const gatewayRuntime = await clientFor('mock_runtime', database);
+      const extractor = await clientFor('merchant_extractor', database);
+      try {
+        const owners = await runtime.query(`
+          SELECT nspname AS schema, nspowner::regrole::text AS owner
+          FROM pg_namespace WHERE nspname IN ('merchant', 'mock_payment')
+          ORDER BY nspname`);
+        assert.deepEqual(owners.rows, [
+          { schema: 'merchant', owner: 'merchant_migrator' },
+          { schema: 'mock_payment', owner: 'mock_migrator' },
+        ]);
+        assert.equal(
+          (
+            await runtime.query(
+              "SELECT label FROM merchant.scaffold_items WHERE id = 'preserved'",
+            )
+          ).rows[0].label,
+          'before upgrade',
+        );
+        assert.equal(
+          (
+            await gatewayRuntime.query(
+              "SELECT version FROM mock_payment.schema_marker WHERE version = 'g3-04b'",
+            )
+          ).rows.length,
+          1,
+        );
+        for (const [client, sql] of [
+          [runtime, 'SELECT * FROM mock_payment.schema_marker'],
+          [gatewayRuntime, 'SELECT * FROM merchant.scaffold_items'],
+          [extractor, 'SELECT * FROM merchant.scaffold_items'],
+          [extractor, 'SELECT * FROM mock_payment.schema_marker'],
+        ]) {
+          await assert.rejects(
+            client.query(sql),
+            (error) => error.code === '42501',
+          );
+        }
+      } finally {
+        await Promise.all([
+          runtime.end(),
+          gatewayRuntime.end(),
+          extractor.end(),
+        ]);
+      }
+    };
+    await verifyRoleBoundaries('upgrade_fixture');
+
+    // Roll back by restoring the real pre-upgrade archive into a separate empty database.
+    await admin.query('CREATE DATABASE rollback_fixture');
+    dockerBinary(
+      [
+        'exec',
+        '-i',
+        container,
+        'pg_restore',
+        '-U',
+        'postgres',
+        '--exit-on-error',
+        '-d',
+        'rollback_fixture',
+      ],
+      rollbackArchive,
     );
+    const rollbackAdmin = new pg.Client({
+      connectionString: url('admin', 'rollback_fixture').replace(
+        'admin:',
+        'postgres:',
+      ),
+    });
+    await rollbackAdmin.connect();
+    try {
+      const removedObjects = await rollbackAdmin.query(`
+        SELECT to_regclass('merchant.skus') AS sku,
+               to_regclass('mock_payment.transactions') AS provider_transaction`);
+      assert.deepEqual(removedObjects.rows, [
+        { sku: null, provider_transaction: null },
+      ]);
+      assert.deepEqual(
+        (
+          await rollbackAdmin.query(
+            "SELECT id, label FROM merchant.scaffold_items WHERE id = 'preserved'",
+          )
+        ).rows,
+        [{ id: 'preserved', label: 'before upgrade' }],
+      );
+      assert.equal(
+        (
+          await rollbackAdmin.query(
+            "SELECT version FROM mock_payment.schema_marker WHERE version = 'g3-04b'",
+          )
+        ).rows.length,
+        1,
+      );
+      for (const [schema, journal, dir] of [
+        [
+          'merchant',
+          merchantJournal,
+          'packages/merchant-db/migrations/merchant',
+        ],
+        [
+          'mock_payment',
+          mockJournal,
+          'apps/merchant-api/src/modules/mock-payment-gateway/infrastructure/migrations',
+        ],
+      ]) {
+        assert.deepEqual(
+          (
+            await rollbackAdmin.query(
+              `SELECT hash, created_at FROM ${schema}.__drizzle_migrations ORDER BY created_at, id`,
+            )
+          ).rows,
+          [
+            {
+              hash: createHash('sha256')
+                .update(await readFile(`${dir}/${journal.entries[0].tag}.sql`))
+                .digest('hex'),
+              created_at: String(journal.entries[0].when),
+            },
+          ],
+          `${schema} restored pre-upgrade checked history`,
+        );
+      }
+    } finally {
+      await rollbackAdmin.end();
+    }
+    await verifyRoleBoundaries('rollback_fixture');
   } finally {
     await upgradeAdmin.end();
   }
@@ -329,7 +527,7 @@ try {
     assert.equal(result.status, 0, `${app} real PostgreSQL/Redis suite`);
   }
   console.log(
-    'PASS: PostgreSQL 17 fresh, repeat, seed twice, role denials, missing grant recovery, incremental 0000 -> 0001 with retained row',
+    'PASS: PostgreSQL 17 fresh, repeat, both Drizzle upgrades, independent pre-upgrade restore and retained rows and roles',
   );
 } finally {
   if (api) await api.close();
