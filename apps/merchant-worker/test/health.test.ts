@@ -1,8 +1,5 @@
 import 'reflect-metadata';
-import {
-  ServiceUnavailableException,
-  type INestApplication,
-} from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Queue, QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
