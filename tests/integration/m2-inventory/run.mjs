@@ -221,18 +221,25 @@ try {
     [2, 2],
   );
   const audits = await admin.query(
-    "SELECT outcome,before_state,after_state,reason FROM merchant.audit_events WHERE action='inventory.adjust'",
+    "SELECT actor_id,outcome,before_state,after_state,reason FROM merchant.audit_events WHERE action='inventory.adjust'",
   );
   assert(audits.rows.some((x) => x.outcome === 'INSUFFICIENT_AVAILABLE'));
-  assert(
-    audits.rows.some(
-      (x) =>
-        x.outcome === 'SUCCESS' &&
-        x.before_state &&
-        x.after_state &&
-        x.reason === null,
-    ),
+  const successAudit = audits.rows.find(
+    (x) => x.outcome === 'SUCCESS' && JSON.parse(x.after_state).version === '2',
   );
+  assert(successAudit);
+  assert.deepEqual(JSON.parse(successAudit.before_state), {
+    physical: 10,
+    reserved: 4,
+    version: '1',
+  });
+  assert.deepEqual(JSON.parse(successAudit.after_state), {
+    physical: 8,
+    reserved: 4,
+    version: '2',
+  });
+  assert.equal(successAudit.reason, 'Synthetic stock count');
+  assert.equal(successAudit.actor_id, operator.id);
   await admin.query(
     'REVOKE INSERT ON merchant.audit_events FROM merchant_runtime',
   );

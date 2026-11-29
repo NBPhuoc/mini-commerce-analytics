@@ -373,11 +373,12 @@ class InventoryService {
             },
           };
           await client.query(
-            `INSERT INTO merchant.audit_events (actor_id,action,entity_type,entity_id,before_state,after_state,outcome,correlation_id) VALUES ($1,$2,'inventory_balance',$3,$4,$5,'SUCCESS',$6)`,
+            `INSERT INTO merchant.audit_events (actor_id,action,entity_type,entity_id,outcome,reason,before_state,after_state,correlation_id) VALUES ($1,$2,'inventory_balance',$3,'SUCCESS',$4,$5,$6,$7)`,
             [
               actor.accountId,
               action,
               sku,
+              payload.reason,
               JSON.stringify({
                 physical: before.physical,
                 reserved: before.reserved,
