@@ -1580,6 +1580,9 @@ function AnalyticsReports() {
       <Typography.Title level={2} id="analytics-heading">
         Phân tích kinh doanh
       </Typography.Title>
+      <p role="note">
+        Dữ liệu thử nghiệm (demo), không phản ánh giao dịch thực tế.
+      </p>
       <div
         className="analytics-tabs"
         role="tablist"
