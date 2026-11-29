@@ -221,11 +221,13 @@ export class CaptureService {
         lookup.rows[0].order_id,
       ]);
       const data = await c.query(
-        `SELECT i.*,p.order_id,p.status AS obligation_status,p.amount_vnd AS expected,o.status AS order_status,
+        `SELECT i.*,p.order_id,p.status AS obligation_status,p.amount_vnd AS expected,
+          o.status AS order_status,a.status AS attempt_status,
           (ic.committed_at < o.payment_deadline) AS timely,ic.committed_at IS NOT NULL AS has_time
         FROM merchant.payment_ingress i JOIN merchant.payment_obligations p ON p.id=i.obligation_id
-        JOIN merchant.orders o ON o.id=p.order_id LEFT JOIN merchant.payment_ingress_commits ic ON ic.ingress_id=i.id
-        WHERE i.id=$1 FOR UPDATE OF p`,
+        JOIN merchant.orders o ON o.id=p.order_id JOIN merchant.payment_attempts a ON a.id=i.attempt_id
+        LEFT JOIN merchant.payment_ingress_commits ic ON ic.ingress_id=i.id
+        WHERE i.id=$1 FOR UPDATE OF p,a`,
         [ingressId],
       );
       const r = data.rows[0];
@@ -286,7 +288,15 @@ export class CaptureService {
       else if (r.amount_vnd !== r.expected) disposition = 'MISMATCH';
       else disposition = 'SETTLEMENT';
       const receiptId = randomUUID(),
-        correlation = randomUUID();
+        correlation = randomUUID(),
+        paymentAttemptStatus =
+          r.amount_vnd === r.expected ? 'SUCCEEDED' : 'CAPTURE_MISMATCH',
+        paymentStatus =
+          disposition === 'SETTLEMENT' ? 'SETTLED' : r.obligation_status,
+        orderStatus =
+          disposition === 'SETTLEMENT'
+            ? 'AWAITING_CONFIRMATION'
+            : r.order_status;
       await c.query(
         `INSERT INTO merchant.receipts(id,obligation_id,ingress_id,provider_receipt_ref,amount_vnd,currency,disposition,provider_effective_at,confirmed_at)
         SELECT $2,i.obligation_id,i.id,i.provider_receipt_ref,i.amount_vnd,i.currency,$3,i.provider_effective_at,ic.committed_at
@@ -306,22 +316,42 @@ export class CaptureService {
           [refundId, receiptId, r.amount_vnd, r.currency, disposition],
         );
       }
-      await c.query(
+      const attemptUpdate = await c.query(
         `UPDATE merchant.payment_attempts SET status=$2,version=version+1,updated_at=clock_timestamp()
-        WHERE id=$1 AND status <> 'SUCCEEDED' AND status <> 'CAPTURE_MISMATCH'`,
-        [
-          r.attempt_id,
-          r.amount_vnd === r.expected ? 'SUCCEEDED' : 'CAPTURE_MISMATCH',
-        ],
+        WHERE id=$1 AND status <> 'SUCCEEDED' AND status <> 'CAPTURE_MISMATCH'
+        RETURNING status`,
+        [r.attempt_id, paymentAttemptStatus],
       );
+      const persistedPaymentAttemptStatus =
+        attemptUpdate.rows[0]?.status ??
+        (
+          await c.query(
+            'SELECT status FROM merchant.payment_attempts WHERE id=$1 FOR UPDATE',
+            [r.attempt_id],
+          )
+        ).rows[0]?.status;
+      if (!persistedPaymentAttemptStatus)
+        throw new Error('Payment attempt not found');
       const order = await c.query(
-        `UPDATE merchant.orders SET status=CASE WHEN $2='SETTLEMENT' THEN 'AWAITING_CONFIRMATION' ELSE status END,version=version+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING version::text`,
-        [r.order_id, disposition],
+        `UPDATE merchant.orders SET status=$2,version=version+1,updated_at=clock_timestamp()
+        WHERE id=$1 RETURNING version::text`,
+        [r.order_id, orderStatus],
       );
+      const beforeState = JSON.stringify({
+        orderStatus: r.order_status,
+        paymentStatus: r.obligation_status,
+        paymentAttemptStatus: r.attempt_status,
+      });
+      const afterState = JSON.stringify({
+        disposition,
+        orderStatus,
+        paymentStatus,
+        paymentAttemptStatus: persistedPaymentAttemptStatus,
+      });
       await c.query(
-        `INSERT INTO merchant.audit_events(service_id,action,entity_type,entity_id,outcome,after_state,correlation_id)
-        VALUES ('payment-capture','payment.capture','receipt',$1,'SUCCESS',$2,$3)`,
-        [receiptId, JSON.stringify({ disposition }), correlation],
+        `INSERT INTO merchant.audit_events(service_id,action,entity_type,entity_id,outcome,before_state,after_state,correlation_id)
+        VALUES ('payment-capture','payment.capture','receipt',$1,'SUCCESS',$2::jsonb,$3::jsonb,$4)`,
+        [receiptId, beforeState, afterState, correlation],
       );
       const types = [
         'PaymentReceiptRecorded',
