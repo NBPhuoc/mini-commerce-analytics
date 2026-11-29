@@ -66,17 +66,17 @@ and missing completion heartbeats; alert delivery is not established here.
 Investigate failures and persistent backlog, including database availability,
 locks and ingest rate.
 
-The worker also exposes `GET /health/diagnostics-retention` for an independent
-operator monitor. It returns 200 only after a purge finishes with no expired rows
-observed and until two hours after that completion; disabled purge, startup,
-failure, backlog, overlapping ticks, stale completion and shutdown return 503.
-Unreachable or timed-out probes must also alert. Keep this worker endpoint on a
-trusted operator network, and configure an independent monitor and notification
-route; this repository does not provide or verify alert delivery. Do not use it
-as business readiness or restart the worker automatically on a retention alert.
-The probe does not detect dropped diagnostics from the API or worker queues,
-and a later successful run clears earlier failure state. A 200 is a recent
-snapshot, not proof of continuous retention or complete capture.
+The compatibility endpoint `GET /health/diagnostics-retention` remains
+retention-only: 200 requires a recent successful purge with no expired rows;
+worker diagnostic loss does not change its status. The independent monitor uses
+`GET /health/diagnostics`, which requires both healthy retention and no
+worker-process dropped or unconfirmed diagnostics.
+
+Keep both endpoints on a trusted operator network. The loss count is in-memory,
+worker-only, and resets on restart; API-process losses remain stderr-warning
+only. Configure external monitoring and alert delivery separately. Neither
+endpoint proves durable loss monitoring, continuous retention, complete capture
+or 30-day retention.
 
 After the exclusive window, run `pnpm build` then `pnpm test:pilot:diagnostics`
 in a separate worktree with an exclusively controlled disposable Docker daemon.

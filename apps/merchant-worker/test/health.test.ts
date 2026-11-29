@@ -1,8 +1,6 @@
 import 'reflect-metadata';
-import {
-  ServiceUnavailableException,
-  type INestApplication,
-} from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
+import { recordPilotDiagnostic } from '@mec/config';
 import { NestFactory } from '@nestjs/core';
 import { Queue, QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -23,12 +21,12 @@ it('uses emitted Nest constructor metadata for both health dependencies', () => 
   ]);
 });
 
-it('resolves both providers and reports retention independently of liveness', async () => {
+it('keeps retention-only health separate from worker diagnostic loss', async () => {
   vi.stubEnv('MERCHANT_DATABASE_URL', '');
   vi.stubEnv('REDIS_URL', '');
   vi.stubEnv('MERCHANT_API_INTERNAL_URL', '');
   vi.stubEnv('MEC_PILOT_DIAGNOSTICS_PURGE', '');
-  vi.stubEnv('MEC_PILOT_DIAGNOSTICS', '');
+  vi.stubEnv('MEC_PILOT_DIAGNOSTICS_ENABLED', '1');
   let app: INestApplication | undefined;
   try {
     app = await NestFactory.create(WorkerModule, {
@@ -36,14 +34,28 @@ it('resolves both providers and reports retention independently of liveness', as
       abortOnError: false,
     });
     await app.init();
-    const controller = app.get(HealthController);
     const jobs = app.get(JobsService);
-    expect(controller.live()).toEqual({ status: 'ok' });
-    expect(() => controller.diagnosticsRetention()).toThrow(
-      ServiceUnavailableException,
+    const diagnosticHealth = jobs as unknown as {
+      diagnosticsRetentionHealthy: () => boolean;
+    };
+    vi.spyOn(diagnosticHealth, 'diagnosticsRetentionHealthy').mockReturnValue(
+      true,
     );
-    vi.spyOn(jobs, 'diagnosticsRetentionHealthy').mockReturnValue(true);
-    expect(controller.diagnosticsRetention()).toEqual({ status: 'ok' });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    recordPilotDiagnostic({
+      source: 'application',
+      event: 'payment.outcome_unknown',
+    });
+    await app.listen(0, '127.0.0.1');
+    const base = await app.getUrl();
+    const retentionResponse = await fetch(
+      `${base}/health/diagnostics-retention`,
+    );
+    expect(retentionResponse.status).toBe(200);
+    expect(await retentionResponse.json()).toEqual({ status: 'ok' });
+    const diagnosticsResponse = await fetch(`${base}/health/diagnostics`);
+    expect(diagnosticsResponse.status).toBe(503);
+    expect(await diagnosticsResponse.json()).toEqual({ status: 'unavailable' });
   } finally {
     await app?.close();
     vi.restoreAllMocks();

@@ -1,5 +1,6 @@
 import {
   closePilotDiagnostics,
+  getDroppedPilotDiagnosticsCount,
   purgePilotDiagnostics,
   recordPilotDiagnostic,
   startPilotDiagnostics,
@@ -131,6 +132,13 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
       this.diagnosticsPurgeHealthyAt !== undefined &&
       performance.now() - this.diagnosticsPurgeHealthyAt <
         diagnosticsPurgeMaxAgeMs
+    );
+  }
+
+  diagnosticsHealthy(): boolean {
+    return (
+      this.diagnosticsRetentionHealthy() &&
+      getDroppedPilotDiagnosticsCount() === 0
     );
   }
 

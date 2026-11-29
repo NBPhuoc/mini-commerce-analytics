@@ -64,6 +64,11 @@ let closing = false;
 let lastWarning = 0;
 let droppedRecords = 0;
 
+/** Number of selected diagnostics dropped or left unconfirmed in this process. */
+export function getDroppedPilotDiagnosticsCount(): number {
+  return droppedRecords;
+}
+
 function reportDroppedDiagnostics(count = 1): void {
   droppedRecords += count;
   warn();

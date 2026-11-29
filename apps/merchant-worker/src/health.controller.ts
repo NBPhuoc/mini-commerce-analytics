@@ -21,6 +21,13 @@ export class HealthController {
     return { status: 'ok' };
   }
 
+  @Get('diagnostics')
+  diagnostics(): { status: 'ok' } {
+    if (!this.jobs.diagnosticsHealthy())
+      throw new ServiceUnavailableException({ status: 'unavailable' });
+    return { status: 'ok' };
+  }
+
   @Get('ready')
   async ready(): Promise<{ status: 'ok' }> {
     if (!(await this.health.ready()))
