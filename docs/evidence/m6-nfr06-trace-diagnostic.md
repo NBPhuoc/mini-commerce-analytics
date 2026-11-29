@@ -133,14 +133,63 @@ This is application-path evidence only; it does not inspect dashboard export
 or prove dashboard TLS. This command was not run for this documentation change.
 
 The dashboard/TLS section above is a historical manual observation, not a
-reproduction supplied by `pnpm test:m5:acceptance`. Although that observation
-used the same Full graph for the fixture and dashboard export, the repository
-does not currently provide an executable command to fork the IPC fixture onto
-an already-running graph and compare its persisted identity with dashboard
-exported spans. The descriptions of that historical identity comparison,
-including its order-specific SQL and span/link counts, are therefore manual
-and incomplete as a repeatable procedure. Do not treat the commands below as
-reproducing that comparison.
+reproduction supplied by `pnpm test:m5:acceptance`. The command below now
+compares an operator-supplied OTLP JSON file and candidate JSON file; it does
+not obtain either file, query a database, or operate an Aspire graph. Its tests
+use synthetic OTLP-shaped JSON only. It does not reproduce the historical
+dashboard comparison or establish the actual dashboard export schema.
+
+## Compare supplied dashboard export and persisted candidate
+
+Run from the repository root. Keep both input files in a private directory
+with access limited to the operator. The JSON candidate must contain exactly
+the persisted checkout context and journal revision, as strings:
+
+```json
+{
+  "traceparent": "00-<32-lowercase-hex-trace-id>-<16-lowercase-hex-span-id>-01",
+  "revision": "42"
+}
+```
+
+The export input must be parsed OTLP JSON with `resourceSpans`,
+`scopeSpans`, and `spans` arrays. The adapter reads `service.name`, span
+identity/parent fields, link IDs, and the `merchant.journal.revision` link
+attribute. Trace IDs must be 32 lowercase hexadecimal characters and span IDs
+16 lowercase hexadecimal characters; zero IDs are invalid. It recognizes OTLP
+JSON string, integer, and double attribute values. It does not read Aspire ZIP
+archives or `aspire otel spans` output; extract the OTLP JSON yourself in a
+private workspace. The exact export format has not been confirmed against the
+installed Aspire version in this task.
+
+Run the local synthetic adapter and command tests with
+`pnpm test:m6:trace-export`.
+
+In the PowerShell example below, `$private` is the ACL-verified temporary
+directory created in the following capture instructions. Ensure both input
+files already exist there and are owned by this run.
+
+```powershell
+node tests/integration/m6-load/compare-dashboard-export.mjs --export "$private\dashboard-otlp.json" --candidate "$private\order-candidate.json"
+```
+
+Exit code `0` means the supplied candidate matched the trace; `1` means no
+connected trace matched; `2` means arguments, files, JSON, or candidate schema
+were invalid. Output contains only a generic result and never echoes file
+contents or paths. The command does not verify that the candidate came from a
+persisted order; the operator must source it from the authorized database
+observation. Never print, commit, or paste either input file. Delete private
+copies only after confirming they are owned by this run.
+
+The historical identity comparison remains manual evidence. This command and
+its synthetic tests make the comparison repeatable for supplied files only;
+they do not establish dashboard TLS, alert delivery, live-log redaction, or
+NFR-06 completion.
+
+**Historical procedure, not a current runbook:** the AppHost-path commands
+below are not session-bound. Do not run them until issue #68 establishes safe
+session identity, inventory, and cleanup. Preserve resources when ownership is
+uncertain.
 
 For manual dashboard/TLS capture only, use a separately isolated graph, never
 a shared running graph. First create a new directory with a protected Windows
@@ -187,17 +236,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Aspire export failed; see private output' }
 The span query and export can contain identifiers, resource data, or
 credentials. Keep all output, the archive, any fixture IPC message, and
 database results private; compare only in memory. Never paste, print, or commit
-their contents. These capture commands do not perform the missing
-fixture-to-dashboard identity comparison and do not establish that a rerun
-matches the historical result.
+their contents. The capture commands do not run the comparison themselves:
+extract the OTLP JSON and prepare the candidate file privately, then invoke the
+command above. This operator-supplied path has not been verified against a new
+dashboard export or shown to reproduce the historical result.
 
-After an operator has completed any manual inspection, stop only the isolated
-graph and remove its private artifacts:
-
-```powershell
-aspire stop --apphost infra/apphost/apphost.mts --non-interactive --nologo
-Remove-Item -Recurse -Force $private
-```
+The former AppHost-path stop and recursive cleanup instructions are withheld:
+they do not establish the identity of the session or the directory being
+removed. Follow a reviewed ownership-bound procedure once #68 resolves it.
 
 The prior mixed-version dashboard/TLS observation remains historical
 evidence only. No Aspire Full graph or export was run for this issue update.
