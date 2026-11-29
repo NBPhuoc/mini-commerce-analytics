@@ -154,6 +154,7 @@ try {
       .count(),
     0,
   );
+  await page.getByRole('note').getByText(demoLabel, { exact: true }).waitFor();
   const table = page.getByRole('tabpanel').getByRole('table');
   await table.waitFor();
   const columnHeaders = await table.getByRole('columnheader').allTextContents();
