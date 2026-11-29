@@ -339,6 +339,38 @@ try {
     }
     return state;
   };
+  const auditFailureOrder = await paidOrder(false);
+  const beforeAuditFailure = await snapshot();
+  await admin.query(`
+    CREATE FUNCTION merchant.reject_test_audit_failure() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.action = 'order.cancel' THEN
+        RAISE EXCEPTION 'synthetic critical audit failure';
+      END IF;
+      RETURN NEW;
+    END
+    $$
+  `);
+  await admin.query(`
+    CREATE TRIGGER reject_test_audit_failure
+    BEFORE INSERT ON merchant.audit_events
+    FOR EACH ROW EXECUTE FUNCTION merchant.reject_test_audit_failure()
+  `);
+  try {
+    const result = await post(
+      `/orders/${auditFailureOrder.orderId}/cancel`,
+      owner,
+      { expectedVersion: '1', reason: 'Synthetic audit rollback' },
+    );
+    assert.equal(result.status, 500);
+    assert.deepEqual(await snapshot(), beforeAuditFailure);
+  } finally {
+    await admin.query(
+      'DROP TRIGGER reject_test_audit_failure ON merchant.audit_events',
+    );
+    await admin.query('DROP FUNCTION merchant.reject_test_audit_failure()');
+  }
   const beforeDenials = await snapshot();
   const missing = randomUUID();
   for (const target of [foreign.orderId, missing]) {

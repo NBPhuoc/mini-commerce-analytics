@@ -155,18 +155,49 @@ try {
     status: 'AWAITING_CONFIRMATION',
     payment: 'SETTLED',
   });
+  const captureAudit = await admin.query(
+    `SELECT before_state,after_state FROM merchant.audit_events
+     WHERE action='payment.capture' AND entity_type='receipt' AND entity_id=$1`,
+    [a.receiptId],
+  );
+  assert.deepEqual(
+    captureAudit.rows.map((row) => ({
+      before_state: row.before_state && JSON.parse(row.before_state),
+      after_state: JSON.parse(row.after_state),
+    })),
+    [
+      {
+        before_state: {
+          orderStatus: 'AWAITING_PAYMENT',
+          paymentStatus: 'UNPAID',
+          paymentAttemptStatus: 'CREATED',
+        },
+        after_state: {
+          disposition: 'SETTLEMENT',
+          orderStatus: 'AWAITING_CONFIRMATION',
+          paymentStatus: 'SETTLED',
+          paymentAttemptStatus: 'SUCCEEDED',
+        },
+      },
+    ],
+  );
   assert.equal(
     (await service.accept({ ...first, amount: '99' }, source)).reason,
     'EVENT_CONFLICT',
   );
+  const excessCapture = await service.accept(
+    { ...first, receiptId: randomUUID(), amount: '99' },
+    { kind: 'QUERY' },
+  );
+  assert.equal(excessCapture.disposition, 'EXCESS');
+  const excessAudit = await admin.query(
+    `SELECT after_state FROM merchant.audit_events
+     WHERE action='payment.capture' AND entity_type='receipt' AND entity_id=$1`,
+    [excessCapture.receiptId],
+  );
   assert.equal(
-    (
-      await service.accept(
-        { ...first, receiptId: randomUUID() },
-        { kind: 'QUERY' },
-      )
-    ).disposition,
-    'EXCESS',
+    JSON.parse(excessAudit.rows[0].after_state).paymentAttemptStatus,
+    'SUCCEEDED',
   );
   const duplicate = await service.accept(first, { kind: 'QUERY' });
   assert.equal(duplicate.receiptId, a.receiptId);
