@@ -62,13 +62,21 @@ let pending: StoredDiagnostic[] = [];
 let draining = false;
 let closing = false;
 let lastWarning = 0;
+let droppedRecords = 0;
+
+function reportDroppedDiagnostics(count = 1): void {
+  droppedRecords += count;
+  warn();
+}
 
 function warn(): void {
   const now = Date.now();
   if (now - lastWarning < WARNING_INTERVAL_MS) return;
   lastWarning = now;
   try {
-    console.warn('Pilot diagnostics unavailable or records dropped');
+    console.warn(
+      `Pilot diagnostics unavailable; dropped records since process start: ${droppedRecords}`,
+    );
   } catch {
     // Logging is best effort and must not affect business operations.
   }
@@ -145,7 +153,7 @@ async function drain(url: string): Promise<void> {
           [item.source, item.event, JSON.stringify(item.fields)],
         );
       } catch {
-        warn();
+        reportDroppedDiagnostics();
       }
     }
   } finally {
@@ -159,22 +167,28 @@ export function recordPilotDiagnostic(input: PilotDiagnostic): void {
   try {
     const url = process.env.MERCHANT_DATABASE_URL;
     const item = sanitize(input);
-    if (!url || !item || closing || pending.length >= MAX_PENDING) {
+    if (!item) {
       warn();
+      return;
+    }
+    if (!url || closing || pending.length >= MAX_PENDING) {
+      reportDroppedDiagnostics();
       return;
     }
     pending.push(item);
     void drain(url);
   } catch {
-    warn();
+    reportDroppedDiagnostics();
   }
 }
 
 /** Release the sink on application shutdown; queued records are best effort. */
 export async function closePilotDiagnostics(): Promise<void> {
   closing = true;
-  if (pending.length > 0) warn();
-  pending = [];
+  if (pending.length > 0) {
+    reportDroppedDiagnostics(pending.length);
+    pending = [];
+  }
   const current = pool;
   pool = undefined;
   if (current) {
