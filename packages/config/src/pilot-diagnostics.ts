@@ -75,7 +75,7 @@ function warn(): void {
   lastWarning = now;
   try {
     console.warn(
-      `Pilot diagnostics unavailable; dropped records since process start: ${droppedRecords}`,
+      `Pilot diagnostics unavailable; dropped or unconfirmed records since process start: ${droppedRecords}`,
     );
   } catch {
     // Logging is best effort and must not affect business operations.

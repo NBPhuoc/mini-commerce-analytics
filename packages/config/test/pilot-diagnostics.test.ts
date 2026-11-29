@@ -41,7 +41,7 @@ describe('pilot diagnostic loss reporting', () => {
     for (let index = 0; index < 101; index += 1) recordPilotDiagnostic(input);
 
     expect(warn).toHaveBeenCalledExactlyOnceWith(
-      'Pilot diagnostics unavailable; dropped records since process start: 1',
+      'Pilot diagnostics unavailable; dropped or unconfirmed records since process start: 1',
     );
   });
 
@@ -57,7 +57,7 @@ describe('pilot diagnostic loss reporting', () => {
 
     await vi.waitFor(() =>
       expect(warn).toHaveBeenCalledWith(
-        'Pilot diagnostics unavailable; dropped records since process start: 1',
+        'Pilot diagnostics unavailable; dropped or unconfirmed records since process start: 1',
       ),
     );
     expect(warn).not.toHaveBeenCalledWith(
@@ -86,7 +86,7 @@ describe('pilot diagnostic loss reporting', () => {
     });
     await closePilotDiagnostics();
     expect(warn).toHaveBeenCalledWith(
-      'Pilot diagnostics unavailable; dropped records since process start: 1',
+      'Pilot diagnostics unavailable; dropped or unconfirmed records since process start: 1',
     );
 
     releaseInsert();
