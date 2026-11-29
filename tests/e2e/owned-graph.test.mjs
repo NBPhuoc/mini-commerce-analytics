@@ -148,8 +148,7 @@ test('Full graph never adopts an unrepresented DCP tunnel container', () => {
     'an unlabeled DCP tunnel fails closed',
   );
   assert.throws(
-    () =>
-      capture(new Set(), [...fullIds, tunnelId], [...fullIds, tunnelId]),
+    () => capture(new Set(), [...fullIds, tunnelId], [...fullIds, tunnelId]),
     /Aspire label set mismatch/u,
     'a tunnel with a spoofed run label is not adopted',
   );
