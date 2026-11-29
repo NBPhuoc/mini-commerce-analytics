@@ -39,12 +39,12 @@ FR-04,FR-04.C,S12,ADR-03,T04,M2,integration,,planned,,
 FR-04,FR-04.C,S12,ADR-03,T56,M2,integration,,planned,,
 FR-04,FR-04.D,S12,ADR-03,T05,M2,integration,,planned,,
 FR-04,FR-04.D,S12,ADR-03,T58,M2,integration,tests/integration/m2-live/run.mjs,passed,docs/evidence/m6.md,Invalid media and ninth position preserved all eight original records and bytes. Independent PostgreSQL checks proved same-SKU filters and both stable price directions.
-FR-05,FR-05.A,S12,ADR-04,T06,M3,integration,,planned,,
+FR-05,FR-05.A,S12,ADR-04,T06,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m3.md,"Quantity bounds and the 50-line limit reject invalid writes without changing the cart."
 FR-05,FR-05.A,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
 FR-05,FR-05.B,S12,ADR-04,T06,M3,integration,tests/e2e/m3/cart.mjs,pass,docs/evidence/m3.md,
 FR-05,FR-05.B,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
-FR-05,FR-05.C,S12,ADR-04,T04,M3,integration,,planned,,
-FR-05,FR-05.C,S12,ADR-04,T07,M3,integration,,planned,,
+FR-05,FR-05.C,S12,ADR-04,T04,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m3.md,"Cart projections report changed-price and out-of-stock warnings; price changes require explicit acknowledgement."
+FR-05,FR-05.C,S12,ADR-04,T07,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m3.md,"Cart projections report changed-price and out-of-stock warnings; price changes require explicit acknowledgement."
 FR-05,FR-05.C,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
 FR-05,FR-05.D,S12,ADR-04,T07,M3,integration,,planned,,
 FR-05,FR-05.D,S12,ADR-04,T08,M3,integration,,planned,,
@@ -54,13 +54,13 @@ FR-06,FR-06.A,S12,ADR-04,T07,M3–4,integration,,planned,,
 FR-06,FR-06.A,S12,ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 FR-06,FR-06.B,S12,ADR-04,T07,M3–4,integration,,planned,,
 FR-06,FR-06.B,S12,ADR-04,T48,M3–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m6.md,Live checkout serialized ahead of the stale cart write. A versioned retry preserved exact later cart quantity without changing order or reservation.
-FR-06,FR-06.C,S12,ADR-04,T03,M3–4,integration,,planned,,
+FR-06,FR-06.C,S12,ADR-04,T03,M3–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m3.md,"Edited source SKU code, price, product name and address do not alter accepted order snapshots or operation lookup."
 FR-06,FR-06.C,S12,ADR-04,T49,M3–4,integration,tests/integration/m3-quote/run.mjs,passed,docs/evidence/m6.md,Zero total COD oversized note and client total were rejected without effects. The winning order preserved normalized note and server-derived total.
 FR-06,FR-06.D,S12,ADR-04,T10,M3–4,integration,tests/integration/m3-live/cart-quote.mjs,pass,docs/evidence/m3.md,
 FR-06,FR-06.D,S12,ADR-04,T32,M3–4,integration,,planned,,
 FR-06,FR-06.D,S12,ADR-04,PG-24,M3–4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,A changed request with the same key conflicted without creating another order hold payment attempt or provider transaction.
-FR-06,FR-06.E,S12,ADR-04,T08,M3–4,integration,,planned,,
-FR-06,FR-06.E,S12,ADR-04,T09,M3–4,integration,,planned,,
+FR-06,FR-06.E,S12,ADR-04,T08,M3–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m3.md,"A multi-line shortage creates no order, stock or payment effects and preserves the cart."
+FR-06,FR-06.E,S12,ADR-04,T09,M3–4,integration,tests/integration/m3-order-placement/run.mjs,passed,docs/evidence/m3.md,"A multi-line shortage creates no order, stock or payment effects and preserves the cart."
 FR-06,FR-06.F,S12,ADR-04,T10,M3–4,integration,tests/e2e/m3/checkout.mjs,pass,docs/evidence/m3.md,
 FR-06,FR-06.F,S12,ADR-04,T32,M3–4,integration,,planned,,
 FR-06,FR-06.F,S12,ADR-04,T55,M3–4,integration,tests/integration/m4-payment-attempts/run.mjs,passed,docs/evidence/m6.md,Pre- and post-persistence timeout recovered the original provider reference and key only. An unknown attempt blocked a fresh key.

@@ -66,6 +66,7 @@ const full =
   (suite === 'm4-returns' && process.argv[3] === '--full');
 const tester = ['m4-exceptions', 'm4-expiry', 'm6-pg26'].includes(suite);
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const appHostArgument = 'infra/apphost/apphost.mts';
 const appHost = fileURLToPath(
   new URL('../../infra/apphost/apphost.mts', import.meta.url),
 );
@@ -102,6 +103,7 @@ function run(executable, args, options = {}) {
     encoding: 'utf8',
     timeout: 240_000,
     windowsHide: true,
+    shell: process.platform === 'win32' && executable === 'aspire',
     ...options,
   });
   if (result.error?.code === 'ENOENT') {
@@ -115,7 +117,7 @@ function run(executable, args, options = {}) {
 
 const flags = ['--non-interactive', '--nologo'];
 const aspire = (...args) =>
-  run('aspire', [...args, '--apphost', appHost, ...flags]);
+  run('aspire', [...args, '--apphost', appHostArgument, ...flags]);
 const sessions = (options) =>
   JSON.parse(run('aspire', ['ps', '--format', 'Json', ...flags], options));
 
@@ -508,7 +510,7 @@ try {
   if (starting && launched) {
     try {
       const diagnostic = (...args) =>
-        run('aspire', [...args, '--apphost', appHost, ...flags], {
+        run('aspire', [...args, '--apphost', appHostArgument, ...flags], {
           timeout: 10_000,
         });
       for (const line of startupDiagnostics(
@@ -557,7 +559,14 @@ try {
           const graph = JSON.parse(
             run(
               'aspire',
-              ['describe', '--format', 'Json', '--apphost', appHost, ...flags],
+              [
+                'describe',
+                '--format',
+                'Json',
+                '--apphost',
+                appHostArgument,
+                ...flags,
+              ],
               { timeout: remaining() },
             ),
           );
@@ -578,7 +587,7 @@ try {
             listContainers(),
           );
           assertOwnedSession(cleanupSessions(), ownedSession, appHost);
-          run('aspire', ['stop', '--apphost', appHost, ...flags], {
+          run('aspire', ['stop', '--apphost', appHostArgument, ...flags], {
             timeout: remaining(),
           });
           while (true) {

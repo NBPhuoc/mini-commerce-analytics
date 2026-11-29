@@ -133,6 +133,15 @@ try {
     'insert into merchant.inventory_balances(sku_id,physical,reserved) values ($1,200,0)',
     [sku],
   );
+  const boundarySku = randomUUID();
+  await admin.query(
+    "insert into merchant.skus(id,product_id,code,attributes,price_vnd,status) values ($1,$2,'BOUNDARY','{\"boundary\":\"yes\"}',100,'ACTIVE')",
+    [boundarySku, product],
+  );
+  await admin.query(
+    'insert into merchant.inventory_balances(sku_id,physical,reserved) values ($1,100,0)',
+    [boundarySku],
+  );
   const token = randomBytes(32).toString('base64url');
   const guest = randomUUID(),
     customer = randomUUID();
@@ -150,7 +159,8 @@ try {
   );
   app = await NestFactory.create(CartModule, { logger: false });
   await app.listen(0, '127.0.0.1');
-  const origin = `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1/cart/merge`;
+  const cartOrigin = `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1/cart`;
+  const origin = `${cartOrigin}/merge`;
   const request = async (who, path, method, body, key) => {
     const response = await fetch(origin + path, {
       method,
@@ -168,17 +178,167 @@ try {
       cookie: response.headers.get('set-cookie'),
     };
   };
-  const cartRead = async () => {
-    const response = await fetch(
-      `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1/cart`,
-      {
-        headers: {
-          authorization: `Bearer ${signAccessToken(actor.id, actor.session)}`,
-        },
+  const cartRead = async (who = actor) => {
+    const response = await fetch(cartOrigin, {
+      headers: {
+        authorization: `Bearer ${signAccessToken(who.id, who.session)}`,
       },
-    );
+    });
     return { status: response.status, body: await response.json() };
   };
+  const putCartLine = async (
+    who,
+    skuId,
+    quantity,
+    expectedVersion,
+    acknowledgeWarnings,
+  ) => {
+    const response = await fetch(`${cartOrigin}/lines/${skuId}`, {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${signAccessToken(who.id, who.session)}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        quantity,
+        expectedVersion,
+        ...(acknowledgeWarnings === undefined ? {} : { acknowledgeWarnings }),
+      }),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const initialLineCart = await cartRead(foreign);
+  assert.equal(initialLineCart.status, 200);
+  assert.deepEqual(initialLineCart.body.lines, []);
+  await admin.query('UPDATE merchant.skus SET price_vnd=101 WHERE id=$1', [
+    boundarySku,
+  ]);
+  const addAtLimit = await putCartLine(
+    foreign,
+    boundarySku,
+    99,
+    initialLineCart.body.version,
+  );
+  assert.equal(addAtLimit.status, 200, JSON.stringify(addAtLimit.body));
+  assert.equal(addAtLimit.body.lines[0].quantity, 99);
+  assert.deepEqual(addAtLimit.body.lines[0].warnings, []);
+  const beforeInvalidQuantity = addAtLimit.body;
+  for (const quantity of [0, 100, 1.5, '2']) {
+    const invalidQuantity = await putCartLine(
+      foreign,
+      boundarySku,
+      quantity,
+      beforeInvalidQuantity.version,
+    );
+    assert.equal(invalidQuantity.status, 400);
+    assert.deepEqual((await cartRead(foreign)).body, beforeInvalidQuantity);
+  }
+  await admin.query('UPDATE merchant.skus SET price_vnd=102 WHERE id=$1', [
+    boundarySku,
+  ]);
+  await admin.query(
+    'UPDATE merchant.inventory_balances SET physical=98 WHERE sku_id=$1',
+    [boundarySku],
+  );
+  const warningCart = await cartRead(foreign);
+  assert.deepEqual(warningCart.body.lines[0].warnings, [
+    'OUT_OF_STOCK',
+    'PRICE_CHANGED',
+  ]);
+  await admin.query(
+    'UPDATE merchant.inventory_balances SET physical=100 WHERE sku_id=$1',
+    [boundarySku],
+  );
+  const priceWarningCart = await cartRead(foreign);
+  assert.deepEqual(priceWarningCart.body.lines[0].warnings, ['PRICE_CHANGED']);
+  const rejectedWarningWrite = await putCartLine(
+    foreign,
+    boundarySku,
+    99,
+    priceWarningCart.body.version,
+  );
+  assert.equal(rejectedWarningWrite.status, 409);
+  assert.equal(rejectedWarningWrite.body.code, 'PRICE_CHANGED');
+  assert.deepEqual((await cartRead(foreign)).body, priceWarningCart.body);
+  const acknowledgedWarningWrite = await putCartLine(
+    foreign,
+    boundarySku,
+    99,
+    priceWarningCart.body.version,
+    true,
+  );
+  assert.equal(
+    acknowledgedWarningWrite.status,
+    200,
+    JSON.stringify(acknowledgedWarningWrite.body),
+  );
+  assert.deepEqual(acknowledgedWarningWrite.body.lines[0].warnings, []);
+  await admin.query(
+    'UPDATE merchant.inventory_balances SET physical=98 WHERE sku_id=$1',
+    [boundarySku],
+  );
+  const outOfStockCart = await cartRead(foreign);
+  assert.deepEqual(outOfStockCart.body.lines[0].warnings, ['OUT_OF_STOCK']);
+  const availableQuantity = await putCartLine(
+    foreign,
+    boundarySku,
+    98,
+    outOfStockCart.body.version,
+  );
+  assert.equal(availableQuantity.status, 200);
+  assert.deepEqual(availableQuantity.body.lines[0].warnings, []);
+  const fiftyLineSkus = [];
+  for (let index = 0; index < 49; index++) {
+    const lineProduct = randomUUID();
+    const lineSku = randomUUID();
+    await admin.query(
+      "insert into merchant.products(id,category_id,name,description,status) values ($1,$2,'Line','','ACTIVE')",
+      [lineProduct, category],
+    );
+    await admin.query(
+      "insert into merchant.skus(id,product_id,code,attributes,price_vnd,status) values ($1,$2,$3,'{}',100,'ACTIVE')",
+      [lineSku, lineProduct, `LINE-${index}`],
+    );
+    await admin.query(
+      'insert into merchant.inventory_balances(sku_id,physical,reserved) values ($1,1,0)',
+      [lineSku],
+    );
+    fiftyLineSkus.push(lineSku);
+  }
+  let manyLineCart = availableQuantity.body;
+  for (const lineSku of fiftyLineSkus) {
+    const addedLine = await putCartLine(
+      foreign,
+      lineSku,
+      1,
+      manyLineCart.version,
+    );
+    assert.equal(addedLine.status, 200, JSON.stringify(addedLine.body));
+    manyLineCart = addedLine.body;
+  }
+  assert.equal(manyLineCart.lines.length, 50);
+  const overLimitSku = randomUUID();
+  const overLimitProduct = randomUUID();
+  await admin.query(
+    "insert into merchant.products(id,category_id,name,description,status) values ($1,$2,'Overflow','','ACTIVE')",
+    [overLimitProduct, category],
+  );
+  await admin.query(
+    "insert into merchant.skus(id,product_id,code,attributes,price_vnd,status) values ($1,$2,'OVERFLOW','{}',100,'ACTIVE')",
+    [overLimitSku, overLimitProduct],
+  );
+  await admin.query(
+    'insert into merchant.inventory_balances(sku_id,physical,reserved) values ($1,1,0)',
+    [overLimitSku],
+  );
+  const overLimit = await putCartLine(
+    foreign,
+    overLimitSku,
+    1,
+    manyLineCart.version,
+  );
+  assert.equal(overLimit.status, 400);
+  assert.deepEqual((await cartRead(foreign)).body, manyLineCart);
   const key = randomUUID();
   const payload = { guestCartVersion: '1', customerCartVersion: '1' };
   const merged = await request(actor, '', 'POST', payload, key);

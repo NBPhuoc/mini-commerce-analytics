@@ -102,6 +102,9 @@ try {
     await page.locator('.cart-line').getByRole('spinbutton').inputValue(),
     '7',
   );
+  const lineTotal = `${(BigInt(sku.price) * 7n).toLocaleString('vi-VN')} ₫`;
+  await page.getByText(`Thành tiền: ${lineTotal}`, { exact: true }).waitFor();
+  await page.getByText(`Tạm tính: ${lineTotal}`, { exact: true }).waitFor();
 
   await page.getByRole('link', { name: 'Đăng nhập để gộp giỏ hàng' }).click();
   await page.getByLabel('Email').fill(email);
