@@ -398,6 +398,133 @@ try {
     winner_lines: 0,
     loser_lines: 1,
   });
+  const acceptedCustomer = customers[winner];
+  const acceptedAddress = await admin.query(
+    'SELECT recipient, phone, locality, detail FROM merchant.addresses WHERE id=$1',
+    [acceptedCustomer.address],
+  );
+  await admin.query(
+    "UPDATE merchant.skus SET code='SKU-1-EDITED', price_vnd=777, version=version+1 WHERE id=$1",
+    [sku],
+  );
+  await admin.query(
+    "UPDATE merchant.products SET name='Edited product after acceptance', version=version+1 WHERE id=$1",
+    [product],
+  );
+  await admin.query(
+    "UPDATE merchant.addresses SET recipient='Edited after acceptance', detail='Edited detail' WHERE id=$1",
+    [acceptedCustomer.address],
+  );
+  const acceptedSnapshot = await admin.query(
+    `SELECT o.recipient, o.phone, o.locality, o.address_detail,
+            l.sku_code, l.product_name, l.unit_price_vnd::text AS unit_price,
+            l.line_total_vnd::text AS line_total
+     FROM merchant.orders o
+     JOIN merchant.order_lines l ON l.order_id=o.id
+     WHERE o.id=$1 AND l.sku_id=$2`,
+    [created.id, sku],
+  );
+  assert.deepEqual(acceptedSnapshot.rows[0], {
+    recipient: acceptedAddress.rows[0].recipient,
+    phone: acceptedAddress.rows[0].phone,
+    locality: acceptedAddress.rows[0].locality,
+    address_detail: acceptedAddress.rows[0].detail,
+    sku_code: 'SKU-1',
+    product_name: 'Product',
+    unit_price: '100',
+    line_total: '100',
+  });
+  const acceptedApiSnapshot = await request(
+    `${orderUrl}/operations/${keys[winner]}`,
+    acceptedCustomer,
+  );
+  assert.equal(acceptedApiSnapshot.status, 200);
+  assert.deepEqual(acceptedApiSnapshot.body.order.address, created.address);
+  assert.deepEqual(acceptedApiSnapshot.body.order.lines, created.lines);
+
+  const shortageSkus = [randomUUID(), randomUUID()];
+  for (const [index, id] of shortageSkus.entries()) {
+    await admin.query(
+      "INSERT INTO merchant.skus (id,product_id,code,attributes,price_vnd,status) VALUES ($1,$2,$3,$4::jsonb,100,'ACTIVE')",
+      [
+        id,
+        product,
+        `FR06E-${index}`,
+        JSON.stringify({ variant: `fr06e-${index}` }),
+      ],
+    );
+    await admin.query(
+      'INSERT INTO merchant.inventory_balances (sku_id,physical,reserved) VALUES ($1,2,0)',
+      [id],
+    );
+  }
+  const shortageCustomer = await customer(5);
+  await admin.query('DELETE FROM merchant.cart_lines WHERE cart_id=$1', [
+    shortageCustomer.cart,
+  ]);
+  for (const [index, id] of shortageSkus.entries()) {
+    await admin.query(
+      'INSERT INTO merchant.cart_lines (cart_id,sku_id,slot,quantity,observed_price_vnd) VALUES ($1,$2,$3,1,100)',
+      [shortageCustomer.cart, id, index + 1],
+    );
+  }
+  const shortageQuote = await request(
+    quoteUrl,
+    shortageCustomer,
+    {
+      cartVersion: '1',
+      addressId: shortageCustomer.address,
+      addressVersion: '1',
+      orderNote: 'FR-06.E shortage',
+    },
+    randomUUID(),
+  );
+  assert.equal(shortageQuote.body.lines.length, 2);
+  assert.equal(shortageQuote.status, 201, JSON.stringify(shortageQuote.body));
+  await admin.query(
+    'UPDATE merchant.inventory_balances SET physical=0 WHERE sku_id=$1',
+    [shortageSkus[1]],
+  );
+  const shortageKey = randomUUID();
+  const shortagePlacement = await request(
+    orderUrl,
+    shortageCustomer,
+    {
+      quoteId: shortageQuote.body.id,
+      quoteVersion: '1',
+      confirmFingerprint: shortageQuote.body.fingerprint,
+    },
+    shortageKey,
+  );
+  assert.equal(shortagePlacement.status, 409);
+  assert.equal(shortagePlacement.body.code, 'OUT_OF_STOCK');
+  const shortageState = await admin.query(
+    `SELECT
+       (SELECT count(*)::int FROM merchant.orders WHERE account_id=$1) AS orders,
+       (SELECT count(*)::int FROM merchant.reservations r JOIN merchant.order_lines l ON l.id=r.order_line_id JOIN merchant.orders o ON o.id=l.order_id WHERE o.account_id=$1) AS reservations,
+       (SELECT count(*)::int FROM merchant.stock_movements WHERE sku_id=ANY($2::uuid[])) AS movements,
+       (SELECT count(*)::int FROM merchant.payment_obligations po JOIN merchant.orders o ON o.id=po.order_id WHERE o.account_id=$1) AS obligations,
+       (SELECT count(*)::int FROM merchant.operation_keys WHERE actor_id=$1 AND action='checkout.place' AND key=$3 AND outcome='SUCCESS') AS successful_operations,
+       (SELECT sum(reserved)::int FROM merchant.inventory_balances WHERE sku_id=ANY($2::uuid[])) AS reserved`,
+    [shortageCustomer.account, shortageSkus, shortageKey],
+  );
+  assert.deepEqual(shortageState.rows[0], {
+    orders: 0,
+    reservations: 0,
+    movements: 0,
+    obligations: 0,
+    successful_operations: 0,
+    reserved: 0,
+  });
+  const remainingCartLines = await admin.query(
+    'SELECT sku_id, quantity FROM merchant.cart_lines WHERE cart_id=$1 ORDER BY slot',
+    [shortageCustomer.cart],
+  );
+  assert.deepEqual(remainingCartLines.rows, [
+    { sku_id: shortageSkus[0], quantity: 1 },
+    { sku_id: shortageSkus[1], quantity: 1 },
+  ]);
+
   const journal = await admin.query(
     'SELECT entity FROM merchant.change_journal WHERE revision=(SELECT max(revision) FROM merchant.change_journal) ORDER BY entity',
   );

@@ -126,6 +126,14 @@ export default function CartClient() {
     );
   }
   const conflicts = cart?.unresolvedMerges ?? [];
+  const subtotal =
+    cart?.lines
+      .reduce(
+        (total, line) =>
+          total + BigInt(line.currentUnitPrice) * BigInt(line.quantity),
+        0n,
+      )
+      .toString() ?? '0';
   return (
     <main className="catalog-shell cart-page">
       <header className="catalog-header">
@@ -178,6 +186,14 @@ export default function CartClient() {
                     <h2>{line.productName}</h2>
                     <p>Mã biến thể: {line.skuCode}</p>
                     <p>{money(line.currentUnitPrice)} / sản phẩm</p>
+                    <p>
+                      Thành tiền:{' '}
+                      {money(
+                        (
+                          BigInt(line.currentUnitPrice) * BigInt(line.quantity)
+                        ).toString(),
+                      )}
+                    </p>
                     {line.warnings.map((warning) => (
                       <p role="status" className="cart-warning" key={warning}>
                         {warning === 'INACTIVE'
@@ -223,6 +239,11 @@ export default function CartClient() {
                   </button>
                 </article>
               ))}
+              {cart.lines.length > 0 && (
+                <p>
+                  <strong>Tạm tính: {money(subtotal)}</strong>
+                </p>
+              )}
             </div>
             {conflicts.map((merge) => (
               <section className="cart-merge" key={merge.mergeId}>
