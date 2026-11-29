@@ -4,6 +4,12 @@ const invalidIdentityMessage = 'Invalid launched Aspire session identity';
 const ownershipChangedMessage =
   'Aspire session ownership changed; refusing to stop';
 
+export function refuseUnsafeSessionInventory() {
+  throw new Error(
+    'Aspire session inventory is not read-only; refusing to inspect or mutate sessions',
+  );
+}
+
 function isRecord(value) {
   return typeof value === 'object' && value !== null;
 }

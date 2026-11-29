@@ -375,12 +375,7 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
     assert.equal(result.lockPresent, true);
     assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
   });
-  for (const scenario of [
-    'residual-named',
-    'persistent-residual-anonymous',
-    'full-residual-anonymous',
-    'full-residual-named',
-  ]) {
+  for (const scenario of ['residual-named', 'persistent-residual-anonymous']) {
     await t.test(
       `${scenario} preserves all residual volumes and lock`,
       async (t) => {
@@ -401,11 +396,11 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
       assert.equal(commands(result, 'docker', 'volume', 'rm').length, 1);
     },
   );
-  await t.test('Full graph removes only its owned named volume', async (t) => {
+  await t.test('Full runner refuses unsafe session inventory before side effects', async (t) => {
     const result = await fixture(t, 'full-clean');
-    assert.equal(result.error, undefined);
+    assert.match(result.error?.message ?? '', /session inventory is not read-only/u);
     assert.equal(result.lockPresent, false);
-    assert.equal(commands(result, 'docker', 'volume', 'rm').length, 1);
+    assert.equal(result.calls.length, 0);
   });
   for (const scenario of [
     'persistent-create-timeout',
