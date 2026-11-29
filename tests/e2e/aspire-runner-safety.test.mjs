@@ -396,12 +396,18 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
       assert.equal(commands(result, 'docker', 'volume', 'rm').length, 1);
     },
   );
-  await t.test('Full runner refuses unsafe session inventory before side effects', async (t) => {
-    const result = await fixture(t, 'full-clean');
-    assert.match(result.error?.message ?? '', /session inventory is not read-only/u);
-    assert.equal(result.lockPresent, false);
-    assert.equal(result.calls.length, 0);
-  });
+  await t.test(
+    'Full runner refuses unsafe session inventory before side effects',
+    async (t) => {
+      const result = await fixture(t, 'full-clean');
+      assert.match(
+        result.error?.message ?? '',
+        /session inventory is not read-only/u,
+      );
+      assert.equal(result.lockPresent, false);
+      assert.equal(result.calls.length, 0);
+    },
+  );
   for (const scenario of [
     'persistent-create-timeout',
     'persistent-replaced',
