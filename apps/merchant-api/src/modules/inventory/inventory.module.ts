@@ -12,6 +12,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { adjustInventory } from '@mec/domain';
+import { containsSensitiveReasonContent } from '../sensitive-reason.js';
 import { trace } from '@opentelemetry/api';
 import type { Pool } from 'pg';
 import {
@@ -87,7 +88,12 @@ function input(value: unknown) {
     fail('INVALID_INPUT', 400);
   if (typeof body.reason !== 'string') fail('INVALID_INPUT', 400);
   const reason = body.reason.trim().normalize('NFC');
-  if (!reason || [...reason].length > 500 || /[\p{Cc}\p{Cf}]/u.test(reason))
+  if (
+    !reason ||
+    [...reason].length > 500 ||
+    /[\p{Cc}\p{Cf}]/u.test(reason) ||
+    containsSensitiveReasonContent(reason)
+  )
     fail('INVALID_INPUT', 400);
   if (
     typeof body.expectedVersion !== 'string' ||
