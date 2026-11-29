@@ -157,7 +157,7 @@ async function fixture(t, scenario) {
     if (executable === 'aspire' && args[0] === 'stop') {
       if (scenario === 'elapsed-stop') elapsed += 12_000;
       if (scenario === 'both-fail') return failed();
-      if (scenario === 'lock-replaced') {
+      if (scenario.includes('lock-replaced')) {
         renameSync(lock, lock + '.original');
         writeFileSync(lock, 'foreign lock');
       }
@@ -407,6 +407,16 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
       },
     );
   }
+  await t.test(
+    'lock replacement during stop prevents destructive volume cleanup',
+    async (t) => {
+      const result = await fixture(t, 'persistent-lock-replaced');
+      assert(result.error);
+      assert.equal(result.lockPresent, true);
+      assert.equal(result.lockContents, 'foreign lock');
+      assert.equal(commands(result, 'docker', 'volume', 'rm').length, 0);
+    },
+  );
   await t.test(
     'owned persistent volume is removed after graph stops',
     async (t) => {

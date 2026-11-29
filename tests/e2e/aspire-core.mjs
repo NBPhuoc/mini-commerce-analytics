@@ -25,6 +25,7 @@ import {
 } from './owned-aspire-cleanup.mjs';
 import {
   acquireRecoveryLock,
+  assertRecoveryLockCurrent,
   releaseRecoveryLock,
 } from '../integration/aspire-recovery/recovery-lock.mjs';
 
@@ -593,6 +594,7 @@ try {
           run('aspire', ['stop', '--apphost', appHostArgument, ...flags], {
             timeout: remaining(),
           });
+          await assertRecoveryLockCurrent(lock);
           while (true) {
             const all = listContainers();
             const labeled = listContainers('--filter', graphFilter);
@@ -651,6 +653,7 @@ try {
             'Test volume is still attached',
           );
           // Docker exposes no immutable volume ID; this requires exclusive Docker access.
+          await assertRecoveryLockCurrent(lock);
           dockerCleanup('volume', 'rm', volume);
           assert(
             !dockerCleanup('volume', 'ls', '--format', '{{.Name}}')
