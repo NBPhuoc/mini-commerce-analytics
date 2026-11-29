@@ -39,9 +39,7 @@ it('resolves both providers and reports diagnostics independently of liveness', 
     const controller = app.get(HealthController);
     const jobs = app.get(JobsService);
     expect(controller.live()).toEqual({ status: 'ok' });
-    expect(() => controller.diagnostics()).toThrow(
-      ServiceUnavailableException,
-    );
+    expect(() => controller.diagnostics()).toThrow(ServiceUnavailableException);
     vi.spyOn(jobs, 'diagnosticsHealthy').mockReturnValue(true);
     expect(controller.diagnostics()).toEqual({ status: 'ok' });
   } finally {

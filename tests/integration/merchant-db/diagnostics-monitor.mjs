@@ -5,10 +5,10 @@ export async function probe(port) {
     throw new Error('Invalid monitor port');
   let response;
   try {
-    response = await fetch(
-      `http://127.0.0.1:${port}/health/diagnostics`,
-      { signal: AbortSignal.timeout(2_000), redirect: 'error' },
-    );
+    response = await fetch(`http://127.0.0.1:${port}/health/diagnostics`, {
+      signal: AbortSignal.timeout(2_000),
+      redirect: 'error',
+    });
   } catch {
     return 'unreachable';
   }
