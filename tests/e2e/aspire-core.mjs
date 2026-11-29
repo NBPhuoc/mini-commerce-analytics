@@ -15,6 +15,7 @@ import {
 import {
   assertNoAppHostSession,
   assertOwnedSession,
+  refuseUnsafeSessionInventory,
   validateOwnedSession,
 } from './owned-aspire.mjs';
 import {
@@ -119,7 +120,9 @@ const flags = ['--non-interactive', '--nologo'];
 const aspire = (...args) =>
   run('aspire', [...args, '--apphost', appHostArgument, ...flags]);
 const sessions = (options) =>
-  JSON.parse(run('aspire', ['ps', '--format', 'Json', ...flags], options));
+  full
+    ? refuseUnsafeSessionInventory()
+    : JSON.parse(run('aspire', ['ps', '--format', 'Json', ...flags], options));
 
 const services = ['storefront', 'admin', 'merchant-api', 'mailpit'];
 const jobs = ['demo-admin-init'];

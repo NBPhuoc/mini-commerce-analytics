@@ -43,6 +43,21 @@ async function fixture(t, scenario) {
       },
     },
   });
+  if (scenario.startsWith('full-fixture-')) {
+    const ownershipUrl = pathToFileURL(
+      join(root, 'tests/e2e/owned-aspire.mjs'),
+    ).href;
+    const ownership = await import(ownershipUrl);
+    t.mock.module(ownershipUrl, {
+      exports: {
+        ...ownership,
+        refuseUnsafeSessionInventory: () => {
+          sessionReads += 1;
+          return sessionReads === 1 ? [] : stopped ? [] : [owned];
+        },
+      },
+    });
+  }
   const full = scenario.startsWith('full-');
   const names = ['oltp-postgres', 'redis', 'mailpit', 'object-storage'];
   if (full)
@@ -378,8 +393,8 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
   for (const scenario of [
     'residual-named',
     'persistent-residual-anonymous',
-    'full-residual-anonymous',
-    'full-residual-named',
+    'full-fixture-residual-anonymous',
+    'full-fixture-residual-named',
   ]) {
     await t.test(
       `${scenario} preserves all residual volumes and lock`,
@@ -401,8 +416,20 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
       assert.equal(commands(result, 'docker', 'volume', 'rm').length, 1);
     },
   );
+  await t.test(
+    'Full runner refuses unsafe session inventory before side effects',
+    async (t) => {
+      const result = await fixture(t, 'full-refuse-inventory');
+      assert.match(
+        result.error?.message ?? '',
+        /session inventory is not read-only/u,
+      );
+      assert.equal(result.lockPresent, false);
+      assert.equal(result.calls.length, 0);
+    },
+  );
   await t.test('Full graph removes only its owned named volume', async (t) => {
-    const result = await fixture(t, 'full-clean');
+    const result = await fixture(t, 'full-fixture-clean');
     assert.equal(result.error, undefined);
     assert.equal(result.lockPresent, false);
     assert.equal(commands(result, 'docker', 'volume', 'rm').length, 1);

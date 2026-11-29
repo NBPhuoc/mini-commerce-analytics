@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import {
   assertNoAppHostSession,
   assertOwnedSession,
+  refuseUnsafeSessionInventory,
   validateOwnedSession,
 } from './owned-aspire.mjs';
 
@@ -100,4 +101,10 @@ test('rejects malformed session records before collision or ownership decisions'
   }
   assert.doesNotThrow(() => assertNoAppHostSession([], appHost));
   assert.throws(() => assertNoAppHostSession([session], appHost));
+});
+test('refuses Aspire session inventory without invoking the mutating collector', () => {
+  assert.throws(refuseUnsafeSessionInventory, {
+    message:
+      'Aspire session inventory is not read-only; refusing to inspect or mutate sessions',
+  });
 });
