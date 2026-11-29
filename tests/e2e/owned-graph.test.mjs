@@ -112,6 +112,49 @@ test('Full graph requires all nine distinct named and labeled containers', () =>
   );
 });
 
+test('Full graph never adopts an unrepresented DCP tunnel container', () => {
+  const fullNames = [
+    ...names,
+    'analytics-postgres',
+    'metabase',
+    'dagster-code',
+    'dagster-daemon',
+    'dagster-web',
+  ];
+  const fullIds = fullNames.map((_, i) => (i + 1).toString(16).repeat(64));
+  const graph = fullNames.map((name) => ({
+    displayName: name,
+    name,
+    resourceType: 'Container',
+    state: 'Running',
+  }));
+  const lookup = (name) => ({
+    Id: fullIds[fullNames.indexOf(name)],
+    State: { Running: true },
+    Config: { Labels: { 'com.mec.e2e-run': runId } },
+  });
+  const tunnelId = 'f'.repeat(64);
+  const capture = (baseline, labeled, all) =>
+    captureGraph(graph, true, lookup, runId, baseline, labeled, all);
+
+  assert.deepEqual(
+    capture(new Set([tunnelId]), fullIds, [...fullIds, tunnelId]),
+    new Set(fullIds),
+    'a pre-existing foreign tunnel is not adopted',
+  );
+  assert.throws(
+    () => capture(new Set(), fullIds, [...fullIds, tunnelId]),
+    /Unidentified new Docker container/u,
+    'an unlabeled DCP tunnel fails closed',
+  );
+  assert.throws(
+    () =>
+      capture(new Set(), [...fullIds, tunnelId], [...fullIds, tunnelId]),
+    /Aspire label set mismatch/u,
+    'a tunnel with a spoofed run label is not adopted',
+  );
+});
+
 test('a verified exited container does not prevent stopping the graph', () => {
   const stopped = resources.map((resource, i) =>
     i === 0 ? { ...resource, state: 'Exited' } : resource,
