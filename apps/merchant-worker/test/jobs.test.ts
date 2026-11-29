@@ -114,6 +114,7 @@ describe('pilot diagnostics monitoring', () => {
     expect(controller.diagnostics()).toEqual({ status: 'ok' });
     vi.mocked(getDroppedPilotDiagnosticsCount).mockReturnValue(1);
     expect(() => controller.diagnostics()).toThrow();
+    expect(controller.diagnosticsRetention()).toEqual({ status: 'ok' });
     vi.mocked(getDroppedPilotDiagnosticsCount).mockReturnValue(0);
     expect(controller.diagnostics()).toEqual({ status: 'ok' });
     purge.mockRejectedValueOnce(new Error('secret'));

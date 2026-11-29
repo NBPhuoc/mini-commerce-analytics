@@ -14,6 +14,13 @@ export class HealthController {
     return { status: 'ok' };
   }
 
+  @Get('diagnostics-retention')
+  diagnosticsRetention(): { status: 'ok' } {
+    if (!this.jobs.diagnosticsRetentionHealthy())
+      throw new ServiceUnavailableException({ status: 'unavailable' });
+    return { status: 'ok' };
+  }
+
   @Get('diagnostics')
   diagnostics(): { status: 'ok' } {
     if (!this.jobs.diagnosticsHealthy())

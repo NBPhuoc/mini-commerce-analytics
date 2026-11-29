@@ -125,7 +125,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private diagnosticsStopping = false;
   private diagnosticsPurgeHealthyAt: number | undefined;
 
-  private diagnosticsRetentionHealthy(): boolean {
+  diagnosticsRetentionHealthy(): boolean {
     return (
       process.env.MEC_PILOT_DIAGNOSTICS_PURGE === '1' &&
       !this.diagnosticsStopping &&

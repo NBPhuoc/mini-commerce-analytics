@@ -23,12 +23,11 @@ it('uses emitted Nest constructor metadata for both health dependencies', () => 
   ]);
 });
 
-it('resolves both providers and reports diagnostics independently of liveness', async () => {
+it('keeps retention-only health separate from worker diagnostic loss', async () => {
   vi.stubEnv('MERCHANT_DATABASE_URL', '');
   vi.stubEnv('REDIS_URL', '');
   vi.stubEnv('MERCHANT_API_INTERNAL_URL', '');
   vi.stubEnv('MEC_PILOT_DIAGNOSTICS_PURGE', '');
-  vi.stubEnv('MEC_PILOT_DIAGNOSTICS', '');
   let app: INestApplication | undefined;
   try {
     app = await NestFactory.create(WorkerModule, {
@@ -36,12 +35,29 @@ it('resolves both providers and reports diagnostics independently of liveness', 
       abortOnError: false,
     });
     await app.init();
-    const controller = app.get(HealthController);
     const jobs = app.get(JobsService);
-    expect(controller.live()).toEqual({ status: 'ok' });
-    expect(() => controller.diagnostics()).toThrow(ServiceUnavailableException);
-    vi.spyOn(jobs, 'diagnosticsHealthy').mockReturnValue(true);
-    expect(controller.diagnostics()).toEqual({ status: 'ok' });
+    const diagnosticHealth = jobs as unknown as {
+      diagnosticsRetentionHealthy: () => boolean;
+      diagnosticsHealthy: () => boolean;
+    };
+    vi.spyOn(diagnosticHealth, 'diagnosticsRetentionHealthy').mockReturnValue(
+      true,
+    );
+    const combinedHealth = vi
+      .spyOn(diagnosticHealth, 'diagnosticsHealthy')
+      .mockReturnValue(false);
+    await app.listen(0, '127.0.0.1');
+    const base = await app.getUrl();
+    let response = await fetch(`${base}/health/diagnostics-retention`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'ok' });
+    response = await fetch(`${base}/health/diagnostics`);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ status: 'unavailable' });
+    combinedHealth.mockReturnValue(true);
+    response = await fetch(`${base}/health/diagnostics`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'ok' });
   } finally {
     await app?.close();
     vi.restoreAllMocks();
