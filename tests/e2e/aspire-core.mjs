@@ -95,6 +95,9 @@ const env = {
   MERCHANT_JOB_POLL_MS: '1000',
   MEC_DEMO_MOCK_SESSION_WRITER: randomBytes(32).toString('hex'),
   MEC_DEMO_MOCK_TRANSACTION_READER: randomBytes(32).toString('hex'),
+  ...(full && process.env.MEC_TEST_NO_TUNNEL === '1'
+    ? { ASPIRE_ENABLE_CONTAINER_TUNNEL: 'false' }
+    : {}),
 };
 
 function run(executable, args, options = {}) {
