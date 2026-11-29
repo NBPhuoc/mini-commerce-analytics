@@ -83,6 +83,11 @@ async function fixture(t, scenario) {
       dockerTimeouts.push(options.timeout);
       assert(options.timeout > 0 && options.timeout <= 30_000);
     }
+    if (executable === 'aspire' && args[0] === 'run')
+      assert.equal(
+        options.env.ASPIRE_ENABLE_CONTAINER_TUNNEL,
+        full && process.env.MEC_TEST_NO_TUNNEL === '1' ? 'false' : 'true',
+      );
     calls.push([executable, ...args]);
     if (
       (scenario === 'stop-timeout' &&
@@ -260,6 +265,11 @@ async function fixture(t, scenario) {
     },
   });
   const originalStorage = process.env.MEC_TEST_MEMORY_STORAGE;
+  const originalTunnel = process.env.ASPIRE_ENABLE_CONTAINER_TUNNEL;
+  const originalNoTunnel = process.env.MEC_TEST_NO_TUNNEL;
+  process.env.ASPIRE_ENABLE_CONTAINER_TUNNEL = 'true';
+  if (scenario.endsWith('-no-tunnel')) process.env.MEC_TEST_NO_TUNNEL = '1';
+  else delete process.env.MEC_TEST_NO_TUNNEL;
   if (scenario.startsWith('persistent-') || scenario.startsWith('full-'))
     process.env.MEC_TEST_MEMORY_STORAGE = '0';
   const originalArgv = process.argv;
@@ -278,6 +288,11 @@ async function fixture(t, scenario) {
     if (originalStorage === undefined)
       delete process.env.MEC_TEST_MEMORY_STORAGE;
     else process.env.MEC_TEST_MEMORY_STORAGE = originalStorage;
+    if (originalTunnel === undefined)
+      delete process.env.ASPIRE_ENABLE_CONTAINER_TUNNEL;
+    else process.env.ASPIRE_ENABLE_CONTAINER_TUNNEL = originalTunnel;
+    if (originalNoTunnel === undefined) delete process.env.MEC_TEST_NO_TUNNEL;
+    else process.env.MEC_TEST_NO_TUNNEL = originalNoTunnel;
   }
   let lockContents;
   try {
@@ -428,12 +443,29 @@ test('Aspire runner retains exclusive ownership through failure and cleanup', as
       assert.equal(result.calls.length, 0);
     },
   );
-  await t.test('Full graph removes only its owned named volume', async (t) => {
-    const result = await fixture(t, 'full-fixture-clean');
+  await t.test(
+    'Full-only no-tunnel opt-in overrides the child env',
+    async (t) => {
+      const result = await fixture(t, 'full-fixture-no-tunnel');
+      assert.equal(result.error, undefined);
+      assert.equal(commands(result, 'aspire', 'run').length, 1);
+    },
+  );
+  await t.test('Core ignores the no-tunnel opt-in', async (t) => {
+    const result = await fixture(t, 'core-no-tunnel');
     assert.equal(result.error, undefined);
-    assert.equal(result.lockPresent, false);
-    assert.equal(commands(result, 'docker', 'volume', 'rm').length, 1);
+    assert.equal(commands(result, 'aspire', 'run').length, 1);
   });
+  await t.test(
+    'Full uses inherited tunnel setting by default and cleans only its volume',
+    async (t) => {
+      const result = await fixture(t, 'full-fixture-clean');
+      assert.equal(result.error, undefined);
+      assert.equal(result.lockPresent, false);
+      assert.equal(commands(result, 'aspire', 'run').length, 1);
+      assert.equal(commands(result, 'docker', 'volume', 'rm').length, 1);
+    },
+  );
   for (const scenario of [
     'persistent-create-timeout',
     'persistent-replaced',
