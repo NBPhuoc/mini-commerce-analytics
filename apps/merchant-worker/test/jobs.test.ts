@@ -1,4 +1,8 @@
-import { purgePilotDiagnostics, recordPilotDiagnostic } from '@mec/config';
+import {
+  getDroppedPilotDiagnosticsCount,
+  purgePilotDiagnostics,
+  recordPilotDiagnostic,
+} from '@mec/config';
 import * as config from '@mec/config';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import {
@@ -11,6 +15,7 @@ import type { HealthService } from '../src/health.service.js';
 
 vi.mock('@mec/config', async (importOriginal) => ({
   ...(await importOriginal<typeof config>()),
+  getDroppedPilotDiagnosticsCount: vi.fn(() => 0),
   purgePilotDiagnostics: vi.fn(),
   recordPilotDiagnostic: vi.fn(),
 }));
@@ -19,6 +24,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.clearAllMocks();
+  vi.mocked(getDroppedPilotDiagnosticsCount).mockReturnValue(0);
 });
 
 describe('M4 worker destination and notification identity', () => {
@@ -89,7 +95,7 @@ describe('notification diagnostics', () => {
   );
 });
 
-describe('pilot retention monitoring', () => {
+describe('pilot diagnostics monitoring', () => {
   it('exposes failed, backlogged, stale and recovered purge state independently of readiness', async () => {
     vi.stubEnv('MEC_PILOT_DIAGNOSTICS_PURGE', '1');
     vi.stubEnv('MERCHANT_DATABASE_URL', '');
@@ -102,21 +108,25 @@ describe('pilot retention monitoring', () => {
       runDiagnosticsPurge: () => Promise<void>;
     };
     const run = () => internal.runDiagnosticsPurge();
-    expect(() => controller.diagnosticsRetention()).toThrow();
+    expect(() => controller.diagnostics()).toThrow();
     purge.mockResolvedValueOnce({ deleted: 0, remaining: false });
     await run();
-    expect(controller.diagnosticsRetention()).toEqual({ status: 'ok' });
+    expect(controller.diagnostics()).toEqual({ status: 'ok' });
+    vi.mocked(getDroppedPilotDiagnosticsCount).mockReturnValue(1);
+    expect(() => controller.diagnostics()).toThrow();
+    vi.mocked(getDroppedPilotDiagnosticsCount).mockReturnValue(0);
+    expect(controller.diagnostics()).toEqual({ status: 'ok' });
     purge.mockRejectedValueOnce(new Error('secret'));
     await run();
-    expect(() => controller.diagnosticsRetention()).toThrow();
+    expect(() => controller.diagnostics()).toThrow();
     purge.mockResolvedValueOnce({ deleted: 0, remaining: true });
     await run();
-    expect(() => controller.diagnosticsRetention()).toThrow();
+    expect(() => controller.diagnostics()).toThrow();
     purge.mockResolvedValueOnce({ deleted: 0, remaining: false });
     await run();
-    expect(controller.diagnosticsRetention()).toEqual({ status: 'ok' });
+    expect(controller.diagnostics()).toEqual({ status: 'ok' });
     vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 7_200_000);
-    expect(() => controller.diagnosticsRetention()).toThrow();
+    expect(() => controller.diagnostics()).toThrow();
     await service.onApplicationShutdown();
   });
 

@@ -12,16 +12,17 @@ const monitor = fileURLToPath(
 );
 const run = promisify(execFile);
 
-test('independent monitor classifies health and missing worker without leaking body', async () => {
+test('independent monitor classifies retention and worker diagnostics loss', async () => {
   let status = 200;
+  let droppedDiagnostics = false;
   const server = createServer((request, response) => {
-    assert.equal(request.url, '/health/diagnostics-retention');
-    response.statusCode = status;
+    assert.equal(request.url, '/health/diagnostics');
+    response.statusCode = droppedDiagnostics ? 503 : status;
     response.end(
-      status === 201
+      response.statusCode === 201
         ? 'x'.repeat(2048)
         : JSON.stringify({
-            status: status === 200 ? 'ok' : 'unavailable',
+            status: response.statusCode === 200 ? 'ok' : 'unavailable',
             secret: 'do-not-print',
           }),
     );
@@ -44,6 +45,12 @@ test('independent monitor classifies health and missing worker without leaking b
         .trim(),
       'healthy',
     );
+    droppedDiagnostics = true;
+    assert.equal(
+      (await run(process.execPath, [monitor, String(port)])).stdout.trim(),
+      'unhealthy',
+    );
+    droppedDiagnostics = false;
     status = 503;
     assert.equal(
       (await run(process.execPath, [monitor, String(port)])).stdout.trim(),

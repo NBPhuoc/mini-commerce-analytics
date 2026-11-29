@@ -23,7 +23,7 @@ it('uses emitted Nest constructor metadata for both health dependencies', () => 
   ]);
 });
 
-it('resolves both providers and reports retention independently of liveness', async () => {
+it('resolves both providers and reports diagnostics independently of liveness', async () => {
   vi.stubEnv('MERCHANT_DATABASE_URL', '');
   vi.stubEnv('REDIS_URL', '');
   vi.stubEnv('MERCHANT_API_INTERNAL_URL', '');
@@ -39,11 +39,11 @@ it('resolves both providers and reports retention independently of liveness', as
     const controller = app.get(HealthController);
     const jobs = app.get(JobsService);
     expect(controller.live()).toEqual({ status: 'ok' });
-    expect(() => controller.diagnosticsRetention()).toThrow(
+    expect(() => controller.diagnostics()).toThrow(
       ServiceUnavailableException,
     );
-    vi.spyOn(jobs, 'diagnosticsRetentionHealthy').mockReturnValue(true);
-    expect(controller.diagnosticsRetention()).toEqual({ status: 'ok' });
+    vi.spyOn(jobs, 'diagnosticsHealthy').mockReturnValue(true);
+    expect(controller.diagnostics()).toEqual({ status: 'ok' });
   } finally {
     await app?.close();
     vi.restoreAllMocks();

@@ -23,6 +23,7 @@ export function readRuntimeConfig(
 
 export {
   closePilotDiagnostics,
+  getDroppedPilotDiagnosticsCount,
   purgePilotDiagnostics,
   recordPilotDiagnostic,
   startPilotDiagnostics,

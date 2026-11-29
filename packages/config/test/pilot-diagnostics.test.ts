@@ -48,7 +48,7 @@ describe('pilot diagnostic loss reporting', () => {
   it('counts a diagnostic whose database insert fails', async () => {
     mockQuery.mockRejectedValueOnce(new Error('database secret'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { recordPilotDiagnostic } =
+    const { getDroppedPilotDiagnosticsCount, recordPilotDiagnostic } =
       await import('../src/pilot-diagnostics.js');
     recordPilotDiagnostic({
       source: 'application',
@@ -63,6 +63,7 @@ describe('pilot diagnostic loss reporting', () => {
     expect(warn).not.toHaveBeenCalledWith(
       expect.stringContaining('database secret'),
     );
+    expect(getDroppedPilotDiagnosticsCount()).toBe(1);
   });
 
   it('does not reinsert queued records reported as dropped at shutdown', async () => {

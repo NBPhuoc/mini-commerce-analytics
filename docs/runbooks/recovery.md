@@ -66,17 +66,22 @@ and missing completion heartbeats; alert delivery is not established here.
 Investigate failures and persistent backlog, including database availability,
 locks and ingest rate.
 
-The worker also exposes `GET /health/diagnostics-retention` for an independent
-operator monitor. It returns 200 only after a purge finishes with no expired rows
-observed and until two hours after that completion; disabled purge, startup,
-failure, backlog, overlapping ticks, stale completion and shutdown return 503.
-Unreachable or timed-out probes must also alert. Keep this worker endpoint on a
-trusted operator network, and configure an independent monitor and notification
-route; this repository does not provide or verify alert delivery. Do not use it
-as business readiness or restart the worker automatically on a retention alert.
-The probe does not detect dropped diagnostics from the API or worker queues,
-and a later successful run clears earlier failure state. A 200 is a recent
-snapshot, not proof of continuous retention or complete capture.
+The worker exposes `GET /health/diagnostics` for an independent operator
+monitor. It returns 200 only after a purge finishes with no expired rows
+observed, until two hours after that completion, and while the worker process has
+no recorded selected-diagnostic drops or unconfirmed inserts. Disabled purge,
+startup, failure, backlog, overlapping ticks, stale completion, shutdown or a
+recorded worker-process loss returns 503. Unreachable or timed-out probes must
+also alert. Keep this worker endpoint on a trusted operator network, and
+configure an independent monitor and notification route; this repository does
+not provide or verify alert delivery. Do not use it as business readiness or
+restart the worker automatically on a retention alert.
+
+The loss count is in-memory and resets on process restart. This endpoint does
+not observe API-process losses; the API still reports those through its
+rate-limited stderr warning. A later successful purge cannot clear a worker loss
+count, but a 200 remains a recent worker snapshot, not proof of durable loss
+monitoring, continuous retention or complete capture.
 
 After the exclusive window, run `pnpm build` then `pnpm test:pilot:diagnostics`
 in a separate worktree with an exclusively controlled disposable Docker daemon.

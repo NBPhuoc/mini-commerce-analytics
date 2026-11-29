@@ -1,5 +1,6 @@
 import {
   closePilotDiagnostics,
+  getDroppedPilotDiagnosticsCount,
   purgePilotDiagnostics,
   recordPilotDiagnostic,
   startPilotDiagnostics,
@@ -124,13 +125,20 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   private diagnosticsStopping = false;
   private diagnosticsPurgeHealthyAt: number | undefined;
 
-  diagnosticsRetentionHealthy(): boolean {
+  private diagnosticsRetentionHealthy(): boolean {
     return (
       process.env.MEC_PILOT_DIAGNOSTICS_PURGE === '1' &&
       !this.diagnosticsStopping &&
       this.diagnosticsPurgeHealthyAt !== undefined &&
       performance.now() - this.diagnosticsPurgeHealthyAt <
         diagnosticsPurgeMaxAgeMs
+    );
+  }
+
+  diagnosticsHealthy(): boolean {
+    return (
+      this.diagnosticsRetentionHealthy() &&
+      getDroppedPilotDiagnosticsCount() === 0
     );
   }
 
