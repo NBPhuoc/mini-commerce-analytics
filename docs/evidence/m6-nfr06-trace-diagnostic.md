@@ -186,6 +186,11 @@ its synthetic tests make the comparison repeatable for supplied files only;
 they do not establish dashboard TLS, alert delivery, live-log redaction, or
 NFR-06 completion.
 
+**Historical procedure, not a current runbook:** the AppHost-path commands
+below are not session-bound. Do not run them until issue #68 establishes safe
+session identity, inventory, and cleanup. Preserve resources when ownership is
+uncertain.
+
 For manual dashboard/TLS capture only, use a separately isolated graph, never
 a shared running graph. First create a new directory with a protected Windows
 ACL. The following PowerShell commands remove inherited access, grant full
@@ -236,13 +241,9 @@ extract the OTLP JSON and prepare the candidate file privately, then invoke the
 command above. This operator-supplied path has not been verified against a new
 dashboard export or shown to reproduce the historical result.
 
-After an operator has completed any manual inspection, stop only the isolated
-graph and remove its private artifacts:
-
-```powershell
-aspire stop --apphost infra/apphost/apphost.mts --non-interactive --nologo
-Remove-Item -Recurse -Force $private
-```
+The former AppHost-path stop and recursive cleanup instructions are withheld:
+they do not establish the identity of the session or the directory being
+removed. Follow a reviewed ownership-bound procedure once #68 resolves it.
 
 The prior mixed-version dashboard/TLS observation remains historical
 evidence only. No Aspire Full graph or export was run for this issue update.
