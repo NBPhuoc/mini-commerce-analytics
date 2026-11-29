@@ -206,6 +206,10 @@ try {
     'Bearer abc',
     'call 0912345678',
     'AKIAIOSFODNN7EXAMPLE',
+    'call 2025550123',
+    'call 12025550123',
+    'call (202)555-0123',
+    'postgresql://merchant:SuperSecretPass123@db.example.invalid/app',
   ];
   for (const reason of unsafeReasons) {
     const unsafeReason = await request(

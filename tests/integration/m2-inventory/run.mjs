@@ -154,17 +154,58 @@ try {
     });
     return { status: response.status, body: await response.json() };
   };
-  const command = (actor, delta, version, key = randomUUID()) =>
+  const command = (
+    actor,
+    delta,
+    version,
+    key = randomUUID(),
+    reason = 'Synthetic stock count',
+  ) =>
     request(
       actor,
       `/${sku}/adjustments`,
       {
         deltaPhysical: delta,
         expectedVersion: version,
-        reason: 'Synthetic stock count',
+        reason,
       },
       key,
     );
+  const unsafeReasons = [
+    'operator@example.invalid',
+    'call 0912345678',
+    'call 2025550123',
+    'call 12025550123',
+    'call (202)555-0123',
+    'Bearer abc.def',
+    'ghp_1234567890abcdef',
+    'secret hunter2',
+    'postgresql://merchant:SuperSecretPass123@db.example.invalid/app',
+  ];
+  const unsafeKeys = unsafeReasons.map(() => randomUUID());
+  for (const [index, reason] of unsafeReasons.entries()) {
+    const rejected = await command(operator, 1, '1', unsafeKeys[index], reason);
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.code, 'INVALID_INPUT');
+    assert.equal(JSON.stringify(rejected.body).includes(reason), false);
+  }
+  const rejectedReasonEffects = await admin.query(
+    `SELECT jsonb_build_object(
+    'balance',(SELECT jsonb_build_object('physical',physical,'reserved',reserved,'version',version::text) FROM merchant.inventory_balances WHERE sku_id=$1),
+    'movements',(SELECT count(*)::int FROM merchant.stock_movements WHERE sku_id=$1),
+    'operations',(SELECT count(*)::int FROM merchant.operation_keys WHERE actor_id=$2 AND action='inventory.adjust' AND key::text=ANY($3::text[])),
+    'audits',(SELECT count(*)::int FROM merchant.audit_events WHERE actor_id=$2 AND action='inventory.adjust'),
+    'journal',(SELECT count(*)::int FROM merchant.change_journal WHERE entity IN ('inventory_balance','stock_movement'))
+  ) AS value`,
+    [sku, operator.id, unsafeKeys],
+  );
+  assert.deepEqual(rejectedReasonEffects.rows[0].value, {
+    balance: { physical: 10, reserved: 4, version: '1' },
+    movements: 0,
+    operations: 0,
+    audits: 0,
+    journal: 0,
+  });
   assert.equal((await request(customer)).status, 403);
   assert.equal((await request(analyst)).status, 403);
   assert.equal((await command(customer, 1, '1')).status, 403);
@@ -221,18 +262,25 @@ try {
     [2, 2],
   );
   const audits = await admin.query(
-    "SELECT outcome,before_state,after_state,reason FROM merchant.audit_events WHERE action='inventory.adjust'",
+    "SELECT actor_id,outcome,before_state,after_state,reason FROM merchant.audit_events WHERE action='inventory.adjust'",
   );
   assert(audits.rows.some((x) => x.outcome === 'INSUFFICIENT_AVAILABLE'));
-  assert(
-    audits.rows.some(
-      (x) =>
-        x.outcome === 'SUCCESS' &&
-        x.before_state &&
-        x.after_state &&
-        x.reason === null,
-    ),
+  const successAudit = audits.rows.find(
+    (x) => x.outcome === 'SUCCESS' && JSON.parse(x.after_state).version === '2',
   );
+  assert(successAudit);
+  assert.deepEqual(JSON.parse(successAudit.before_state), {
+    physical: 10,
+    reserved: 4,
+    version: '1',
+  });
+  assert.deepEqual(JSON.parse(successAudit.after_state), {
+    physical: 8,
+    reserved: 4,
+    version: '2',
+  });
+  assert.equal(successAudit.reason, 'Synthetic stock count');
+  assert.equal(successAudit.actor_id, operator.id);
   await admin.query(
     'REVOKE INSERT ON merchant.audit_events FROM merchant_runtime',
   );
