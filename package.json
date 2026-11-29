@@ -35,7 +35,7 @@
     "test:m4:browser": "node tests/e2e/aspire-core.mjs m4-browser",
     "test:m4:returns": "node tests/e2e/aspire-core.mjs m4-returns",
     "test:m4:exceptions": "node tests/e2e/aspire-core.mjs m4-exceptions",
-    "test:m6:trace-export": "node --test tests/integration/m6-load/dashboard-export.test.mjs",
+    "test:m6:trace-export": "node --test tests/integration/m6-load/dashboard-export.test.mjs tests/integration/m6-load/dashboard-export-cli.test.mjs",
     "test:m6:load": "node tests/e2e/aspire-core.mjs m6-load",
     "test:m6:pg01-02": "node tests/e2e/m4/ordering.mjs",
     "test:m6:pg26": "node tests/e2e/aspire-core.mjs m6-pg26",

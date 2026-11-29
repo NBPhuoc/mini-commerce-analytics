@@ -3,6 +3,17 @@ import { assertConnectedTrace } from './connected-trace.mjs';
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+const traceIdLength = 32;
+const spanIdLength = 16;
+
+function isValidId(value, length) {
+  return (
+    typeof value === 'string' &&
+    value.length === length &&
+    /^[0-9a-f]+$/u.test(value) &&
+    !/^0+$/u.test(value)
+  );
+}
 
 function assertArray(value, label) {
   if (!Array.isArray(value))
@@ -41,10 +52,12 @@ export function dashboardExportSpans(exported) {
           throw new TypeError('Invalid OTLP trace export: span');
         if (
           typeof span.name !== 'string' ||
-          typeof span.traceId !== 'string' ||
-          typeof span.spanId !== 'string'
+          !isValidId(span.traceId, traceIdLength) ||
+          !isValidId(span.spanId, spanIdLength) ||
+          (span.parentSpanId !== undefined &&
+            !isValidId(span.parentSpanId, spanIdLength))
         )
-          continue;
+          throw new TypeError('Invalid OTLP trace export: span fields');
         const links = assertArray(span.links ?? [], 'links');
         spans.push({
           service,
@@ -55,7 +68,11 @@ export function dashboardExportSpans(exported) {
             ? { parentSpanId: span.parentSpanId }
             : {}),
           links: links.map((link) => {
-            if (!isRecord(link))
+            if (
+              !isRecord(link) ||
+              !isValidId(link.traceId, traceIdLength) ||
+              !isValidId(link.spanId, spanIdLength)
+            )
               throw new TypeError('Invalid OTLP trace export: span link');
             return {
               traceId: link.traceId,

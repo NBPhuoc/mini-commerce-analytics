@@ -142,4 +142,31 @@ test('compares dashboard OTLP export against one persisted order revision', () =
       dashboardExportSpans({ resourceSpans: [{ scopeSpans: 'malformed' }] }),
     /scopeSpans/u,
   );
+  assert.throws(
+    () =>
+      dashboardExportSpans({
+        resourceSpans: [
+          {
+            resource: {
+              attributes: [
+                { key: 'service.name', value: { stringValue: 'api' } },
+              ],
+            },
+            scopeSpans: [
+              {
+                spans: [
+                  {
+                    name: 'span',
+                    traceId: trace,
+                    spanId: parent,
+                    links: [{ traceId: 'bad', spanId: parent }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    /span link/u,
+  );
 });
