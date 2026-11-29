@@ -11,6 +11,18 @@ export async function acquireRecoveryLock(path) {
   }
 }
 
+// Detect replacement at this instant; cleanup still requires exclusive access to the lock path.
+export async function assertRecoveryLockCurrent(lock) {
+  const current = await lstat(lock.path);
+  assert(
+    current.isFile() &&
+      !current.isSymbolicLink() &&
+      current.dev === lock.identity.dev &&
+      current.ino === lock.identity.ino,
+    'worktree recovery lock changed; refusing cleanup',
+  );
+}
+
 export async function releaseRecoveryLock(lock, cleanups = []) {
   const errors = [];
   for (const cleanup of cleanups) {
@@ -31,13 +43,6 @@ export async function releaseRecoveryLock(lock, cleanups = []) {
       'Recovery cleanup could not prove the graph stopped; worktree lock retained',
     );
   }
-  const current = await lstat(lock.path);
-  assert(
-    current.isFile() &&
-      !current.isSymbolicLink() &&
-      current.dev === lock.identity.dev &&
-      current.ino === lock.identity.ino,
-    'worktree recovery lock changed; refusing to remove it',
-  );
+  await assertRecoveryLockCurrent(lock);
   await unlink(lock.path);
 }
