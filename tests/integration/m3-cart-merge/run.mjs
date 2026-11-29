@@ -287,6 +287,14 @@ try {
   );
   assert.equal(availableQuantity.status, 200);
   assert.deepEqual(availableQuantity.body.lines[0].warnings, []);
+  await admin.query("UPDATE merchant.skus SET status='INACTIVE' WHERE id=$1", [
+    boundarySku,
+  ]);
+  const inactiveCart = await cartRead(foreign);
+  assert.deepEqual(inactiveCart.body.lines[0].warnings, ['INACTIVE']);
+  await admin.query("UPDATE merchant.skus SET status='ACTIVE' WHERE id=$1", [
+    boundarySku,
+  ]);
   const fiftyLineSkus = [];
   for (let index = 0; index < 49; index++) {
     const lineProduct = randomUUID();

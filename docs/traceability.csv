@@ -43,8 +43,8 @@ FR-05,FR-05.A,S12,ADR-04,T06,M3,integration,tests/integration/m3-cart-merge/run.
 FR-05,FR-05.A,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
 FR-05,FR-05.B,S12,ADR-04,T06,M3,integration,tests/e2e/m3/cart.mjs,pass,docs/evidence/m3.md,
 FR-05,FR-05.B,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
-FR-05,FR-05.C,S12,ADR-04,T04,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m3.md,"Cart projections report changed-price and out-of-stock warnings; price changes require explicit acknowledgement."
-FR-05,FR-05.C,S12,ADR-04,T07,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m3.md,"Cart projections report changed-price and out-of-stock warnings; price changes require explicit acknowledgement."
+FR-05,FR-05.C,S12,ADR-04,T04,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m3.md,"Cart projections report inactive, changed-price and out-of-stock warnings; price changes require explicit acknowledgement."
+FR-05,FR-05.C,S12,ADR-04,T07,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m3.md,"Cart projections report inactive, changed-price and out-of-stock warnings; price changes require explicit acknowledgement."
 FR-05,FR-05.C,S12,ADR-04,T47,M3,integration,tests/integration/m3-cart-merge/run.mjs,passed,docs/evidence/m6.md,Real merge replay and fresh reads preserved exact retained units and visible unresolved conflicts and made no stock hold.
 FR-05,FR-05.D,S12,ADR-04,T07,M3,integration,,planned,,
 FR-05,FR-05.D,S12,ADR-04,T08,M3,integration,,planned,,
