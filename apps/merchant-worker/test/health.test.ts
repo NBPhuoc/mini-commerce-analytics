@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
+import { recordPilotDiagnostic } from '@mec/config';
 import { NestFactory } from '@nestjs/core';
 import { Queue, QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -25,6 +26,7 @@ it('keeps retention-only health separate from worker diagnostic loss', async () 
   vi.stubEnv('REDIS_URL', '');
   vi.stubEnv('MERCHANT_API_INTERNAL_URL', '');
   vi.stubEnv('MEC_PILOT_DIAGNOSTICS_PURGE', '');
+  vi.stubEnv('MEC_PILOT_DIAGNOSTICS_ENABLED', '1');
   let app: INestApplication | undefined;
   try {
     app = await NestFactory.create(WorkerModule, {
@@ -35,26 +37,25 @@ it('keeps retention-only health separate from worker diagnostic loss', async () 
     const jobs = app.get(JobsService);
     const diagnosticHealth = jobs as unknown as {
       diagnosticsRetentionHealthy: () => boolean;
-      diagnosticsHealthy: () => boolean;
     };
     vi.spyOn(diagnosticHealth, 'diagnosticsRetentionHealthy').mockReturnValue(
       true,
     );
-    const combinedHealth = vi
-      .spyOn(diagnosticHealth, 'diagnosticsHealthy')
-      .mockReturnValue(false);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    recordPilotDiagnostic({
+      source: 'application',
+      event: 'payment.outcome_unknown',
+    });
     await app.listen(0, '127.0.0.1');
     const base = await app.getUrl();
-    let response = await fetch(`${base}/health/diagnostics-retention`);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: 'ok' });
-    response = await fetch(`${base}/health/diagnostics`);
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ status: 'unavailable' });
-    combinedHealth.mockReturnValue(true);
-    response = await fetch(`${base}/health/diagnostics`);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: 'ok' });
+    const retentionResponse = await fetch(
+      `${base}/health/diagnostics-retention`,
+    );
+    expect(retentionResponse.status).toBe(200);
+    expect(await retentionResponse.json()).toEqual({ status: 'ok' });
+    const diagnosticsResponse = await fetch(`${base}/health/diagnostics`);
+    expect(diagnosticsResponse.status).toBe(503);
+    expect(await diagnosticsResponse.json()).toEqual({ status: 'unavailable' });
   } finally {
     await app?.close();
     vi.restoreAllMocks();
