@@ -8,6 +8,7 @@ import {
   admin,
   call,
   customer,
+  credentials,
   shop,
   productId,
   sku,
@@ -424,6 +425,12 @@ async function historicalCatalog() {
   const originalProducts = await productReport({ skuId: sku.id });
   assert.equal(originalProducts.publication.version, publication.version);
   assert.deepEqual(originalProducts.items, [expectedHistoricalProduct]);
+  const matchingProducts = await productReport({
+    skuId: sku.id,
+    categoryId: originalCategory.id,
+  });
+  assert.equal(matchingProducts.publication.version, publication.version);
+  assert.deepEqual(matchingProducts.items, [expectedHistoricalProduct]);
   let movedCategoryId;
   return {
     async move() {
@@ -522,6 +529,32 @@ const analystLogin = await call(admin, 'POST', '/auth/login', {
 });
 assert.equal(analystLogin.status, 200);
 const analyst = { token: analystLogin.data.accessToken };
+const privateFixtureValues = [
+  credentials.email,
+  credentials.password,
+  customer.accessToken,
+  address.id,
+  address.recipientName,
+  address.phone,
+  address.locality,
+  address.detail,
+  oldOrder.id,
+  syntheticAnalyst.email,
+];
+function assertNoPrivateAnalyticsData(value, context) {
+  const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+  assert(
+    !/"(?:email|phone|address|recipient_?name|locality|customer_?name|display_?name|first_?name|last_?name|(?:customer|account|order)_?id|password|(?:access_?)?token)"\s*:/iu.test(
+      serialized,
+    ),
+    `${context} contains a private column`,
+  );
+  for (const privateValue of privateFixtureValues)
+    assert(
+      !serialized.includes(privateValue),
+      `${context} contains a private fixture value`,
+    );
+}
 for (const route of [
   'overview',
   'orders',
@@ -538,11 +571,7 @@ for (const route of [
   assert.equal(result.status, 200, route);
   assert.equal(result.data.publication.version, publication.version);
   assert.equal(result.data.dataState, 'available', route);
-  assert(
-    !JSON.stringify(result.data.items).match(
-      /"(?:orderId|customerId|accountId|email|phone|address)"\s*:/iu,
-    ),
-  );
+  assertNoPrivateAnalyticsData(result.data, `Analytics JSON ${route}`);
   if (route === 'orders') {
     assert.equal(
       result.data.items.reduce(
@@ -595,11 +624,11 @@ function assertExport(csv, report) {
       column,
     );
   assert(
-    !/(?:email|phone|address|customer_?id|account_?id|order_?id|access_?token)/iu.test(
+    !/(?:email|phone|address|recipient|locality|customer_?id|account_?id|order_?id|password|token)/iu.test(
       header,
     ),
   );
-  assert(!csv.includes(syntheticAnalyst.email));
+  assertNoPrivateAnalyticsData(csv, 'Analytics CSV');
   const columns = header.slice(1, -1).split('","');
   assert.equal(lines.length, report.items.length);
   const records = lines.map((row) => row.slice(1, -1).split('","'));
@@ -628,6 +657,24 @@ const reportCsv = await downloadOrders(analyst.token);
 assertExport(reportCsv, analystReport.data);
 assert.equal(await downloadOrders(staffAccess.token), reportCsv);
 assert.equal((await exportOrders(customer.accessToken)).status, 403);
+const cashSkuFilter = new URLSearchParams(range);
+cashSkuFilter.set('skuId', sku.id);
+assert.equal(
+  (await call(admin, 'GET', '/analytics/orders?' + cashSkuFilter, analyst))
+    .status,
+  400,
+);
+const cashExportUrl = new URL(exportUrl);
+cashExportUrl.searchParams.set('skuId', sku.id);
+assert.equal(
+  (
+    await fetch(cashExportUrl, {
+      headers: { authorization: 'Bearer ' + analyst.token, accept: 'text/csv' },
+      signal: AbortSignal.timeout(10000),
+    })
+  ).status,
+  400,
+);
 if (process.env.MEC_TEST_ANALYTICS_BROWSER === '1') {
   const browserDependency = createRequire(
     new URL('../../e2e/package.json', import.meta.url),
